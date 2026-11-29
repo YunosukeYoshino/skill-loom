@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./nordic.css";
 
 @theme {
   --color-paper: var(--color-paper);

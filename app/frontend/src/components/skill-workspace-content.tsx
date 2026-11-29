@@ -9,7 +9,6 @@ import {
 import { skillWorkspaceApi } from "@/api/skill-workspace";
 import type { SkillView, SkillVersion } from "@shared/skill-workspace-types";
 import { Button, Message } from "@/components/ui";
-import { useT } from "@/settings/react";
 import {
   editorDisabled,
   type Editor,
@@ -17,7 +16,7 @@ import {
   type Localize,
 } from "@/pages/skill-workspace-model";
 import { panel, field, code } from "./skill-workspace-styles";
-import { codeLanguage, diffLines } from "./code-language";
+import { codeLanguage, numberedDiffLines, diffMetadata } from "./code-language";
 
 // CodeMirror は表示・編集時にだけ読み込み、一覧画面の初期表示を重くしない。
 const CodeEditor = lazy(() => import("./code-editor"));
@@ -208,6 +207,7 @@ function EditorFallback({ l }: { l: Localize }) {
 
 function FileEditor({
   editor,
+  preview,
   initialHtml,
   locked,
   unsaved,
@@ -216,6 +216,7 @@ function FileEditor({
   l,
 }: {
   editor: Editor;
+  preview: boolean;
   initialHtml: string | null;
   locked: boolean;
   unsaved: boolean;
@@ -223,8 +224,8 @@ function FileEditor({
   onSave: () => void;
   l: Localize;
 }) {
-  const t = useT();
   const canSave = !locked && unsaved;
+  const showPreview = preview && codeLanguage(editor.path) === "markdown";
   const editorPane = (
     <EditorPane
       editor={editor}
@@ -238,25 +239,11 @@ function FileEditor({
   );
   return (
     <>
-      {codeLanguage(editor.path) === "markdown" ? (
-        <SplitPanes
-          editor={editorPane}
-          preview={
-            <LivePreview
-              content={editor.content}
-              initialHtml={initialHtml}
-              l={l}
-            />
-          }
-          l={l}
-        />
-      ) : (
-        editorPane
-      )}
+      {showPreview ? (
+        <LivePreview content={editor.content} initialHtml={initialHtml} l={l} />
+      ) : null}
+      <div hidden={showPreview}>{editorPane}</div>
       <div className="mt-2 flex items-center gap-3">
-        <Button variant="primary" disabled={!canSave} onClick={onSave}>
-          {t("common.save")}
-        </Button>
         <span className="text-xs text-[var(--color-ink-2)]">
           <kbd className="font-[family-name:var(--font-mono)]">⌘S</kbd> /{" "}
           <kbd className="font-[family-name:var(--font-mono)]">Ctrl+S</kbd>{" "}
@@ -298,46 +285,6 @@ function EditorPane({
   );
 }
 
-// 広い領域では左右に並べ、狭い領域ではタブで片方ずつ見せる。
-function paneVisibility(shown: boolean) {
-  return shown ? "" : "hidden @4xl:block";
-}
-
-function SplitPanes({
-  editor,
-  preview,
-  l,
-}: {
-  editor: ReactNode;
-  preview: ReactNode;
-  l: Localize;
-}) {
-  const [pane, setPane] = useState<"edit" | "preview">("edit");
-  return (
-    <div className="@container">
-      <div
-        className="mb-2 flex gap-2 @4xl:hidden"
-        role="group"
-        aria-label={l("編集画面の表示", "Editor view")}
-      >
-        <Button aria-pressed={pane === "edit"} onClick={() => setPane("edit")}>
-          {l("エディタ", "Editor")}
-        </Button>
-        <Button
-          aria-pressed={pane === "preview"}
-          onClick={() => setPane("preview")}
-        >
-          {l("プレビュー", "Preview")}
-        </Button>
-      </div>
-      <div className="grid gap-3 @4xl:grid-cols-2">
-        <div className={paneVisibility(pane === "edit")}>{editor}</div>
-        <div className={paneVisibility(pane === "preview")}>{preview}</div>
-      </div>
-    </div>
-  );
-}
-
 function LivePreview({
   content,
   initialHtml,
@@ -369,8 +316,25 @@ function LivePreview({
   );
 }
 
+function DiffMetadataLine({ text }: { text: string }) {
+  const metadata = diffMetadata(text);
+  if (!metadata) return null;
+  return (
+    <span
+      className={
+        metadata.kind === "file"
+          ? "diff-file-heading"
+          : "diff-line block px-3 text-[var(--color-danger)]"
+      }
+      role={metadata.kind === "notice" ? "status" : undefined}
+    >
+      {metadata.text}
+    </span>
+  );
+}
+
 function DiffView({ diff, l }: { diff: string; l: Localize }) {
-  const lines = diffLines(diff);
+  const lines = numberedDiffLines(diff);
   if (!lines.length)
     return (
       <p className="text-sm text-[var(--color-ink-2)]">
@@ -387,15 +351,34 @@ function DiffView({ diff, l }: { diff: string; l: Localize }) {
     context: "",
   };
   return (
-    <pre
-      className={`${code} max-h-[65vh] rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper)] py-2`}
-    >
-      {lines.map((line, index) => (
-        <span key={index} className={`block px-3 ${tone[line.kind]}`}>
-          {line.text || " "}
-        </span>
-      ))}
-    </pre>
+    <>
+      <pre
+        aria-label={l("行番号付き差分", "Diff with line numbers")}
+        className={`${code} max-h-[65vh] rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper)] py-2`}
+      >
+        {lines.map((line, index) =>
+          line.kind === "meta" ? (
+            <DiffMetadataLine key={index} text={line.text} />
+          ) : (
+            <span
+              key={index}
+              className={`diff-line block px-3 ${tone[line.kind]}`}
+            >
+              <span className="diff-line-number" aria-hidden="true">
+                {line.number ?? ""}
+              </span>
+              {line.text || " "}
+            </span>
+          )
+        )}
+      </pre>
+      <details className="diff-raw">
+        <summary>
+          {l("パッチ全体とメタデータ", "Full patch and metadata")}
+        </summary>
+        <pre>{diff}</pre>
+      </details>
+    </>
   );
 }
 
@@ -505,7 +488,7 @@ export function ContentViewer({
   const selected = data.files.find((item) => item.path === data.selectedFile);
   return (
     <section
-      className={`${panel} min-w-0`}
+      className={`${panel} min-w-0 workspace-viewer`}
       aria-label={l("内容と差分", "Content and diff")}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -532,7 +515,7 @@ export function ContentViewer({
         {data.selectedFile} · {selected?.size.toLocaleString() ?? "?"} B
       </p>
       <div
-        className="mb-3 flex flex-wrap gap-2"
+        className="workspace-legacy-modes mb-3 flex flex-wrap gap-2"
         role="group"
         aria-label={l("表示方法", "Display mode")}
       >
@@ -575,6 +558,7 @@ export function ContentViewer({
 
 export function FileContent({
   data,
+  editorPreview = false,
   mode,
   editor,
   locked,
@@ -584,6 +568,7 @@ export function FileContent({
   l,
 }: {
   data: SkillView;
+  editorPreview?: boolean;
   mode: ViewMode;
   editor: Editor | null;
   locked: boolean;
@@ -594,6 +579,7 @@ export function FileContent({
 }) {
   return mode === "editor" && editor ? (
     <FileEditor
+      preview={editorPreview}
       key={editor.path}
       editor={editor}
       initialHtml={editor.content === data.content ? data.html : null}

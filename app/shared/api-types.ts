@@ -25,6 +25,15 @@ export type Counts = {
   total: number;
 };
 
+export type WorkbenchMetadata = {
+  targets: { label: string; path: string; skills: string[] }[];
+  globalCount: number;
+  sourceCount: number;
+  draftCount: number;
+  deckCounts: Record<string, number>;
+  sourcePins: Record<string, string[]>;
+};
+
 export type CustomUpdatable = {
   name: string;
   state: string;

@@ -49,7 +49,7 @@ export function CodexConversation({
 }) {
   return (
     <section
-      className={panel}
+      className={`${panel} codex-conversation`}
       aria-label={l("Codex の会話", "Codex conversation")}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -142,7 +142,7 @@ export function UpstreamTracking({
 
   return (
     <section
-      className={`${panel} mb-3 text-xs ${status.blocked ? "bg-[var(--color-paper-2)] text-[var(--color-ink-2)]" : ""}`}
+      className={`${panel} workspace-upstream mb-3 text-xs ${status.blocked ? "bg-[var(--color-paper-2)] text-[var(--color-ink-2)]" : ""}`}
       aria-label={l("上流の追跡", "Upstream tracking")}
     >
       <p className="m-0 mb-2 font-semibold">{upstreamLabels[upstream.state]}</p>
@@ -250,6 +250,39 @@ function WorkspaceConflicts({
   );
 }
 
+export function ApplyWorkButton({
+  disabled,
+  onApply,
+  l,
+}: {
+  disabled: boolean;
+  onApply: () => void;
+  l: Localize;
+}) {
+  const confirm = useConfirm();
+  return (
+    <Button
+      variant="primary"
+      disabled={disabled}
+      onClick={async () => {
+        if (
+          await confirm({
+            title: l("作業用コピーを適用しますか？", "Apply working copy?"),
+            body: l(
+              "同名の Vendor として登録し、利用中の版へ反映します。既存の有効状態と Deck は維持します。",
+              "Registers a vendor skill with the same name and updates the installed copy. Existing selection and decks are preserved."
+            ),
+            confirmLabel: l("適用", "Apply"),
+          })
+        )
+          onApply();
+      }}
+    >
+      {l("適用して投影", "Apply and project")}
+    </Button>
+  );
+}
+
 export function ValidationControls({
   data,
   locked,
@@ -259,7 +292,6 @@ export function ValidationControls({
   reviewed,
   onValidate,
   onReview,
-  onApply,
   onDiscard,
   l,
 }: {
@@ -271,7 +303,6 @@ export function ValidationControls({
   reviewed: string;
   onValidate: () => void;
   onReview: () => void;
-  onApply: () => void;
   onDiscard: () => void;
   l: Localize;
 }) {
@@ -301,25 +332,6 @@ export function ValidationControls({
         </Button>
         <Button disabled={disabled} onClick={onReview}>
           {l("作業の差分を確認", "Review work diff")}
-        </Button>
-        <Button
-          variant="primary"
-          disabled={!readiness.canApply}
-          onClick={async () => {
-            if (
-              await confirm({
-                title: l("作業用コピーを適用しますか？", "Apply working copy?"),
-                body: l(
-                  "同名の Vendor として登録し、利用中の版へ反映します。既存の有効状態と Deck は維持します。",
-                  "Registers a vendor skill with the same name and updates the installed copy. Existing selection and decks are preserved."
-                ),
-                confirmLabel: l("適用", "Apply"),
-              })
-            )
-              onApply();
-          }}
-        >
-          {l("適用", "Apply")}
         </Button>
         <Button
           variant="danger"
@@ -368,14 +380,14 @@ function ConversationHistory({
 }) {
   return (
     <div
-      className="max-h-[45vh] space-y-3 overflow-auto"
+      className="codex-history max-h-[45vh] space-y-3 overflow-auto"
       aria-label={l("会話履歴", "Conversation history")}
     >
       {/* Messages append within a thread; streaming text keeps the same thread + position key. */}
       {state?.messages.map((message, index) => (
         <div
           key={`${state.threadId ?? "pending"}:${index}`}
-          className="rounded border border-[var(--color-rule)] p-2"
+          className={`codex-message codex-message-${message.role} rounded border border-[var(--color-rule)] p-2`}
         >
           <p className="m-0 mb-1 text-xs font-semibold">{message.role}</p>
           <p className="m-0 whitespace-pre-wrap break-words text-sm">
@@ -622,7 +634,7 @@ function CodexPrompt({
   const stopDisabled = !active || busy;
   return (
     <form
-      className="mt-3 space-y-2"
+      className="codex-prompt mt-3 space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
         if (sendDisabled) return;

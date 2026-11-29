@@ -214,7 +214,7 @@ export function useWorkspaceSession(
   const [file, setFile] = useState("SKILL.md");
   const [mode, setMode] = useState<ViewMode>("markdown");
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [chat, setChat] = useState(!!initialPrompt);
+  const [chat, setChat] = useState(true);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [validated, setValidated] = useState("");
   const [reviewed, setReviewed] = useState("");

@@ -1,5 +1,8 @@
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { codeLanguage } from "@/components/code-language";
 import type { SkillRef, SkillView } from "@shared/skill-workspace-types";
-import { Message, WorkbenchShell } from "@/components/ui";
+import { Message, WorkbenchShell, Button } from "@/components/ui";
 import { useUiSettings } from "@/settings/react";
 import {
   FileList,
@@ -11,13 +14,18 @@ import {
   UpstreamTracking,
   WorkspaceIssues,
   ValidationControls,
+  ApplyWorkButton,
   WorkspaceToolbar,
   ViewStatus,
   WorkspaceNotices,
   skillVersionLabels,
 } from "@/components/skill-workspace-controls";
 import { useWorkspaceSession, useUnsavedEditor } from "./use-skill-workspace";
-import { splitsEditor, type Localize } from "./skill-workspace-model";
+import {
+  editorDisabled,
+  validationState,
+  type Localize,
+} from "./skill-workspace-model";
 
 export function SkillWorkspacePage({
   name,
@@ -29,6 +37,7 @@ export function SkillWorkspacePage({
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const ref = { name, source, skillPath };
   const session = useWorkspaceSession(ref, initialPrompt);
+  const [editorPreview, setEditorPreview] = useState(false);
   const {
     setMode,
     setEditor,
@@ -55,71 +64,287 @@ export function SkillWorkspacePage({
   const leaveEditor = useUnsavedEditor(unsaved, () => setEditor(null), l);
 
   const heading = workspaceHeading(data, source, l);
+  const navigation = workspaceNavigation(source);
+  function renderSidebar() {
+    return (
+      <>
+        <Link className="workspace-back" to={navigation.to}>
+          ‹ {navigation.label}
+        </Link>
+        <h2 className="workspace-skill-name">{name}</h2>
+        <small className="workspace-source">{source || data?.kind}</small>
+        {data ? (
+          <FileList
+            files={data.files}
+            selectedFile={data.selectedFile}
+            busy={busy}
+            l={l}
+            onSelect={async (path) => {
+              if (await leaveEditor()) {
+                session.setFile(path);
+                if (session.mode === "editor") setMode("source");
+              }
+            }}
+          />
+        ) : null}
+        {renderSidebarSummary()}
+      </>
+    );
+  }
+
+  function renderActions() {
+    return (
+      <>
+        {renderModeTabs()}
+        {renderSaveButton()}
+        {renderApplyButton()}
+        <WorkspaceToolbar
+          source={source}
+          editable={editable}
+          hasWork={hasWork}
+          forkDisabled={upstreamDisabled}
+          active={active}
+          busy={busy}
+          chat={chat}
+          onFork={() => {
+            if (hasWork) {
+              setVersion("work");
+              setFile("SKILL.md");
+              setMode("source");
+            } else action.mutate({ action: "fork" });
+          }}
+          onChat={() => setChat(!chat)}
+          l={l}
+        />
+      </>
+    );
+  }
+
+  function renderDrawer() {
+    return chat ? (
+      <CodexConversation
+        state={codex.data}
+        queryError={codex.error as Error | null}
+        actionError={codexAction.error as Error | null}
+        fetching={codex.isFetching}
+        busy={busy}
+        workDisabled={workDisabled}
+        reconnectDisabled={reconnectDisabled}
+        prompt={prompt}
+        onPromptChange={setPrompt}
+        onClose={() => setChat(false)}
+        onAction={codexAction.mutate}
+        onReconnect={() => void codex.refetch()}
+        l={l}
+      />
+    ) : undefined;
+  }
+
+  function renderEditorButton() {
+    return (
+      <Button
+        aria-pressed={session.mode === "editor" && !editorPreview}
+        disabled={!data || busy}
+        onClick={async () => {
+          if (session.mode === "editor" && session.editor) {
+            setEditorPreview(false);
+            return;
+          }
+          if (!(await leaveEditor())) return;
+          beginEditor();
+        }}
+      >
+        Editor
+      </Button>
+    );
+  }
+
+  function renderDiffButton() {
+    return (
+      <Button
+        aria-pressed={session.mode === "diff"}
+        disabled={busy}
+        onClick={async () => {
+          if (await leaveEditor()) setMode("diff");
+        }}
+      >
+        Diff
+      </Button>
+    );
+  }
+
+  function renderPreviewButton() {
+    return (
+      <Button
+        aria-pressed={
+          session.mode === "markdown" ||
+          (session.mode === "editor" && editorPreview)
+        }
+        disabled={previewDisabled()}
+        onClick={async () => {
+          if (session.mode === "editor" && session.editor) {
+            setEditorPreview(true);
+            return;
+          }
+          if (await leaveEditor()) setMode("markdown");
+        }}
+      >
+        Preview
+      </Button>
+    );
+  }
+
+  function renderModeTabs() {
+    return (
+      <div
+        className="workspace-mode-tabs"
+        role="group"
+        aria-label={l("表示方法", "Display mode")}
+      >
+        {renderEditorButton()}
+        {renderDiffButton()}
+        {renderPreviewButton()}
+      </div>
+    );
+  }
+
+  function renderSaveButton() {
+    return (
+      <Button
+        disabled={!session.editor || !unsaved || session.locked}
+        onClick={() => {
+          if (session.editor)
+            action.mutate({
+              action: "save",
+              fields: {
+                path: session.editor.path,
+                content: session.editor.content,
+                revision: session.editor.revision,
+              },
+            });
+        }}
+      >
+        {l("保存", "Save")}
+      </Button>
+    );
+  }
+
+  function renderApplyButton() {
+    return hasWork && editable ? (
+      <ApplyWorkButton
+        l={l}
+        disabled={
+          !data ||
+          !validationState(data, {
+            locked: session.locked,
+            unsaved,
+            fetching: view.isFetching,
+            validated: session.validated,
+            reviewed: session.reviewed,
+          }).canApply
+        }
+        onApply={() =>
+          action.mutate({
+            action: "apply",
+            fields: { revision: data?.revision },
+          })
+        }
+      />
+    ) : null;
+  }
+
+  function renderSidebarSummary() {
+    return (
+      <div className="workspace-sidebar-footer">
+        {data ? (
+          <>
+            <p>{data.files.length} files</p>
+            <p>{conflictCount()} conflicts</p>
+            <p>{saveStatus()}</p>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+
+  function beginEditor() {
+    if (!data) return;
+    if (editorDisabled(data, editable, session.locked)) {
+      setMode("source");
+      return;
+    }
+    const content = data.content ?? "";
+    setEditorPreview(false);
+    setMode("editor");
+    setEditor({
+      path: data.selectedFile,
+      content,
+      original: content,
+      revision: data.revision,
+    });
+  }
+  function hasLivePreview() {
+    return (
+      session.editor !== null &&
+      codeLanguage(session.editor.path) === "markdown"
+    );
+  }
+  function previewDisabled() {
+    return busy || (!data?.html && !hasLivePreview());
+  }
+  function conflictCount() {
+    return data?.workspace?.conflicts.length ?? 0;
+  }
+  function saveStatus() {
+    return data?.workspace?.dirty
+      ? l("未適用の変更あり", "Unapplied changes")
+      : l("保存済み", "Saved");
+  }
 
   return (
     <WorkbenchShell
-      title={name}
-      current={source ? "external-sources" : "global"}
+      title={workspaceTitle(name, data)}
+      workspace
+      sidebar={renderSidebar()}
+      actions={renderActions()}
+      current={navigation.current}
       overline={heading.overline}
       sub={heading.sub}
       fillEmptyDrawer
-      drawer={
-        chat ? (
-          <CodexConversation
-            state={codex.data}
-            queryError={codex.error as Error | null}
-            actionError={codexAction.error as Error | null}
-            fetching={codex.isFetching}
-            busy={busy}
-            workDisabled={workDisabled}
-            reconnectDisabled={reconnectDisabled}
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            onClose={() => setChat(false)}
-            onAction={codexAction.mutate}
-            onReconnect={() => void codex.refetch()}
-            l={l}
-          />
-        ) : undefined
-      }
+      drawer={renderDrawer()}
     >
-      <WorkspaceToolbar
-        source={source}
-        editable={editable}
-        hasWork={hasWork}
-        forkDisabled={upstreamDisabled}
-        active={active}
-        busy={busy}
-        chat={chat}
-        onFork={() => {
-          if (hasWork) {
-            setVersion("work");
-            setFile("SKILL.md");
-            setMode("source");
-          } else action.mutate({ action: "fork" });
-        }}
-        onChat={() => setChat(!chat)}
+      <WorkspaceViewStatus session={session} leaveEditor={leaveEditor} l={l} />
+      <WorkspaceBody
+        session={session}
+        leaveEditor={leaveEditor}
+        editorPreview={editorPreview}
         l={l}
       />
-      <WorkspaceViewStatus session={session} leaveEditor={leaveEditor} l={l} />
-      <WorkspaceBody session={session} leaveEditor={leaveEditor} l={l} />
     </WorkbenchShell>
   );
 }
 
-// 並べて編集する間はファイル一覧を上に回し、横幅を本文に譲る。
-function filesGrid(splitEditor: boolean) {
-  return splitEditor
-    ? "grid items-start gap-3"
-    : "grid items-start gap-3 min-[1100px]:grid-cols-[minmax(130px,0.3fr)_minmax(0,1fr)]";
+function workspaceTitle(name: string, data?: SkillView) {
+  return `${name}/${data?.selectedFile ?? "SKILL.md"}`;
+}
+function workspaceNavigation(source?: string) {
+  return source
+    ? {
+        to: "/external-sources" as const,
+        current: "external-sources",
+        label: "External sources",
+      }
+    : { to: "/global" as const, current: "global", label: "Global skills" };
 }
 
 function WorkspaceBody({
   session,
+  editorPreview,
   leaveEditor,
   l,
 }: {
   session: ReturnType<typeof useWorkspaceSession>;
+  editorPreview: boolean;
   leaveEditor: () => Promise<boolean>;
   l: Localize;
 }) {
@@ -146,7 +371,6 @@ function WorkspaceBody({
   const data = view.data;
   const versions = skillVersionLabels(l);
   if (!data) return null;
-  const splitEditor = splitsEditor(mode, editor);
   return (
     <>
       <WorkspaceNotices
@@ -187,20 +411,7 @@ function WorkspaceBody({
         }
         l={l}
       />
-      <div className={filesGrid(splitEditor)}>
-        <FileList
-          files={data.files}
-          selectedFile={data.selectedFile}
-          busy={busy}
-          compact={splitEditor}
-          l={l}
-          onSelect={async (path) => {
-            if (await leaveEditor()) {
-              setFile(path);
-              if (mode === "editor") setMode("source");
-            }
-          }}
-        />
+      <div className="workspace-content">
         <ContentViewer
           data={data}
           mode={mode}
@@ -231,6 +442,7 @@ function WorkspaceBody({
           }}
         >
           <FileContent
+            editorPreview={editorPreview}
             data={data}
             mode={mode}
             editor={editor}
@@ -265,12 +477,6 @@ function WorkspaceBody({
             setVersion("work");
             setMode("diff");
           }}
-          onApply={() =>
-            action.mutate({
-              action: "apply",
-              fields: { revision: data.revision },
-            })
-          }
           onDiscard={() => action.mutate({ action: "discard" })}
         />
       ) : null}
