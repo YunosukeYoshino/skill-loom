@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SkillView } from "../../../shared/skill-workspace-types";
 import {
+  applyCodexEvent,
   isForkableSkill,
   validationState,
   upstreamState,
@@ -255,4 +256,59 @@ test("Markdown を編集している間だけエディタとプレビューを�
   expect(splitsEditor("editor", { ...editor, path: "scripts/run.sh" })).toBe(
     false
   );
+});
+
+describe("applyCodexEvent", () => {
+  const empty = { status: "idle" as const, messages: [], approvals: [] };
+  test("streams assistant text into the snapshot", () => {
+    let state = applyCodexEvent(empty, {
+      type: "MESSAGES_SNAPSHOT",
+      messages: [{ role: "user", content: "edit" }],
+    });
+    state = applyCodexEvent(state, {
+      type: "STATE_SNAPSHOT",
+      snapshot: { status: "running", threadId: "thread-1" },
+    });
+    state = applyCodexEvent(state, {
+      type: "TEXT_MESSAGE_START",
+      messageId: "codex-1",
+    });
+    state = applyCodexEvent(state, {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "codex-1",
+      delta: "Hello ",
+    });
+    state = applyCodexEvent(state, {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "codex-1",
+      delta: "world",
+    });
+    expect(state).toEqual({
+      status: "running",
+      threadId: "thread-1",
+      approvals: [],
+      messages: [
+        { role: "user", text: "edit" },
+        { role: "assistant", text: "Hello world" },
+      ],
+    });
+    expect(applyCodexEvent(state, { type: "RUN_FINISHED" }).status).toBe(
+      "idle"
+    );
+  });
+  test("an interrupt outcome becomes pending approvals", () => {
+    const state = applyCodexEvent(empty, {
+      type: "RUN_FINISHED",
+      outcome: {
+        type: "interrupt",
+        interrupts: [
+          { id: "17", message: "Run", metadata: { detail: "bun test" } },
+        ],
+      },
+    });
+    expect(state.status).toBe("approval");
+    expect(state.approvals).toEqual([
+      { id: "17", title: "Run", detail: "bun test" },
+    ]);
+  });
 });

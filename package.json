@@ -13,7 +13,9 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "hono": "^4.12.31"
+    "@ag-ui/core": "1.0.5",
+    "hono": "^4.12.31",
+    "zod": "4.6.7"
   },
   "scripts": {
     "prepare": "husky",

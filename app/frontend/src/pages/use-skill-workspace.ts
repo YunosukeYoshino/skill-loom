@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import type {
+  SkillCodexState,
   SkillRef,
   SkillVersion,
   SkillView,
@@ -10,8 +11,10 @@ import {
   skillWorkspaceApi as api,
   type SkillAction,
 } from "@/api/skill-workspace";
+import { runCodex, type CodexRun } from "@/api/skill-codex-agui";
 import { useConfirm } from "@/components/dialog";
 import {
+  applyCodexEvent,
   editorAfterAction,
   isActive,
   isForkableSkill,
@@ -51,6 +54,9 @@ function useWorkspaceRequests(
   const editable = isForkableSkill(data, source);
   const codex = useWorkspaceCodex(ref, codexKey, hasWork && editable);
   const active = isActive(codex.data);
+  const stream = useCodexStream(ref, codexKey, codex.data, () => {
+    void codex.refetch();
+  });
 
   const previousActive = useRef(active);
   useEffect(() => {
@@ -65,16 +71,14 @@ function useWorkspaceRequests(
     codexKey,
     onActionSuccess,
     onCodexStart,
-    () => {
-      void codex.refetch();
-    }
+    stream.run
   );
   const locks = workspaceLocks({
     active,
     busy,
     hasWork,
     codexLoading: codex.isFetching && !codex.data,
-    codexFetching: codex.isFetching,
+    codexFetching: codex.isFetching || stream.streaming,
     editable,
     unsaved,
   });
@@ -83,6 +87,8 @@ function useWorkspaceRequests(
     codex,
     action,
     codexAction,
+    streamError: stream.error,
+    reconnect: stream.reconnect,
     hasWork,
     editable,
     active,
@@ -135,7 +141,7 @@ function useWorkspaceMutations(
   codexKey: string[],
   onActionSuccess: (result: SkillView, action: SkillAction) => void,
   onCodexStart: () => void,
-  refetchCodex: () => void
+  run: (run: CodexRun) => Promise<void>
 ) {
   const qc = useQueryClient();
   const action = useMutation({
@@ -164,18 +170,30 @@ function useWorkspaceMutations(
     },
   });
   const codexAction = useMutation({
-    mutationFn: (operation: CodexOperation) => {
-      if (operation.action === "start") return api.start(ref, operation.prompt);
-      if (operation.action === "interrupt") return api.interrupt(ref);
-      return api.approve(ref, operation.id, operation.decision);
-    },
-    onSuccess: (state, operation) => {
-      qc.setQueryData(codexKey, state);
-      if (operation.action === "start") {
-        onCodexStart();
+    mutationFn: async (operation: CodexOperation) => {
+      if (operation.action === "interrupt") {
+        qc.setQueryData(codexKey, await api.interrupt(ref));
+        return;
       }
+      // The run streams until Codex settles; the mutation only hands it off.
+      void run(
+        operation.action === "start"
+          ? { kind: "start", prompt: operation.prompt }
+          : {
+              kind: "resume",
+              resume: [
+                {
+                  interruptId: String(operation.id),
+                  status: "resolved",
+                  payload: { decision: operation.decision },
+                },
+              ],
+            }
+      );
+      if (operation.action === "start") onCodexStart();
+    },
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: key });
-      refetchCodex();
     },
   });
   const busy = action.isPending || codexAction.isPending;
@@ -194,10 +212,70 @@ function useWorkspaceCodex(
     queryFn: ({ signal }) => api.codex(ref, signal),
     enabled: hasEditableWork || isActive(qc.getQueryData(codexKey)),
     retry: false,
-    refetchInterval: (query) => (isActive(query.state.data) ? 1000 : false),
   });
 
   return codex;
+}
+
+/**
+ * Streams Codex runs over AG-UI. A run ends when Codex settles or waits for
+ * approval; an active session found on load (tab reopen) is attached again.
+ */
+function useCodexStream(
+  ref: SkillRef,
+  codexKey: string[],
+  state: SkillCodexState | undefined,
+  refetch: () => void
+) {
+  const qc = useQueryClient();
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const inFlight = useRef(false);
+  const settled = useRef(false);
+  const threadId = state?.threadId;
+  const run = useCallback(
+    async (request: CodexRun) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      settled.current = false;
+      setStreaming(true);
+      setError(null);
+      if (request.kind === "start")
+        qc.setQueryData<SkillCodexState>(codexKey, (current) =>
+          current ? { ...current, status: "starting" } : current
+        );
+      try {
+        await runCodex(ref, threadId, request, (event) => {
+          qc.setQueryData<SkillCodexState>(codexKey, (current) =>
+            applyCodexEvent(current, event)
+          );
+        });
+      } catch (failure) {
+        setError(
+          failure instanceof Error ? failure : new Error(String(failure))
+        );
+      } finally {
+        // An approval wait or a failed run is not re-attached automatically.
+        settled.current = true;
+        inFlight.current = false;
+        setStreaming(false);
+        refetch();
+      }
+    },
+    [ref.name, ref.source, ref.skillPath, threadId, codexKey]
+  );
+  const status = state?.status;
+  useEffect(() => {
+    if (!isActive(state) || inFlight.current) return;
+    if (settled.current && (status === "approval" || error)) return;
+    void run({ kind: "attach" });
+  }, [status, streaming]);
+  const reconnect = () => {
+    settled.current = false;
+    setError(null);
+    refetch();
+  };
+  return { run, streaming, error, reconnect };
 }
 
 export function useWorkspaceSession(
@@ -225,6 +303,8 @@ export function useWorkspaceSession(
     codex,
     action,
     codexAction,
+    streamError,
+    reconnect,
     hasWork,
     editable,
     active,
@@ -286,6 +366,8 @@ export function useWorkspaceSession(
     codex,
     action,
     codexAction,
+    streamError,
+    reconnect,
     hasWork,
     editable,
     active,

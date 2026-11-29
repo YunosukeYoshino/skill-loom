@@ -57,6 +57,10 @@ const turnEventMethods = [
 type TurnEventMethod = (typeof turnEventMethods)[number];
 type TurnEvent = { method: TurnEventMethod; params: JsonObject };
 type Notification = { method: string; params: JsonObject };
+export type SkillCodexEvent =
+  | { type: "assistantDelta"; index: number; delta: string }
+  | { type: "assistantCompleted"; index: number }
+  | { type: "changed" };
 type Pending = {
   resolve: (value: any) => void;
   reject: (error: Error) => void;
@@ -384,6 +388,7 @@ export class SkillCodexSession {
   private executions = new Map<Id, Execution>();
   private activeCommand?: { id: Id; processId: string; turnId: string };
   private commandDone?: Promise<void>;
+  private listeners = new Set<(event: SkillCodexEvent) => void>();
   readonly workdir: string;
   readonly metadataPath: string;
 
@@ -402,6 +407,21 @@ export class SkillCodexSession {
     return structuredClone(this.current);
   }
 
+  subscribe(listener: (event: SkillCodexEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(event: SkillCodexEvent = { type: "changed" }): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        this.listeners.delete(listener);
+      }
+    }
+  }
+
   async start(prompt: string): Promise<SkillCodexState> {
     if (typeof prompt !== "string" || !prompt.trim())
       throw new Error("A prompt is required");
@@ -413,6 +433,7 @@ export class SkillCodexSession {
       throw new Error("Codex session is busy");
     this.current.status = "starting";
     delete this.current.error;
+    this.emit();
     this.starting = this.begin(prompt);
     try {
       await this.starting;
@@ -448,6 +469,7 @@ export class SkillCodexSession {
     this.current.messages.push({ role: "user", text: prompt });
     this.persist();
     this.current.status = "running";
+    this.emit();
     // CLI 0.164.0 needs an explicit policy; a named profile alone did not confine command/exec.
     const result = await this.request("turn/start", {
       threadId: this.current.threadId,
@@ -607,6 +629,7 @@ export class SkillCodexSession {
       } catch (error) {
         this.fail(error);
       }
+      this.emit();
     });
     lines.on("close", () => {
       if (
@@ -1002,6 +1025,10 @@ export class SkillCodexSession {
     if (typeof item.id !== "string" || typeof item.text !== "string")
       throw new Error("Invalid Codex agent message");
     this.message(item.id, item.text, false);
+    this.emit({
+      type: "assistantCompleted",
+      index: this.messageItems.get(item.id)!,
+    });
   }
 
   private completeTurn(turn: JsonObject): void {
@@ -1101,6 +1128,7 @@ export class SkillCodexSession {
       ? this.current.messages[index]!.text + text
       : text;
     this.persist();
+    if (append) this.emit({ type: "assistantDelta", index, delta: text });
   }
 
   async approve(
@@ -1121,6 +1149,7 @@ export class SkillCodexSession {
     if (execution && decision === "accept") {
       this.startCommand(id, execution);
     }
+    this.emit();
     return this.state();
   }
 
@@ -1254,6 +1283,7 @@ export class SkillCodexSession {
     this.executions.clear();
     this.turnId = undefined;
     this.rejectPending(new Error(this.current.error));
+    this.emit();
     void this.stop();
   }
 
@@ -1308,6 +1338,8 @@ export class SkillCodexSession {
     this.executions.clear();
     this.turnId = undefined;
     if (this.current.status !== "failed") this.current.status = "idle";
+    this.emit();
+    this.listeners.clear();
     await this.stop();
     if (sessions.get(this.workdir) === this) sessions.delete(this.workdir);
   }

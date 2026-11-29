@@ -181,3 +181,80 @@ export function codexFailure(
     failed: !!(state?.error || queryError || actionError),
   };
 }
+
+type CodexStreamEvent = {
+  type: string;
+  messageId?: string;
+  delta?: string;
+  messages?: Array<{ role: string; content?: unknown }>;
+  snapshot?: { status?: SkillCodexState["status"]; threadId?: string };
+  outcome?: {
+    type: string;
+    interrupts?: Array<{
+      id: string;
+      message?: string;
+      metadata?: { detail?: unknown };
+    }>;
+  };
+};
+
+function messageIndex(id: string | undefined) {
+  const match = /^codex-(\d+)$/.exec(id ?? "");
+  return match ? Number(match[1]) : -1;
+}
+
+/** Folds one AG-UI event from the Codex run into the side chat snapshot. */
+export function applyCodexEvent(
+  state: SkillCodexState | undefined,
+  event: CodexStreamEvent
+): SkillCodexState {
+  const next: SkillCodexState = state
+    ? { ...state, messages: [...state.messages] }
+    : { status: "idle", messages: [], approvals: [] };
+  switch (event.type) {
+    case "MESSAGES_SNAPSHOT":
+      next.messages = (event.messages ?? []).flatMap(({ role, content }) =>
+        role === "user" || role === "assistant" || role === "system"
+          ? [{ role, text: typeof content === "string" ? content : "" }]
+          : []
+      );
+      break;
+    case "TEXT_MESSAGE_START": {
+      const index = messageIndex(event.messageId);
+      if (index >= 0 && !next.messages[index])
+        next.messages[index] = { role: "assistant", text: "" };
+      break;
+    }
+    case "TEXT_MESSAGE_CONTENT": {
+      const message = next.messages[messageIndex(event.messageId)];
+      if (message)
+        next.messages[messageIndex(event.messageId)] = {
+          ...message,
+          text: message.text + (event.delta ?? ""),
+        };
+      break;
+    }
+    case "STATE_SNAPSHOT":
+      if (event.snapshot?.status) next.status = event.snapshot.status;
+      if (event.snapshot?.threadId) next.threadId = event.snapshot.threadId;
+      if (next.status !== "failed") delete next.error;
+      break;
+    case "RUN_FINISHED":
+      if (event.outcome?.type === "interrupt") {
+        next.status = "approval";
+        next.approvals = (event.outcome.interrupts ?? []).map((interrupt) => ({
+          id: interrupt.id,
+          title: interrupt.message ?? "",
+          detail:
+            typeof interrupt.metadata?.detail === "string"
+              ? interrupt.metadata.detail
+              : "",
+        }));
+      } else {
+        next.status = "idle";
+        next.approvals = [];
+      }
+      break;
+  }
+  return next;
+}
