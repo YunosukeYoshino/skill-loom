@@ -56,3 +56,26 @@ export function diffLines(diff: string): DiffLine[] {
     return { kind: "context", text };
   });
 }
+
+export function numberedDiffLines(diff: string) {
+  let oldLine = 0;
+  let newLine = 0;
+  return diffLines(diff).map((line) => {
+    if (line.kind === "hunk") {
+      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line.text);
+      if (match) {
+        oldLine = Number(match[1]);
+        newLine = Number(match[2]);
+      }
+    }
+    const number =
+      line.kind === "removed"
+        ? oldLine
+        : line.kind === "added" || line.kind === "context"
+          ? newLine
+          : undefined;
+    if (line.kind === "context" || line.kind === "removed") oldLine++;
+    if (line.kind === "context" || line.kind === "added") newLine++;
+    return { ...line, number };
+  });
+}

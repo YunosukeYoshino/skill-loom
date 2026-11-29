@@ -13,6 +13,8 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
+import { NordicSkills } from "@/components/nordic-skills";
+import { useWorkbenchMetadata } from "@/components/workbench-metadata";
 import type {
   CustomUpdatable,
   ExternalSourceDetailPayload,
@@ -29,7 +31,6 @@ import {
   ExternalImportForm,
   SearchField,
   SkillLink,
-  TristateList,
   filterSelection,
   useLoomFilter,
 } from "@/components/lists";
@@ -40,13 +41,9 @@ import {
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
 import { DialogFrame, useConfirm } from "@/components/dialog";
-import { useListViewSearch } from "@/router-search";
+
 import { useT, useUiSettings } from "@/settings/react";
-import {
-  pinnedFirst,
-  resolveExternalView,
-  type ExternalViewMode,
-} from "@/settings/settings";
+import { pinnedFirst } from "@/settings/settings";
 import {
   ActionStatus,
   BusyRegion,
@@ -242,75 +239,6 @@ const listIcon = (
   </svg>
 );
 
-function ViewModeToggle({
-  value,
-  onChange,
-}: {
-  value: ExternalViewMode;
-  onChange: (mode: ExternalViewMode) => void;
-}) {
-  const t = useT();
-  return (
-    <SegmentedControl
-      className="ml-auto"
-      ariaLabel={t("view.aria")}
-      value={value}
-      onChange={onChange}
-      options={[
-        { value: "grid", label: t("view.grid"), icon: gridIcon },
-        { value: "list", label: t("view.list"), icon: listIcon },
-      ]}
-    />
-  );
-}
-
-function OgpPreview({
-  source,
-  variant = "list",
-}: {
-  source: string;
-  variant?: ExternalViewMode;
-}) {
-  const q = useOgp(source);
-
-  if (variant === "list") {
-    if (!q.data?.image) return null;
-    return (
-      <img
-        src={q.data.image}
-        alt=""
-        width={112}
-        height={64}
-        loading="lazy"
-        decoding="async"
-        className="h-16 w-28 flex-none rounded-[calc(var(--radius-sm)-4px)] border border-[var(--color-rule)] object-cover outline-1 outline-[oklch(0_0_0/0.1)]"
-        onError={(e) => {
-          e.currentTarget.style.display = "none";
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-[var(--color-paper-2)] to-[var(--color-paper-3)]">
-      {q.data?.image ? (
-        <img
-          src={q.data.image}
-          alt=""
-          width={640}
-          height={360}
-          loading="lazy"
-          decoding="async"
-          className="h-full w-full object-cover"
-          onError={(e) => {
-            e.currentTarget.style.display = "none";
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * source カードの Pin 切り替え。カードは全体が Link なので、中に入れず兄弟として重ねる
  * （a の中に button を置くと入れ子の対話要素になる）。
@@ -354,32 +282,6 @@ function PinToggle({ source }: { source: string }) {
         />
       </svg>
     </button>
-  );
-}
-
-function ExternalSourceMeta({
-  src,
-}: {
-  src: {
-    source: string;
-    owner: string;
-    repo: string;
-    skills: { length: number };
-    statusLabel: string;
-  };
-}) {
-  return (
-    <>
-      <h2 className="m-0 mb-1.5 text-base font-semibold text-[var(--color-ink)]">
-        {src.source}
-      </h2>
-      <div className="flex flex-wrap gap-3 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)]">
-        <span>author {src.owner}</span>
-        <span>repo {src.repo}</span>
-        <span>skills {src.skills.length}</span>
-        {src.statusLabel ? <span>{src.statusLabel}</span> : null}
-      </div>
-    </>
   );
 }
 
@@ -1129,6 +1031,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
 
   /** 成功結果の message はインラインではなくトーストへ回す */
   const settle = (data: GlobalPayload, undo = false) => {
+    void qc.invalidateQueries({ queryKey: ["workbench"] });
     qc.setQueryData(["global", false], { ...data, message: undefined });
     if (data.message) {
       setToast({
@@ -1285,21 +1188,64 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
 
   return (
     <WorkbenchShell
-      title={catalog ? "Catalog" : "Global"}
+      title={catalog ? "Catalog" : "Global skills"}
+      screen={catalog ? undefined : "global"}
+      drawerPlacement="footer"
       overline={
         catalog ? t("global.catalogOverline") : t("global.projectionOverline")
       }
       sub={
         catalog
           ? t("global.catalogSub")
-          : `${data.rows?.length ?? 0} skills${
-              data.counts ? ` · active ${data.counts.active}` : ""
-            }`
+          : data.counts
+            ? `${data.counts.active} active, ${data.counts.archive} archive, ${data.counts.off} off`
+            : undefined
       }
       counts={data.counts}
       current="global"
       decks={data.decks || []}
       searchable
+      actions={
+        !catalog ? (
+          <>
+            <details className="relative">
+              <summary className="nordic-link cursor-pointer">
+                {t("nav.settings")}
+              </summary>
+              <div className="absolute right-0 top-full z-30 mt-2 grid min-w-48 gap-2 rounded-md border border-[var(--border)] bg-white p-2 shadow-lg">
+                <Button
+                  disabled={customBusy || listBusy}
+                  onClick={() => checkCustom.mutate()}
+                >
+                  {t("global.checkUpdates")}
+                </Button>
+                <Button
+                  disabled={customBusy || listBusy}
+                  onClick={() => restoreAllPreview.mutate()}
+                >
+                  {t("global.restoreAll")}
+                </Button>
+              </div>
+            </details>
+            <Button
+              onClick={() => {
+                externalPreview.reset();
+                setAddOpen(true);
+              }}
+            >
+              {t("global.addSkills")}
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form="global-projection"
+              disabled={listBusy}
+            >
+              Sync
+            </Button>
+          </>
+        ) : undefined
+      }
       drawer={
         !catalog ? (
           <>
@@ -1377,57 +1323,13 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
                         : undefined
         }
       />
-      <div className="mb-3 flex flex-wrap gap-2">
-        {catalog ? (
-          <Link
-            to="/global"
-            className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-          >
-            {t("global.backToGlobal")}
-          </Link>
-        ) : (
-          <>
-            <Button
-              variant="primary"
-              aria-haspopup="dialog"
-              onClick={() => {
-                externalPreview.reset();
-                setAddOpen(true);
-              }}
-            >
-              <span aria-hidden>+</span>
-              {t("global.addSkills")}
-            </Button>
-            <Button
-              disabled={customBusy || listBusy}
-              onClick={() => checkCustom.mutate()}
-            >
-              {pendingLabel(
-                customCheckBusy,
-                t("global.checkUpdates"),
-                t("common.checking")
-              )}
-            </Button>
-            <Button
-              disabled={customBusy || listBusy}
-              onClick={() => restoreAllPreview.mutate()}
-            >
-              {pendingLabel(
-                restoreAllBusy,
-                t("global.restoreAll"),
-                t("common.processing")
-              )}
-            </Button>
-          </>
-        )}
-      </div>
       {catalog ? (
         <ExternalImportForm
           onPreview={(s) => externalPreview.mutate(s)}
           busy={externalPreview.isPending}
         />
       ) : (
-        <TristateList
+        <NordicSkills
           rows={data.rows || []}
           archivedRows={data.archivedRows || []}
           busy={listBusy}
@@ -2029,48 +1931,103 @@ function DiscoverSearch({
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
-  const [{ view: urlView }, setUrlSearch] = useListViewSearch();
-  const { settings, update } = useUiSettings();
-  // URL ?view= を優先 (リロード・戻る/進む・共有リンク)、なければ Settings の既定値
-  const viewMode = resolveExternalView(urlView, settings);
-  const setViewMode = (mode: ExternalViewMode) => {
-    setUrlSearch({ view: mode });
-    update({ externalViewMode: mode });
-  };
+  const { settings } = useUiSettings();
+  const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
+  const [filter] = useLoomFilter();
+  const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
+  const [addOpen, setAddOpen] = useState(false);
+  const metadata = useWorkbenchMetadata().data;
+  const [syncs, setSyncs] = useState<
+    { source: string; message: string; at: number }[]
+  >([]);
   const q = useQuery({
     queryKey: ["external-sources"],
     queryFn: () => api.externalSources(),
   });
   const checkAll = useMutation({
     mutationFn: () => api.checkAllUpdates(),
-    onSuccess: (data) => qc.setQueryData(["external-sources"], data),
+    onSuccess: (data) => {
+      qc.setQueryData(["external-sources"], data);
+      const at = Date.now();
+      setSyncs((previous) =>
+        [
+          ...data.sources.map((src) => ({
+            source: src.source,
+            message:
+              src.error ||
+              (src.updatable.length
+                ? `${src.updatable.length} skill updates detected`
+                : src.checked
+                  ? "Fetched, no changes"
+                  : "Not checked"),
+            at,
+          })),
+          ...previous,
+        ].slice(0, 12)
+      );
+    },
   });
   const updateAll = useMutation({
-    mutationFn: () => api.updateAll(),
-    onSuccess: (data) => qc.setQueryData(["external-sources"], data),
+    mutationFn: (source?: string) => api.updateAll(source),
+    onSuccess: (data, source) => {
+      void qc.invalidateQueries({ queryKey: ["external-sources"] });
+      void qc.invalidateQueries({ queryKey: ["workbench"] });
+      setSyncs((previous) =>
+        [
+          {
+            source: source || "All sources",
+            message: data.message || "Pull request finished",
+            at: Date.now(),
+          },
+          ...previous,
+        ].slice(0, 12)
+      );
+    },
   });
-  const [addOpen, setAddOpen] = useState(false);
   const externalPreview = useExternalPreview();
-
   if (q.isPending) return <PageLoading variant="cards" />;
-  if (q.isError) {
+  if (q.isError)
     return (
       <PageError
         current="external-sources"
         message={(q.error as Error).message}
       />
     );
-  }
   const data = q.data;
   const sources = pinnedFirst(data.sources, settings.pinnedSources);
-  const sourcesBusy = checkAll.isPending || updateAll.isPending;
-
+  const visible = sources.filter(
+    (src) =>
+      src.source.toLowerCase().includes(filter.toLowerCase()) &&
+      (tab === "all" ||
+        (tab === "updates"
+          ? src.updatable.length > 0
+          : settings.pinnedSources.includes(src.source)))
+  );
+  const busy = checkAll.isPending || updateAll.isPending;
   return (
     <WorkbenchShell
-      title={data.title}
-      overline={t("sources.overline")}
+      title={l("External sources", "External sources")}
+      screen="sources"
       current="external-sources"
       decks={data.decks}
+      sub={`${data.sources.length} repositories, ${data.sources.reduce((sum, src) => sum + src.skills.length, 0)} skills`}
+      searchable
+      actions={
+        <>
+          <Button disabled={busy} onClick={() => checkAll.mutate()}>
+            {checkAll.isPending ? t("common.checking") : "Fetch all"}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              externalPreview.reset();
+              setAddOpen(true);
+            }}
+          >
+            Add source
+          </Button>
+        </>
+      }
     >
       <Message
         text={
@@ -2088,80 +2045,155 @@ export function ExternalSourcesPage() {
               : undefined
         }
       />
-      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3">
-        <Button
-          variant="primary"
-          aria-haspopup="dialog"
-          onClick={() => {
-            externalPreview.reset();
-            setAddOpen(true);
-          }}
+      <div
+        className="nordic-tabs"
+        aria-label={l("ソースの絞り込み", "Filter sources")}
+      >
+        <button
+          type="button"
+          aria-pressed={tab === "all"}
+          onClick={() => setTab("all")}
         >
-          <span aria-hidden>+</span>
-          {t("global.addSkills")}
-        </Button>
-        <Button onClick={() => checkAll.mutate()} disabled={sourcesBusy}>
-          {pendingLabel(
-            checkAll.isPending,
-            t("sources.checkAll"),
-            t("common.checking")
-          )}
-        </Button>
-        {data.totalUpdatable > 0 ? (
-          <Button onClick={() => updateAll.mutate()} disabled={sourcesBusy}>
-            <span className="[font-variant-numeric:tabular-nums]">
-              {pendingLabel(
-                updateAll.isPending,
-                t("sources.updateAll", { count: data.totalUpdatable }),
-                t("common.updating")
-              )}
-            </span>
-          </Button>
-        ) : null}
-        <ViewModeToggle value={viewMode} onChange={setViewMode} />
+          All {sources.length}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "updates"}
+          onClick={() => setTab("updates")}
+        >
+          Updates {sources.filter((src) => src.updatable.length).length}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "pinned"}
+          onClick={() => setTab("pinned")}
+        >
+          Pinned{" "}
+          {
+            sources.filter((src) => settings.pinnedSources.includes(src.source))
+              .length
+          }
+        </button>
+        <small>
+          skills.lock.pins.json
+          {syncs[0]
+            ? ` · Last sync ${new Date(syncs[0].at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+            : " · Not fetched this session"}
+        </small>
       </div>
-      <BusyRegion busy={sourcesBusy}>
-        {data.sources.length === 0 ? (
-          <div className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] px-4 py-8 text-center text-sm text-[var(--color-ink-2)] [text-wrap:pretty]">
-            {t("sources.empty")}
-          </div>
-        ) : viewMode === "grid" ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-            {sources.map((src) => (
-              <div key={src.source} className="relative">
-                <PinToggle source={src.source} />
-                <Link
-                  to="/external-sources/$source"
-                  params={{ source: src.source }}
-                  className="block h-full overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] shadow-[var(--shadow-lift)] transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_12px_32px_oklch(20%_0.02_260/0.1)]"
+      <BusyRegion busy={busy}>
+        <table
+          className="nordic-table"
+          aria-label={l("登録済みリポジトリ", "Registered repositories")}
+        >
+          <thead>
+            <tr>
+              <th>Repository</th>
+              <th>Skills</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((src) => (
+              <tr key={src.source}>
+                <td className="relative pr-10">
+                  <Link
+                    to="/external-sources/$source"
+                    params={{ source: src.source }}
+                  >
+                    <strong>{src.source}</strong>
+                  </Link>
+                  <small className="nordic-source-sha mono">
+                    {metadata?.sourcePins[src.source]
+                      ?.map((sha) => sha.slice(0, 7))
+                      .join(", ") || "Unpinned"}
+                  </small>
+                  <SourceDescription
+                    source={src.source}
+                    fallback={src.skills.join(", ")}
+                  />
+                  <PinToggle source={src.source} />
+                </td>
+                <td className="mono">{src.skills.length} imported</td>
+                <td
+                  className="mono"
+                  style={{
+                    color:
+                      src.error || src.updatable.length
+                        ? "var(--color-warn-text)"
+                        : src.checked
+                          ? "var(--success)"
+                          : "var(--muted)",
+                  }}
                 >
-                  <OgpPreview source={src.source} variant="grid" />
-                  <div className="p-3">
-                    <ExternalSourceMeta src={src} />
-                  </div>
-                </Link>
-              </div>
+                  {src.error ||
+                    (src.updatable.length
+                      ? `${src.updatable.length} updates ready`
+                      : settings.pinnedSources.includes(src.source)
+                        ? "Pinned"
+                        : src.checked
+                          ? "Up to date"
+                          : "Not checked")}
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  {src.updatable.length ? (
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => updateAll.mutate(src.source)}
+                    >
+                      Pull {src.updatable.length} updates
+                    </Button>
+                  ) : (
+                    <Link
+                      className="nordic-link"
+                      to="/external-sources/$source"
+                      params={{ source: src.source }}
+                    >
+                      Browse {src.skills.length}
+                    </Link>
+                  )}
+                </td>
+              </tr>
             ))}
-          </div>
-        ) : (
-          <div className="grid gap-3">
-            {sources.map((src) => (
-              <div key={src.source} className="relative">
-                <PinToggle source={src.source} />
-                <Link
-                  to="/external-sources/$source"
-                  params={{ source: src.source }}
-                  className="flex gap-3 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3 pr-12 transition-colors duration-200 hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-                >
-                  <OgpPreview source={src.source} variant="list" />
-                  <div className="min-w-0 flex-1">
-                    <ExternalSourceMeta src={src} />
-                  </div>
-                </Link>
-              </div>
-            ))}
-          </div>
-        )}
+          </tbody>
+        </table>
+        {!visible.length ? (
+          <p className="nordic-empty">
+            {sources.length ? t("common.noMatches") : t("sources.empty")}
+          </p>
+        ) : null}
+        <section className="nordic-source-summary">
+          <h2>
+            {l("最近の同期", "Recent syncs")}
+            <small>
+              {l("この画面での操作", "This session · manual fetch")}
+            </small>
+          </h2>
+          {!syncs.length ? (
+            <p className="text-[var(--muted)]">
+              {l(
+                "この画面での同期はまだありません。Fetch all で確認します。",
+                "No syncs this session. Fetch all to check upstream."
+              )}
+            </p>
+          ) : null}
+          {syncs.map((sync, index) => (
+            <div key={`${sync.at}-${index}`}>
+              <span className="font-[family-name:var(--font-mono)] text-[10.5px]">
+                {sync.source}
+              </span>
+              <span>{sync.message}</span>
+              <time dateTime={new Date(sync.at).toISOString()}>
+                {new Date(sync.at).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            </div>
+          ))}
+        </section>
       </BusyRegion>
       <AddSkillsDialog
         open={addOpen}
@@ -2173,7 +2205,21 @@ export function ExternalSourcesPage() {
     </WorkbenchShell>
   );
 }
-
+function SourceDescription({
+  source,
+  fallback,
+}: {
+  source: string;
+  fallback: string;
+}) {
+  const metadata = useQuery({
+    queryKey: ["ogp", source],
+    queryFn: () => api.ogp(source),
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+  });
+  return <p>{metadata.data?.description || fallback}</p>;
+}
 /** source ごと外す。何が外れて何が残るかを確認ダイアログに並べてから実行する。 */
 function RemoveSourceButton({
   source,

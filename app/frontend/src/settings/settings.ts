@@ -129,10 +129,10 @@ export function pinnedFirst<T extends { source: string }>(
 const en = {
   // nav / chrome
   "nav.aria": "Sections",
-  "nav.global": "Global",
-  "nav.external": "External",
+  "nav.global": "Global skills",
+  "nav.external": "External sources",
   "nav.drafts": "Drafts",
-  "nav.decks": "Decks",
+  "nav.decks": "Project decks",
   "nav.projects": "Projects",
   "nav.newDeck": "+ Deck",
   "nav.settings": "Settings",

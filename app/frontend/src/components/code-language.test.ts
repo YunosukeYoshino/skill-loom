@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codeLanguage, diffLines } from "./code-language";
+import { codeLanguage, diffLines, numberedDiffLines } from "./code-language";
 
 test("拡張子から編集時のハイライト言語を選び、未対応はハイライトなしにする", () => {
   expect(codeLanguage("SKILL.md")).toBe("markdown");
@@ -14,6 +14,22 @@ test("拡張子から編集時のハイライト言語を選び、未対応は�
   expect(codeLanguage("Makefile")).toBeNull();
   expect(codeLanguage(".env")).toBeNull();
   expect(codeLanguage("dir.md/LICENSE")).toBeNull();
+});
+
+test("diff の削除は旧行番号、追加と文脈は新行番号を使い、次のハンクで再設定する", () => {
+  const lines = numberedDiffLines(
+    "@@ -18,2 +18,3 @@\n before\n-old\n+new\n+extra\n@@ -40 +41 @@\n-last\n+next"
+  );
+  expect(lines.map((line) => line.number)).toEqual([
+    undefined,
+    18,
+    19,
+    19,
+    20,
+    undefined,
+    40,
+    41,
+  ]);
 });
 
 test("git diff をヘッダーとハンク内の追加・削除・文脈に分類する", () => {

@@ -12,6 +12,7 @@ import { api, ApiError } from "@/api/client";
 import type { Counts } from "@shared/api-types";
 import { useListViewSearch } from "@/router-search";
 import { useT } from "@/settings/react";
+import { useWorkbenchMetadata } from "./workbench-metadata";
 
 /* ======================================================================
  * Workbench shell — A案「ワークベンチ」構造。
@@ -55,7 +56,7 @@ function LoomMark({ size = 19 }: { size?: number }) {
  * 表示中ページの TristateList / CheckboxList / SelectableSkills の絞り込みに接続する。
  * useListViewSearch 経由で URL (?q=) にも反映され、リロードで復元される。
  */
-function TopSearch() {
+function TopSearch({ repositories = false }: { repositories?: boolean }) {
   const t = useT();
   const [urlSearch, setUrlSearch] = useListViewSearch();
   const [value, setValue] = useState(urlSearch.q ?? "");
@@ -118,7 +119,9 @@ function TopSearch() {
             e.currentTarget.blur();
           }
         }}
-        placeholder={t("search.placeholder")}
+        placeholder={
+          repositories ? "Filter repositories..." : "Filter skills..."
+        }
         className="w-full min-w-0 bg-transparent font-[family-name:inherit] tracking-inherit text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-2)] placeholder:opacity-75"
       />
       <kbd className="shrink-0 rounded-[5px] border border-[var(--color-rule)] border-b-2 bg-[var(--surface)] px-1.5 py-px font-[family-name:var(--font-mono)] text-[9.5px] text-[var(--color-ink-2)]">
@@ -128,61 +131,6 @@ function TopSearch() {
   );
 }
 
-function Topbar({
-  counts,
-  searchable,
-  onMenu,
-}: {
-  counts?: Counts | null;
-  searchable?: boolean;
-  onMenu: () => void;
-}) {
-  const t = useT();
-  return (
-    <header className="sticky top-0 z-40 border-b border-[var(--color-chrome-border)] bg-[var(--color-chrome)] backdrop-blur-[20px] backdrop-saturate-180">
-      <div className="mx-auto flex h-14 max-w-[1480px] items-center gap-3.5 px-4 py-2 md:px-6">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            aria-label={t("nav.open")}
-            aria-haspopup="dialog"
-            onClick={onMenu}
-            className="-ml-2 grid size-10 cursor-pointer place-items-center rounded-[var(--radius-sm)] text-[var(--color-ink-2)] transition-[background,color] duration-100 hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)] md:hidden"
-          >
-            <NavIcon id="menu" size={16} />
-          </button>
-          <LoomMark />
-          <span className="font-[family-name:var(--font-display)] text-[1.06rem] font-semibold tracking-[-0.015em] [font-variation-settings:'opsz'_40]">
-            Skill{" "}
-            <em className="not-italic text-[var(--color-accent-text)]">Loom</em>
-          </span>
-          <span className="rounded-full border border-[var(--color-rule)] bg-[var(--surface)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.09em] text-[var(--color-ink-2)] uppercase max-sm:hidden">
-            manager
-          </span>
-        </div>
-        {searchable ? <TopSearch /> : null}
-        {counts ? (
-          <div className="ml-auto flex items-baseline gap-3.5 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)] [font-variant-numeric:tabular-nums]">
-            <span className="inline-flex items-center gap-1.5">
-              <i
-                aria-hidden="true"
-                className="inline-block size-1.5 rounded-full bg-[var(--color-accent)]"
-              />
-              active{" "}
-              <b className="font-semibold text-[var(--color-ink)]">
-                {counts.active}
-              </b>
-            </span>
-            <span className="max-sm:hidden">off {counts.off}</span>
-            <span className="max-sm:hidden">archive {counts.archive}</span>
-          </div>
-        ) : null}
-      </div>
-    </header>
-  );
-}
-
-/** Projection の織りバー — Inventory から織り込まれた active/off/archive の糸 */
 function ProjectionCard({ counts }: { counts: Counts }) {
   const t = useT();
   const total = Math.max(counts.total, 1);
@@ -272,6 +220,7 @@ function SideNav({
   counts?: Counts | null;
 }) {
   const t = useT();
+  const metadata = useWorkbenchMetadata().data;
   const [creating, setCreating] = useState(false);
   const deckList = decks ?? [];
   const items = PRIMARY_NAV.map((item) => ({ ...item, label: t(item.key) }));
@@ -290,6 +239,7 @@ function SideNav({
           <Link
             key={item.id}
             to={item.to}
+            aria-current={isActive(item) ? "page" : undefined}
             className={linkClass(isActive(item))}
           >
             {isActive(item) ? (
@@ -300,9 +250,20 @@ function SideNav({
             ) : null}
             <NavIcon id={item.id} />
             <span>{item.label}</span>
+            <small className="nav-count">
+              {item.id === "global"
+                ? metadata?.globalCount
+                : item.id === "drafts"
+                  ? metadata?.draftCount
+                  : metadata?.sourceCount}
+            </small>
           </Link>
         ))}
-        <Link to="/projects" className={linkClass(current === "projects")}>
+        <Link
+          to="/projects"
+          aria-current={current === "projects" ? "page" : undefined}
+          className={linkClass(current === "projects")}
+        >
           {t("nav.projects")}
         </Link>
         <div className="pt-1 pb-0.5 pl-2.5 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.09em] text-[var(--color-ink-2)] uppercase">
@@ -315,6 +276,7 @@ function SideNav({
               key={d}
               to="/project-decks/$deckName"
               params={{ deckName: d }}
+              aria-current={active ? "page" : undefined}
               className={linkClass(active)}
             >
               {active ? (
@@ -332,6 +294,7 @@ function SideNav({
                 </span>
                 {d}
               </span>
+              <small className="nav-count">{metadata?.deckCounts[d]}</small>
             </Link>
           );
         })}
@@ -346,7 +309,21 @@ function SideNav({
         </button>
       </nav>
       {creating ? <CreateDeckForm onClose={() => setCreating(false)} /> : null}
-      {counts ? <ProjectionCard counts={counts} /> : null}
+      {metadata ? (
+        <section className="workbench-projected-targets">
+          <p>Projected targets</p>
+          <p className="mono">
+            {metadata.targets
+              .map(
+                (target) =>
+                  `${target.label.replace(" Code", "").replace(" CLI", "")} ${target.skills.length}`
+              )
+              .join(" · ")}
+          </p>
+        </section>
+      ) : counts ? (
+        <ProjectionCard counts={counts} />
+      ) : null}
       <div className="m-3 mt-1 border-t border-[var(--color-rule)] pt-2">
         <Link to="/settings" className={linkClass(current === "settings")}>
           {current === "settings" ? (
@@ -364,81 +341,6 @@ function SideNav({
 }
 
 /** タブレット (md–lg) のアイコンレール。deck 作成などの全項目はメニュー (ドロワー) から。 */
-function RailNav({
-  current,
-  decks,
-  onMenu,
-}: {
-  current: string;
-  decks: string[];
-  onMenu: () => void;
-}) {
-  const t = useT();
-  const railClass = (active: boolean) =>
-    `grid size-11 place-items-center rounded-[var(--radius-sm)] transition-[background,color] duration-100 ease-out ${
-      active
-        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
-        : "text-[var(--color-ink-2)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]"
-    }`;
-  const rule = (
-    <i aria-hidden className="my-1 h-px w-6 bg-[var(--color-rule)]" />
-  );
-  return (
-    <nav
-      aria-label={t("nav.aria")}
-      className="flex flex-col items-center gap-1 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] p-1.5 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-180"
-    >
-      <button
-        type="button"
-        aria-label={t("nav.open")}
-        aria-haspopup="dialog"
-        title={t("nav.open")}
-        onClick={onMenu}
-        className={`cursor-pointer ${railClass(false)}`}
-      >
-        <NavIcon id="menu" size={16} />
-      </button>
-      {rule}
-      {PRIMARY_NAV.map((item) => (
-        <Link
-          key={item.id}
-          to={item.to}
-          aria-label={t(item.key)}
-          title={t(item.key)}
-          aria-current={isNavActive(current, item.id) ? "page" : undefined}
-          className={railClass(isNavActive(current, item.id))}
-        >
-          <NavIcon id={item.id} size={16} />
-        </Link>
-      ))}
-      {decks.length ? rule : null}
-      {decks.map((d) => (
-        <Link
-          key={d}
-          to="/project-decks/$deckName"
-          params={{ deckName: d }}
-          aria-label={d}
-          title={d}
-          aria-current={current === `project:${d}` ? "page" : undefined}
-          className={`font-[family-name:var(--font-mono)] text-[10.5px] font-semibold uppercase ${railClass(current === `project:${d}`)}`}
-        >
-          {d.slice(0, 2)}
-        </Link>
-      ))}
-      {rule}
-      <Link
-        to="/settings"
-        aria-label={t("nav.settings")}
-        title={t("nav.settings")}
-        aria-current={current === "settings" ? "page" : undefined}
-        className={railClass(current === "settings")}
-      >
-        <NavIcon id="settings" size={16} />
-      </Link>
-    </nav>
-  );
-}
-
 /** モバイル (max-md) の下部タブバー */
 function MobileTabBar({ current }: { current: string }) {
   const t = useT();
@@ -540,6 +442,11 @@ export function Modal({
 
 export type WorkbenchShellProps = {
   title: string;
+  actions?: ReactNode;
+  sidebar?: ReactNode;
+  workspace?: boolean;
+  screen?: "global" | "sources";
+  drawerPlacement?: "aside" | "footer";
   /** 見出し上の小さな一行 (例: "Catalog · projection") */
   overline?: string;
   /** 見出し下の補足 (例: "26 skills") */
@@ -557,81 +464,83 @@ export type WorkbenchShellProps = {
 };
 
 // ドロワー列は常に確保し、ページが望むときだけ空の列を省く。
-function drawerColumn(drawer: ReactNode, fillEmptyDrawer = false) {
-  return drawer || !fillEmptyDrawer
-    ? "xl:[grid-template-columns:236px_minmax(0,1fr)_318px]"
-    : "";
-}
-
 export function WorkbenchShell({
   title,
-  overline,
+  actions,
+  sidebar,
+  workspace = false,
+  screen,
+  drawerPlacement = "aside",
   sub,
   counts,
   current,
   decks,
   drawer,
-  fillEmptyDrawer,
   searchable,
   children,
 }: WorkbenchShellProps) {
   const t = useT();
   const [navOpen, setNavOpen] = useState(false);
   return (
-    <div className="min-h-screen">
+    <div
+      className={`workbench ${workspace ? "workbench-workspace" : ""} ${screen ? `nordic-${screen}` : ""}`}
+    >
       <a
         href="#stage"
         className="sr-only rounded-[var(--radius-sm)] bg-[var(--color-accent)] px-3 py-2 text-[var(--color-accent-ink)] focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
       >
         {t("common.skipToContent")}
       </a>
-      <Topbar
-        counts={counts}
-        searchable={searchable}
-        onMenu={() => setNavOpen(true)}
-      />
-      <div
-        className={`relative z-[1] mx-auto grid w-full max-w-[1480px] items-start gap-4 px-4 pt-4 pb-11 [grid-template-columns:minmax(0,1fr)] max-md:pb-32 md:px-6 md:[grid-template-columns:60px_minmax(0,1fr)] lg:[grid-template-columns:236px_minmax(0,1fr)] ${drawerColumn(drawer, fillEmptyDrawer)}`}
-      >
-        <div className="sticky top-[70px] max-md:hidden">
-          <div className="lg:hidden">
-            <RailNav
-              current={current}
-              decks={decks ?? []}
-              onMenu={() => setNavOpen(true)}
-            />
-          </div>
-          <div className="max-lg:hidden">
+      <aside className="workbench-sidebar">
+        {sidebar ?? (
+          <>
+            <Link to="/global" className="workbench-brand">
+              <span>
+                <LoomMark size={16} />
+              </span>
+              skill-loom
+            </Link>
             <SideNav current={current} decks={decks ?? []} counts={counts} />
+          </>
+        )}
+      </aside>
+      <div className="workbench-surface">
+        <header className="workbench-header">
+          <button
+            type="button"
+            className="workbench-menu"
+            aria-label={t("nav.open")}
+            onClick={() => setNavOpen(true)}
+          >
+            <NavIcon id="menu" />
+          </button>
+          <h1>{title}</h1>
+          {sub ? <p>{sub}</p> : null}
+          <div className="workbench-actions">
+            {searchable ? (
+              <TopSearch repositories={screen === "sources"} />
+            ) : null}
+            {actions}
           </div>
+        </header>
+        <div
+          className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
+        >
+          <main id="stage" className="workbench-stage">
+            {children}
+            {drawer && drawerPlacement === "footer" ? (
+              <details className="m-5 text-xs">
+                <summary className="cursor-pointer">
+                  {t("preset.title")}
+                </summary>
+                <div className="mt-4 grid gap-4">{drawer}</div>
+              </details>
+            ) : null}
+          </main>
+          {drawer && drawerPlacement === "aside" ? (
+            <aside className="workbench-inspector">{drawer}</aside>
+          ) : null}
         </div>
-        <main id="stage" className="min-w-0 [scroll-margin-top:5rem]">
-          <div className="pb-3.5">
-            {overline ? (
-              <p className="m-0 flex items-center gap-2 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.12em] text-[var(--color-ink-2)] uppercase">
-                <i
-                  aria-hidden
-                  className="h-[1.5px] w-[18px] bg-[var(--color-accent)]"
-                />
-                {overline}
-              </p>
-            ) : null}
-            <h1 className="m-0 mt-1.5 mb-1 font-[family-name:var(--font-display)] text-[clamp(1.55rem,2.4vw,1.95rem)] leading-[1.08] font-[540] tracking-[-0.02em] [font-variation-settings:'opsz'_60] [text-wrap:balance]">
-              {title}
-            </h1>
-            {sub ? (
-              <p className="m-0 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)] [font-variant-numeric:tabular-nums]">
-                {sub}
-              </p>
-            ) : null}
-          </div>
-          {children}
-        </main>
-        {drawer ? (
-          <aside className="grid min-w-0 items-start gap-3.5 md:max-xl:col-start-2 md:max-xl:grid-cols-2 xl:sticky xl:top-[70px]">
-            {drawer}
-          </aside>
-        ) : null}
       </div>
       <MobileTabBar current={current} />
       <Modal
@@ -650,7 +559,9 @@ export function WorkbenchShell({
           <h2 id="nav-drawer-title" className="sr-only">
             {t("nav.aria")}
           </h2>
-          <SideNav current={current} decks={decks ?? []} counts={counts} />
+          {sidebar ?? (
+            <SideNav current={current} decks={decks ?? []} counts={counts} />
+          )}
         </div>
       </Modal>
     </div>

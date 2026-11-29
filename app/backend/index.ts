@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
 import { Hono } from "hono";
+import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
 import { ignoreFile, lockFile, projectDecksDir } from "./domain/config";
@@ -410,6 +411,10 @@ app.get("/api/global", (c) => {
   const showCatalog = c.req.query("catalog") === "1";
   return jsonResponse(globalPayload(loadLock(), "", { showCatalog }), 200);
 });
+
+app.get("/api/workbench", () =>
+  jsonResponse(workbenchMetadata(loadLock()), 200)
+);
 
 /** payload に message を載せたエラー応答。移行前の `json_err` と同じ形。 */
 function errorResponse(
