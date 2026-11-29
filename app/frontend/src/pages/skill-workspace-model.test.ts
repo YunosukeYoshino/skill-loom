@@ -337,3 +337,15 @@ test("an active session is attached unless its last run settled on approval or f
     shouldAttachCodex(state("running"), { ...run, settled: true, failed: true })
   ).toBe(false);
 });
+
+test("a non-approval state snapshot clears answered approvals", () => {
+  const answered = applyCodexEvent(
+    {
+      status: "approval",
+      messages: [],
+      approvals: [{ id: "17", title: "", detail: "" }],
+    },
+    { type: "STATE_SNAPSHOT", snapshot: { status: "running" } }
+  );
+  expect(answered).toMatchObject({ status: "running", approvals: [] });
+});

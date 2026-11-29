@@ -136,6 +136,64 @@ test("an approval wait ends the run with an interrupt that the next run resumes"
   expect(session.approved).toEqual([[17, "accept"]]);
 });
 
+test("a resume answers every interrupt before the run settles", async () => {
+  const session = new FakeSession();
+  session.current = {
+    status: "approval",
+    messages: [],
+    approvals: [
+      { id: 17, title: "a", detail: "" },
+      { id: "18", title: "b", detail: "" },
+    ],
+  };
+  const resumed = run(
+    session,
+    input({
+      resume: [
+        {
+          interruptId: "17",
+          status: "resolved",
+          payload: { decision: "accept" },
+        },
+        { interruptId: "18", status: "cancelled" },
+      ],
+    })
+  );
+  setTimeout(() => {
+    session.current.status = "idle";
+    session.emit();
+  }, 5);
+  expect((await events(resumed)).at(-1)).toMatchObject({
+    type: "RUN_FINISHED",
+    outcome: { type: "success" },
+  });
+  expect(session.approved).toEqual([
+    [17, "accept"],
+    ["18", "decline"],
+  ]);
+});
+
+test("an aborted request ends the stream and unsubscribes", async () => {
+  const session = new FakeSession();
+  session.current.status = "running";
+  const abort = new AbortController();
+  const { input: parsed, request } = parseCodexRun(input());
+  const response = streamCodexRun(
+    session,
+    parsed,
+    request,
+    async () => {},
+    abort.signal
+  );
+  setTimeout(() => abort.abort(), 5);
+  expect((await events(response)).map((e) => e.type)).toEqual([
+    "RUN_STARTED",
+    "MESSAGES_SNAPSHOT",
+    "STATE_SNAPSHOT",
+  ]);
+  expect(session.listeners.size).toBe(0);
+});
+
 test("a failed session or rejected start ends the run with RUN_ERROR", async () => {
   const failed = new FakeSession();
   failed.current = {

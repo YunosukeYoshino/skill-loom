@@ -260,6 +260,7 @@ const codexEventHandlers: Record<
     state.status = status;
     if (threadId) state.threadId = threadId;
     if (status !== "failed") delete state.error;
+    if (status !== "approval") state.approvals = [];
   },
   RUN_FINISHED: (state, event) => {
     state.approvals = pendingApprovals(event.outcome);

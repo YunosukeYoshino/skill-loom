@@ -21,7 +21,8 @@ type CodexRunSession = Pick<
 export type CodexRunRequest =
   | { kind: "attach" }
   | { kind: "start"; prompt: string }
-  | { kind: "resume"; decisions: Array<{ id: string; decision: Decision }> };
+  | { kind: "resume"; decisions: Decisions };
+type Decisions = Array<{ id: string; decision: Decision }>;
 
 export const approvalInterruptReason = "skill_loom.codex_approval";
 
@@ -122,6 +123,8 @@ export function streamCodexRun(
   const { threadId, runId } = input;
   let unsubscribe = () => {};
   let finished = false;
+  // Resume answers every interrupt before the run may end on the next one.
+  let answering = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const open = new Set<number>();
@@ -227,17 +230,25 @@ export function streamCodexRun(
           } as BaseEvent);
         } else if (event.type === "assistantCompleted")
           closeMessage(event.index);
-        else settle();
+        else if (!answering) settle();
       };
+      const answer = async (decisions: Decisions) => {
+        answering = true;
+        try {
+          for (const { id, decision } of decisions)
+            await session.approve(approvalId(session.state(), id), decision);
+        } finally {
+          answering = false;
+        }
+      };
+      signal.addEventListener("abort", close);
       unsubscribe = session.subscribe(receive);
       send({ type: EventType.RUN_STARTED, threadId, runId } as BaseEvent);
       send({ type: EventType.MESSAGES_SNAPSHOT, messages: sent } as BaseEvent);
       void (async () => {
         try {
           if (request.kind === "start") await start(request.prompt);
-          if (request.kind === "resume")
-            for (const { id, decision } of request.decisions)
-              await session.approve(approvalId(session.state(), id), decision);
+          if (request.kind === "resume") await answer(request.decisions);
         } catch (error) {
           send({
             type: EventType.RUN_ERROR,
@@ -253,10 +264,6 @@ export function streamCodexRun(
       finished = true;
       unsubscribe();
     },
-  });
-  signal.addEventListener("abort", () => {
-    finished = true;
-    unsubscribe();
   });
   return new Response(stream, {
     headers: {

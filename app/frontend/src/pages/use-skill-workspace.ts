@@ -242,6 +242,7 @@ function useCodexStream(
   const [error, setError] = useState<Error | null>(null);
   const inFlight = useRef(false);
   const settled = useRef(false);
+  const connection = useRef<AbortController | null>(null);
   const threadId = state?.threadId;
   const run = useCallback(
     async (request: CodexRun) => {
@@ -250,14 +251,21 @@ function useCodexStream(
       settled.current = false;
       setStreaming(true);
       setError(null);
+      connection.current = new AbortController();
       if (request.kind === "start")
         qc.setQueryData<SkillCodexState>(codexKey, starting);
       try {
-        await runCodex(ref, threadId, request, (event) => {
-          qc.setQueryData<SkillCodexState>(codexKey, (current) =>
-            applyCodexEvent(current, event)
-          );
-        });
+        await runCodex(
+          ref,
+          threadId,
+          request,
+          (event) => {
+            qc.setQueryData<SkillCodexState>(codexKey, (current) =>
+              applyCodexEvent(current, event)
+            );
+          },
+          connection.current.signal
+        );
       } catch (failure) {
         setError(asError(failure));
       } finally {
@@ -276,7 +284,9 @@ function useCodexStream(
       failed: !!error,
     });
     if (attach) void run({ kind: "attach" });
-  }, [state?.status, streaming]);
+  }, [state?.status, streaming, error]);
+  // Leaving the workspace drops the stream; Codex keeps running server-side.
+  useEffect(() => () => connection.current?.abort(), []);
   const reconnect = () => {
     settled.current = false;
     setError(null);

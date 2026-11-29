@@ -18,13 +18,15 @@ export async function runCodex(
   ref: SkillRef,
   threadId: string | undefined,
   run: CodexRun,
-  onEvent: (event: BaseEvent) => void
+  onEvent: (event: BaseEvent) => void,
+  signal: AbortSignal
 ): Promise<void> {
   const agent = new HttpAgent({
     url: url(ref),
     threadId: threadId ?? `skill-loom:${ref.name}`,
     initialMessages: runMessages(run),
   });
+  signal.addEventListener("abort", () => agent.abortRun());
   const failures: string[] = [];
   await agent.runAgent(runParameters(run), {
     onEvent: ({ event }) => {
