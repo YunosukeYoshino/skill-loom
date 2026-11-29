@@ -797,12 +797,20 @@ textarea {
   top: 12px;
   width: 24px;
   height: 24px;
-  opacity: 0;
+  opacity: 1;
 }
 .nordic-sources tr:hover td > button[aria-pressed],
 .nordic-sources td > button[aria-pressed]:focus-visible,
 .nordic-sources td > button[aria-pressed="true"] {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .nordic-sources td > button[aria-pressed="false"]:not(:focus-visible) {
+    opacity: 0;
+  }
+  .nordic-sources tr:hover td > button[aria-pressed] {
+    opacity: 1;
+  }
 }
 @media (max-width: 1150px) {
   .workbench {

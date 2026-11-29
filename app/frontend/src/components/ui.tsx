@@ -120,7 +120,7 @@ function TopSearch({ repositories = false }: { repositories?: boolean }) {
           }
         }}
         placeholder={
-          repositories ? "Filter repositories..." : "Filter skills..."
+          repositories ? t("search.repositories") : t("search.skills")
         }
         className="w-full min-w-0 bg-transparent font-[family-name:inherit] tracking-inherit text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-2)] placeholder:opacity-75"
       />
@@ -210,6 +210,19 @@ const PRIMARY_NAV = [
 const isNavActive = (current: string, id: string) =>
   current === id || (id === "global" && current === "");
 
+function navItemCount(
+  metadata: ReturnType<typeof useWorkbenchMetadata>["data"],
+  id: string
+) {
+  if (!metadata) return undefined;
+  const counts: Record<string, number> = {
+    global: metadata.globalCount,
+    drafts: metadata.draftCount,
+    "external-sources": metadata.sourceCount,
+  };
+  return counts[id];
+}
+
 function SideNav({
   current,
   decks,
@@ -251,11 +264,7 @@ function SideNav({
             <NavIcon id={item.id} />
             <span>{item.label}</span>
             <small className="nav-count">
-              {item.id === "global"
-                ? metadata?.globalCount
-                : item.id === "drafts"
-                  ? metadata?.draftCount
-                  : metadata?.sourceCount}
+              {navItemCount(metadata, item.id)}
             </small>
           </Link>
         ))}
@@ -311,7 +320,7 @@ function SideNav({
       {creating ? <CreateDeckForm onClose={() => setCreating(false)} /> : null}
       {metadata ? (
         <section className="workbench-projected-targets">
-          <p>Projected targets</p>
+          <p>{t("nav.projectedTargets")}</p>
           <p className="mono">
             {metadata.targets
               .map(
@@ -481,66 +490,94 @@ export function WorkbenchShell({
 }: WorkbenchShellProps) {
   const t = useT();
   const [navOpen, setNavOpen] = useState(false);
+  function renderHeader() {
+    return (
+      <header className="workbench-header">
+        <button
+          type="button"
+          className="workbench-menu"
+          aria-label={t("nav.open")}
+          onClick={() => setNavOpen(true)}
+        >
+          <NavIcon id="menu" />
+        </button>
+        <h1>{title}</h1>
+        {sub ? <p>{sub}</p> : null}
+        <div className="workbench-actions">
+          {searchable ? (
+            <TopSearch repositories={screen === "sources"} />
+          ) : null}
+          {actions}
+        </div>
+      </header>
+    );
+  }
+
+  function renderFooterDrawer() {
+    return drawer && drawerPlacement === "footer" ? (
+      <details className="m-5 text-xs">
+        <summary className="cursor-pointer">{t("preset.title")}</summary>
+        <div className="mt-4 grid gap-4">{drawer}</div>
+      </details>
+    ) : null;
+  }
+
+  function renderAsideDrawer() {
+    return drawer && drawerPlacement === "aside" ? (
+      <aside className="workbench-inspector">{drawer}</aside>
+    ) : null;
+  }
+
+  function renderBody() {
+    return (
+      <div
+        className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
+      >
+        <main id="stage" className="workbench-stage">
+          {children}
+          {renderFooterDrawer()}
+        </main>
+        {renderAsideDrawer()}
+      </div>
+    );
+  }
+
+  function renderSidebar() {
+    return (
+      sidebar ?? (
+        <>
+          <Link to="/global" className="workbench-brand">
+            <span>
+              <LoomMark size={16} />
+            </span>
+            skill-loom
+          </Link>
+          <SideNav current={current} decks={decks ?? []} counts={counts} />
+        </>
+      )
+    );
+  }
+
+  function renderMobileSidebar() {
+    return (
+      sidebar ?? (
+        <SideNav current={current} decks={decks ?? []} counts={counts} />
+      )
+    );
+  }
+
   return (
-    <div
-      className={`workbench ${workspace ? "workbench-workspace" : ""} ${screen ? `nordic-${screen}` : ""}`}
-    >
+    <div className={workbenchClass(workspace, screen)}>
       <a
         href="#stage"
         className="sr-only rounded-[var(--radius-sm)] bg-[var(--color-accent)] px-3 py-2 text-[var(--color-accent-ink)] focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
       >
         {t("common.skipToContent")}
       </a>
-      <aside className="workbench-sidebar">
-        {sidebar ?? (
-          <>
-            <Link to="/global" className="workbench-brand">
-              <span>
-                <LoomMark size={16} />
-              </span>
-              skill-loom
-            </Link>
-            <SideNav current={current} decks={decks ?? []} counts={counts} />
-          </>
-        )}
-      </aside>
+      <aside className="workbench-sidebar">{renderSidebar()}</aside>
       <div className="workbench-surface">
-        <header className="workbench-header">
-          <button
-            type="button"
-            className="workbench-menu"
-            aria-label={t("nav.open")}
-            onClick={() => setNavOpen(true)}
-          >
-            <NavIcon id="menu" />
-          </button>
-          <h1>{title}</h1>
-          {sub ? <p>{sub}</p> : null}
-          <div className="workbench-actions">
-            {searchable ? (
-              <TopSearch repositories={screen === "sources"} />
-            ) : null}
-            {actions}
-          </div>
-        </header>
-        <div
-          className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
-        >
-          <main id="stage" className="workbench-stage">
-            {children}
-            {drawer && drawerPlacement === "footer" ? (
-              <details className="m-5 text-xs">
-                <summary className="cursor-pointer">
-                  {t("preset.title")}
-                </summary>
-                <div className="mt-4 grid gap-4">{drawer}</div>
-              </details>
-            ) : null}
-          </main>
-          {drawer && drawerPlacement === "aside" ? (
-            <aside className="workbench-inspector">{drawer}</aside>
-          ) : null}
-        </div>
+        {renderHeader()}
+        {renderBody()}
       </div>
       <MobileTabBar current={current} />
       <Modal
@@ -559,13 +596,15 @@ export function WorkbenchShell({
           <h2 id="nav-drawer-title" className="sr-only">
             {t("nav.aria")}
           </h2>
-          {sidebar ?? (
-            <SideNav current={current} decks={decks ?? []} counts={counts} />
-          )}
+          {renderMobileSidebar()}
         </div>
       </Modal>
     </div>
   );
+}
+
+function workbenchClass(workspace: boolean, screen?: "global" | "sources") {
+  return `workbench ${workspace ? "workbench-workspace" : ""} ${screen ? `nordic-${screen}` : ""}`;
 }
 
 /* ======================================================================

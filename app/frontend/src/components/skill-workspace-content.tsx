@@ -16,7 +16,7 @@ import {
   type Localize,
 } from "@/pages/skill-workspace-model";
 import { panel, field, code } from "./skill-workspace-styles";
-import { codeLanguage, numberedDiffLines } from "./code-language";
+import { codeLanguage, numberedDiffLines, diffMetadata } from "./code-language";
 
 // CodeMirror は表示・編集時にだけ読み込み、一覧画面の初期表示を重くしない。
 const CodeEditor = lazy(() => import("./code-editor"));
@@ -225,6 +225,7 @@ function FileEditor({
   l: Localize;
 }) {
   const canSave = !locked && unsaved;
+  const showPreview = preview && codeLanguage(editor.path) === "markdown";
   const editorPane = (
     <EditorPane
       editor={editor}
@@ -238,11 +239,10 @@ function FileEditor({
   );
   return (
     <>
-      {preview && codeLanguage(editor.path) === "markdown" ? (
+      {showPreview ? (
         <LivePreview content={editor.content} initialHtml={initialHtml} l={l} />
-      ) : (
-        editorPane
-      )}
+      ) : null}
+      <div hidden={showPreview}>{editorPane}</div>
       <div className="mt-2 flex items-center gap-3">
         <span className="text-xs text-[var(--color-ink-2)]">
           <kbd className="font-[family-name:var(--font-mono)]">⌘S</kbd> /{" "}
@@ -316,6 +316,23 @@ function LivePreview({
   );
 }
 
+function DiffMetadataLine({ text }: { text: string }) {
+  const metadata = diffMetadata(text);
+  if (!metadata) return null;
+  return (
+    <span
+      className={
+        metadata.kind === "file"
+          ? "diff-file-heading"
+          : "diff-line block px-3 text-[var(--color-danger)]"
+      }
+      role={metadata.kind === "notice" ? "status" : undefined}
+    >
+      {metadata.text}
+    </span>
+  );
+}
+
 function DiffView({ diff, l }: { diff: string; l: Localize }) {
   const lines = numberedDiffLines(diff);
   if (!lines.length)
@@ -341,14 +358,7 @@ function DiffView({ diff, l }: { diff: string; l: Localize }) {
       >
         {lines.map((line, index) =>
           line.kind === "meta" ? (
-            line.text.startsWith("diff --git ") ? (
-              <span key={index} className="diff-file-heading">
-                {line.text
-                  .split(" b/")
-                  .at(-1)
-                  ?.replace(/^.*\/(?:files|original)\//, "")}
-              </span>
-            ) : null
+            <DiffMetadataLine key={index} text={line.text} />
           ) : (
             <span
               key={index}

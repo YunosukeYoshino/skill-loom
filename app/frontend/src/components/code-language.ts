@@ -61,21 +61,39 @@ export function numberedDiffLines(diff: string) {
   let oldLine = 0;
   let newLine = 0;
   return diffLines(diff).map((line) => {
-    if (line.kind === "hunk") {
-      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line.text);
-      if (match) {
-        oldLine = Number(match[1]);
-        newLine = Number(match[2]);
-      }
+    const start = diffHunkStart(line);
+    if (start) {
+      [oldLine, newLine] = start;
     }
-    const number =
-      line.kind === "removed"
-        ? oldLine
-        : line.kind === "added" || line.kind === "context"
-          ? newLine
-          : undefined;
-    if (line.kind === "context" || line.kind === "removed") oldLine++;
-    if (line.kind === "context" || line.kind === "added") newLine++;
-    return { ...line, number };
+    const numbers: Partial<Record<DiffLine["kind"], number>> = {
+      removed: oldLine,
+      added: newLine,
+      context: newLine,
+    };
+    if (["context", "removed"].includes(line.kind)) oldLine++;
+    if (["context", "added"].includes(line.kind)) newLine++;
+    return { ...line, number: numbers[line.kind] };
   });
+}
+
+function diffHunkStart(line: DiffLine): [number, number] | undefined {
+  if (line.kind !== "hunk") return;
+  const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line.text);
+  if (match) return [Number(match[1]), Number(match[2])];
+}
+
+export function diffMetadata(
+  text: string
+): { kind: "file" | "notice"; text: string } | null {
+  if (text.startsWith("[Diff truncated") || text.startsWith("Comparison "))
+    return { kind: "notice", text };
+  if (!text.startsWith("diff --git ")) return null;
+  const path = text.split(" b/").at(-1) ?? text;
+  return {
+    kind: "file",
+    text: path.replace(
+      /^.*?\/\.skill-loom\/(?:workspaces|source-snapshots)\/[^/]+\/(?:files|original|baseline)\//,
+      ""
+    ),
+  };
 }

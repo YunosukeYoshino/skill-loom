@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { codeLanguage, diffLines, numberedDiffLines } from "./code-language";
+import {
+  codeLanguage,
+  diffLines,
+  numberedDiffLines,
+  diffMetadata,
+} from "./code-language";
 
 test("拡張子から編集時のハイライト言語を選び、未対応はハイライトなしにする", () => {
   expect(codeLanguage("SKILL.md")).toBe("markdown");
@@ -67,4 +72,28 @@ test("git diff をヘッダーとハンク内の追加・削除・文脈に分�
   ]);
   expect(diffLines(diff)[5]?.text).toBe("----");
   expect(diffLines("")).toEqual([]);
+});
+
+test("diff metadata keeps truncation visible and only strips known comparison roots", () => {
+  expect(diffMetadata("[Diff truncated at 1 MiB]")).toEqual({
+    kind: "notice",
+    text: "[Diff truncated at 1 MiB]",
+  });
+  expect(
+    diffMetadata(
+      "diff --git a/x b/tmp/catalog/.skill-loom/workspaces/demo/files/references/files/guide.md"
+    )
+  ).toEqual({ kind: "file", text: "references/files/guide.md" });
+  expect(
+    diffMetadata(
+      "diff --git a/x b/tmp/catalog/.skill-loom/source-snapshots/demo/files/references/original/guide.md"
+    )
+  ).toEqual({ kind: "file", text: "references/original/guide.md" });
+  expect(
+    diffMetadata("diff --git a/x b/tmp/unknown/files/references/files/guide.md")
+  ).toEqual({
+    kind: "file",
+    text: "tmp/unknown/files/references/files/guide.md",
+  });
+  expect(diffMetadata("index 123..456")).toBeNull();
 });

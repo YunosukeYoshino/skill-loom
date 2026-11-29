@@ -59,6 +59,128 @@ export function NordicSkills({
   const dirty = Object.keys(changes).some(
     (name) => changes[name] !== initial[name]
   );
+  function renderSkillRow(row: SkillRow) {
+    return (
+      <tr
+        key={row.name}
+        data-selected={selected?.name === row.name}
+        data-state={states[row.name]}
+      >
+        <td>
+          <button
+            type="button"
+            className="skill-select"
+            aria-pressed={selected?.name === row.name}
+            onClick={() => setSelectedName(row.name)}
+          >
+            {row.name}
+          </button>
+          <p>{row.description}</p>
+        </td>
+        <td className="target-column mono">{targetSummary(row)}</td>
+        <td>
+          <div
+            className="nordic-state"
+            role="group"
+            aria-label={`${row.name} ${l("状態", "state")}`}
+          >
+            {(["active", "archive", "off"] as const).map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name={`state:${row.name}`}
+                  value={value}
+                  checked={states[row.name] === value}
+                  disabled={
+                    busy || (value === "active" && row.can_activate === false)
+                  }
+                  onChange={() =>
+                    setChanges((current) => ({
+                      ...current,
+                      [row.name]: value,
+                    }))
+                  }
+                />
+                {
+                  {
+                    active: "Active",
+                    archive: "Archive",
+                    off: "Off",
+                  }[value]
+                }
+              </label>
+            ))}
+          </div>
+        </td>
+      </tr>
+    );
+  }
+
+  function linkedTargets(row: SkillRow) {
+    return metadata?.targets
+      .filter((target) => target.skills.includes(row.name))
+      .map((target) => target.label.replace(" Code", "").replace(" CLI", ""))
+      .join(", ");
+  }
+  function targetSummary(row: SkillRow) {
+    if (states[row.name] === "archive") return "Held";
+    if (states[row.name] === "off") return "None";
+    return linkedTargets(row) || "—";
+  }
+
+  function renderBulkOff() {
+    return onBulkOff ? (
+      <details className="m-5 text-xs text-[var(--muted)]">
+        <summary className="cursor-pointer">
+          {l("一括操作", "Bulk actions")}
+        </summary>
+        <Button
+          disabled={busy || !hasManagedActive}
+          onClick={async () => {
+            if (
+              await confirm({
+                title: l("すべて Off にする", "Turn all skills off"),
+                body: l(
+                  "管理対象の Active スキルをすべて Off にします。",
+                  "Turn all managed active skills off."
+                ),
+                confirmLabel: l("すべて Off", "Turn all off"),
+                tone: "danger",
+              })
+            )
+              onBulkOff();
+          }}
+        >
+          {l("すべて Off", "Turn all off")}
+        </Button>
+      </details>
+    ) : null;
+  }
+
+  function renderTableFooter() {
+    return (
+      <>
+        {" "}
+        {!filtered.length ? (
+          <p className="nordic-empty">
+            {l("一致するスキルがありません", "No matching skills")}
+          </p>
+        ) : null}
+        {dirty ? (
+          <div className="nordic-global-tools" role="status">
+            <span>{l("未反映の変更あり", "Unsynced changes")}</span>
+            <Button type="submit" variant="primary" disabled={busy}>
+              Sync
+            </Button>
+            <Button disabled={busy} onClick={() => setChanges({})}>
+              {l("リセット", "Reset")}
+            </Button>
+          </div>
+        ) : null}
+        {renderBulkOff()}
+      </>
+    );
+  }
   return (
     <>
       <div
@@ -109,124 +231,9 @@ export function NordicSkills({
                   <th>{l("Projection 状態", "Projection state")}</th>
                 </tr>
               </thead>
-              <tbody>
-                {filtered.map((row) => (
-                  <tr
-                    key={row.name}
-                    data-selected={selected?.name === row.name}
-                    data-state={states[row.name]}
-                  >
-                    <td>
-                      <button
-                        type="button"
-                        className="skill-select"
-                        aria-pressed={selected?.name === row.name}
-                        onClick={() => setSelectedName(row.name)}
-                      >
-                        {row.name}
-                      </button>
-                      <p>{row.description}</p>
-                    </td>
-                    <td className="target-column mono">
-                      {states[row.name] === "archive"
-                        ? "Held"
-                        : states[row.name] === "off"
-                          ? "None"
-                          : metadata?.targets
-                              .filter((target) =>
-                                target.skills.includes(row.name)
-                              )
-                              .map((target) =>
-                                target.label
-                                  .replace(" Code", "")
-                                  .replace(" CLI", "")
-                              )
-                              .join(", ") || "—"}
-                    </td>
-                    <td>
-                      <div
-                        className="nordic-state"
-                        role="group"
-                        aria-label={`${row.name} ${l("状態", "state")}`}
-                      >
-                        {(["active", "archive", "off"] as const).map(
-                          (value) => (
-                            <label key={value}>
-                              <input
-                                type="radio"
-                                name={`state:${row.name}`}
-                                value={value}
-                                checked={states[row.name] === value}
-                                disabled={
-                                  busy ||
-                                  (value === "active" &&
-                                    row.can_activate === false)
-                                }
-                                onChange={() =>
-                                  setChanges((current) => ({
-                                    ...current,
-                                    [row.name]: value,
-                                  }))
-                                }
-                              />
-                              {
-                                {
-                                  active: "Active",
-                                  archive: "Archive",
-                                  off: "Off",
-                                }[value]
-                              }
-                            </label>
-                          )
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              <tbody>{filtered.map(renderSkillRow)}</tbody>
             </table>
-            {!filtered.length ? (
-              <p className="nordic-empty">
-                {l("一致するスキルがありません", "No matching skills")}
-              </p>
-            ) : null}
-            {dirty ? (
-              <div className="nordic-global-tools" role="status">
-                <span>{l("未反映の変更あり", "Unsynced changes")}</span>
-                <Button type="submit" variant="primary" disabled={busy}>
-                  Sync
-                </Button>
-                <Button disabled={busy} onClick={() => setChanges({})}>
-                  {l("リセット", "Reset")}
-                </Button>
-              </div>
-            ) : null}
-            {onBulkOff ? (
-              <details className="m-5 text-xs text-[var(--muted)]">
-                <summary className="cursor-pointer">
-                  {l("一括操作", "Bulk actions")}
-                </summary>
-                <Button
-                  disabled={busy || !hasManagedActive}
-                  onClick={async () => {
-                    if (
-                      await confirm({
-                        title: l("すべて Off にする", "Turn all skills off"),
-                        body: l(
-                          "管理対象の Active スキルをすべて Off にします。",
-                          "Turn all managed active skills off."
-                        ),
-                        confirmLabel: l("すべて Off", "Turn all off"),
-                        tone: "danger",
-                      })
-                    )
-                      onBulkOff();
-                  }}
-                >
-                  {l("すべて Off", "Turn all off")}
-                </Button>
-              </details>
-            ) : null}
+            {renderTableFooter()}
           </div>
           <aside className="nordic-skill-inspector">
             {selected ? (
@@ -263,18 +270,25 @@ function SkillInspector({
   const data = view.data;
   const metadata = useWorkbenchMetadata().data;
   const upstream = data?.upstream;
-  const frontmatter = data?.content?.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
-  return (
-    <>
-      <header>
-        <div>
-          <h2>{row.name}</h2>
+  const frontmatter = inspectorFrontmatter(data);
+  function renderUpdate() {
+    return upstream?.state === "behind" ? (
+      <section className="nordic-inspector-card">
+        <h3>
+          {l("上流の更新", "Upstream update")}{" "}
           <small>
-            {row.category}/{row.name}
+            {upstream.behind} {l("コミット遅れ", "commits behind")}
           </small>
-        </div>
+        </h3>
+        <p>
+          {upstream.message ||
+            l(
+              "ローカルの変更を保持して上流の差分を確認します。",
+              "Review upstream changes while keeping local edits."
+            )}
+        </p>
         <Link
-          className="nordic-link"
+          className="nordic-link primary"
           to="/skills/$name"
           params={{ name: row.name }}
           search={{
@@ -283,39 +297,14 @@ function SkillInspector({
             prompt: undefined,
           }}
         >
-          {l("Workspace を開く", "Open workspace")}
+          {l("3-way merge を確認", "Review 3-way merge")}
         </Link>
-      </header>
-      <Message text={view.error?.message} />
-      {upstream?.state === "behind" ? (
-        <section className="nordic-inspector-card">
-          <h3>
-            {l("上流の更新", "Upstream update")}{" "}
-            <small>
-              {upstream.behind} {l("コミット遅れ", "commits behind")}
-            </small>
-          </h3>
-          <p>
-            {upstream.message ||
-              l(
-                "ローカルの変更を保持して上流の差分を確認します。",
-                "Review upstream changes while keeping local edits."
-              )}
-          </p>
-          <Link
-            className="nordic-link primary"
-            to="/skills/$name"
-            params={{ name: row.name }}
-            search={{
-              source: undefined,
-              skillPath: undefined,
-              prompt: undefined,
-            }}
-          >
-            {l("3-way merge を確認", "Review 3-way merge")}
-          </Link>
-        </section>
-      ) : null}
+      </section>
+    ) : null;
+  }
+
+  function renderTargets() {
+    return (
       <section>
         <h3>{l("投影先", "Projection targets")}</h3>
         {metadata?.targets.map((target) => (
@@ -344,6 +333,11 @@ function SkillInspector({
           )}
         </small>
       </section>
+    );
+  }
+
+  function renderFrontmatter() {
+    return (
       <section>
         <h3>Frontmatter</h3>
         {view.isPending ? (
@@ -354,9 +348,17 @@ function SkillInspector({
           </pre>
         )}
       </section>
+    );
+  }
+
+  function sourceLabel() {
+    return row.source || data?.kind || row.category;
+  }
+  function renderSource() {
+    return (
       <section>
         <h3>{l("ソース", "Source")}</h3>
-        <small>{row.source || data?.kind || row.category}</small>
+        <small>{sourceLabel()}</small>
         {upstream?.baseline ? (
           <p>
             <small>base_sha: {upstream.baseline.commit.slice(0, 7)}</small>
@@ -378,6 +380,41 @@ function SkillInspector({
           Ask Codex
         </Link>
       </section>
+    );
+  }
+  return (
+    <>
+      <header>
+        <div>
+          <h2>{row.name}</h2>
+          <small>
+            {row.category}/{row.name}
+          </small>
+        </div>
+        <Link
+          className="nordic-link"
+          to="/skills/$name"
+          params={{ name: row.name }}
+          search={{
+            source: undefined,
+            skillPath: undefined,
+            prompt: undefined,
+          }}
+        >
+          {l("Workspace を開く", "Open workspace")}
+        </Link>
+      </header>
+      <Message text={view.error?.message} />
+      {renderUpdate()}
+      {renderTargets()}
+      {renderFrontmatter()}
+      {renderSource()}
     </>
   );
+}
+
+function inspectorFrontmatter(
+  data: Awaited<ReturnType<typeof skillWorkspaceApi.view>> | undefined
+) {
+  return data?.content?.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1];
 }

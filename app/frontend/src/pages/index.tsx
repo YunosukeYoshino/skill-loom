@@ -154,91 +154,6 @@ function SegmentedControl<T extends string>({
   );
 }
 
-const gridIcon = (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 14 14"
-    fill="none"
-    aria-hidden="true"
-  >
-    <rect
-      x="1"
-      y="1"
-      width="4.5"
-      height="4.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-    <rect
-      x="8.5"
-      y="1"
-      width="4.5"
-      height="4.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-    <rect
-      x="1"
-      y="8.5"
-      width="4.5"
-      height="4.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-    <rect
-      x="8.5"
-      y="8.5"
-      width="4.5"
-      height="4.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-  </svg>
-);
-
-const listIcon = (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 14 14"
-    fill="none"
-    aria-hidden="true"
-  >
-    <rect
-      x="1"
-      y="2"
-      width="12"
-      height="2.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-    <rect
-      x="1"
-      y="6.75"
-      width="12"
-      height="2.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-    <rect
-      x="1"
-      y="11.5"
-      width="12"
-      height="2.5"
-      rx="1"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    />
-  </svg>
-);
-
 /**
  * source カードの Pin 切り替え。カードは全体が Link なので、中に入れず兄弟として重ねる
  * （a の中に button を置くと入れ子の対話要素になる）。
@@ -1928,6 +1843,30 @@ function DiscoverSearch({
   );
 }
 
+function SourcePinLabel({
+  query,
+  source,
+  l,
+}: {
+  query: ReturnType<typeof useWorkbenchMetadata>;
+  source: string;
+  l: (ja: string, en: string) => string;
+}) {
+  if (query.isError) return l("SHA を取得できません", "SHA unavailable");
+  if (!query.data) return l("SHA を取得中…", "Loading SHA…");
+  return sourcePinsLabel(query.data, source, l);
+}
+function sourcePinsLabel(
+  data: NonNullable<ReturnType<typeof useWorkbenchMetadata>["data"]>,
+  source: string,
+  l: (ja: string, en: string) => string
+) {
+  const pins = data.sourcePins[source] ?? [];
+  return (
+    pins.map((sha) => sha.slice(0, 7)).join(", ") || l("未固定", "Unpinned")
+  );
+}
+
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
@@ -1936,7 +1875,7 @@ export function ExternalSourcesPage() {
   const [filter] = useLoomFilter();
   const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
   const [addOpen, setAddOpen] = useState(false);
-  const metadata = useWorkbenchMetadata().data;
+  const metadataQuery = useWorkbenchMetadata();
   const [syncs, setSyncs] = useState<
     { source: string; message: string; at: number }[]
   >([]);
@@ -2105,9 +2044,11 @@ export function ExternalSourcesPage() {
                     <strong>{src.source}</strong>
                   </Link>
                   <small className="nordic-source-sha mono">
-                    {metadata?.sourcePins[src.source]
-                      ?.map((sha) => sha.slice(0, 7))
-                      .join(", ") || "Unpinned"}
+                    <SourcePinLabel
+                      query={metadataQuery}
+                      source={src.source}
+                      l={l}
+                    />
                   </small>
                   <SourceDescription
                     source={src.source}
@@ -2907,23 +2848,6 @@ export function SettingsPage() {
             options={[
               { value: "en", label: "English" },
               { value: "ja", label: "日本語" },
-            ]}
-          />
-        </section>
-        <section className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
-          <h2 className="m-0 mb-1 text-sm font-semibold text-[var(--color-ink)]">
-            {t("settings.viewDefault")}
-          </h2>
-          <p className="m-0 mb-3 text-xs text-[var(--color-ink-2)]">
-            {t("settings.viewHelp")}
-          </p>
-          <SegmentedControl
-            ariaLabel={t("settings.viewDefault")}
-            value={settings.externalViewMode}
-            onChange={(externalViewMode) => update({ externalViewMode })}
-            options={[
-              { value: "grid", label: t("view.grid"), icon: gridIcon },
-              { value: "list", label: t("view.list"), icon: listIcon },
             ]}
           />
         </section>
