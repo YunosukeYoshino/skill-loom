@@ -2,11 +2,18 @@
 
 Skill Loom is a local-first control plane for Agent Skills. It resolves a versioned Catalog of Custom, External, Vendor, and Draft Skills into a deliberate local Projection that coding agents can see.
 
-[![CI](https://img.shields.io/github/actions/workflow/status/YunosukeYoshino/skill-loom/ci.yml?branch=main&label=CI)](https://github.com/YunosukeYoshino/skill-loom/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](SUPPORT.md)
+<p align="center">
+  <a href="https://github.com/YunosukeYoshino/skill-loom/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/YunosukeYoshino/skill-loom/ci.yml?branch=main&label=CI"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="SUPPORT.md"><img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-lightgrey.svg"></a>
+</p>
 
-[Architecture](ARCHITECTURE.md) · [Catalog contract](docs/catalog-contract.md) · [Security model](docs/security-model.md) · [Migration guide](docs/migration.md)
+<p align="center">
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/catalog-contract.md">Catalog contract</a> ·
+  <a href="docs/security-model.md">Security model</a> ·
+  <a href="docs/migration.md">Migration guide</a>
+</p>
 
 ## Quick examples
 
