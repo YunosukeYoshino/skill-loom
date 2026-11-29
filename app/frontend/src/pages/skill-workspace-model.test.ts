@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SkillView } from "../../../shared/skill-workspace-types";
 import {
   applyCodexEvent,
+  shouldAttachCodex,
   isForkableSkill,
   validationState,
   upstreamState,
@@ -311,4 +312,28 @@ describe("applyCodexEvent", () => {
       { id: "17", title: "Run", detail: "bun test" },
     ]);
   });
+});
+
+test("an active session is attached unless its last run settled on approval or failure", () => {
+  const state = (status: "running" | "approval" | "idle") => ({
+    status,
+    messages: [],
+    approvals: [],
+  });
+  const run = { inFlight: false, settled: false, failed: false };
+  expect(shouldAttachCodex(state("running"), run)).toBe(true);
+  expect(shouldAttachCodex(state("approval"), run)).toBe(true);
+  expect(shouldAttachCodex(state("idle"), run)).toBe(false);
+  expect(shouldAttachCodex(state("running"), { ...run, inFlight: true })).toBe(
+    false
+  );
+  expect(shouldAttachCodex(state("approval"), { ...run, settled: true })).toBe(
+    false
+  );
+  expect(shouldAttachCodex(state("running"), { ...run, settled: true })).toBe(
+    true
+  );
+  expect(
+    shouldAttachCodex(state("running"), { ...run, settled: true, failed: true })
+  ).toBe(false);
 });

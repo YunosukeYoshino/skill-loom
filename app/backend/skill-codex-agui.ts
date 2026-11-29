@@ -5,17 +5,18 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/core";
-import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import type { SkillCodexState } from "../shared/skill-workspace-types";
 import { ValueError } from "./domain/errors";
-import type { SkillCodexEvent } from "./infrastructure/skill-codex";
+import type {
+  SkillCodexEvent,
+  SkillCodexSession,
+} from "./infrastructure/skill-codex";
 
 type Decision = "accept" | "decline";
-type CodexRunSession = {
-  state(): SkillCodexState;
-  subscribe(listener: (event: SkillCodexEvent) => void): () => void;
-  approve(id: string | number, decision: Decision): Promise<unknown>;
-};
+type CodexRunSession = Pick<
+  SkillCodexSession,
+  "state" | "subscribe" | "approve"
+>;
 /** What a run asks of Codex before it streams the session. */
 export type CodexRunRequest =
   | { kind: "attach" }
@@ -24,7 +25,7 @@ export type CodexRunRequest =
 
 export const approvalInterruptReason = "skill_loom.codex_approval";
 
-export function messageId(index: number): string {
+function messageId(index: number): string {
   return `codex-${index}`;
 }
 
@@ -32,9 +33,7 @@ export function parseCodexRun(body: unknown): {
   input: RunAgentInput;
   request: CodexRunRequest;
 } {
-  const parsed = RunAgentInputSchema.safeParse(body);
-  if (!parsed.success) throw new ValueError("Invalid AG-UI run input");
-  const input = parsed.data as RunAgentInput;
+  const input = runInput(body);
   if (input.resume?.length) {
     const decisions = input.resume.map((entry) => {
       const decision =
@@ -51,6 +50,32 @@ export function parseCodexRun(body: unknown): {
   if (!prompt.trim() || prompt.length > 100_000)
     throw new ValueError("A prompt up to 100,000 characters is required");
   return { input, request: { kind: "start", prompt } };
+}
+
+type Json = Record<string, unknown>;
+const record = (value: unknown): value is Json =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const validMessage = (value: unknown) =>
+  record(value) &&
+  typeof value.id === "string" &&
+  typeof value.role === "string";
+const validResume = (value: unknown) =>
+  record(value) &&
+  typeof value.interruptId === "string" &&
+  ["resolved", "cancelled"].includes(value.status as string);
+const list = (value: unknown, valid: (item: unknown) => boolean) =>
+  Array.isArray(value) && value.every(valid);
+const runInputChecks: Array<(body: Json) => boolean> = [
+  (body) => typeof body.threadId === "string",
+  (body) => typeof body.runId === "string",
+  (body) => list(body.messages, validMessage),
+  (body) => body.resume === undefined || list(body.resume, validResume),
+];
+
+function runInput(body: unknown): RunAgentInput {
+  if (!record(body) || !runInputChecks.every((check) => check(body)))
+    throw new ValueError("Invalid AG-UI run input");
+  return { tools: [], context: [], ...body } as unknown as RunAgentInput;
 }
 
 function messages(state: SkillCodexState): Message[] {

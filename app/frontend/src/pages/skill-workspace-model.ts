@@ -46,6 +46,7 @@ export function workspaceLocks(state: {
   hasWork: boolean;
   codexLoading: boolean;
   codexFetching: boolean;
+  streaming?: boolean;
   editable: boolean;
   unsaved: boolean;
 }) {
@@ -58,7 +59,8 @@ export function workspaceLocks(state: {
     changesDisabled,
     upstreamDisabled,
     workDisabled: upstreamDisabled || !state.hasWork,
-    reconnectDisabled: state.busy || state.codexFetching || !state.hasWork,
+    reconnectDisabled:
+      state.busy || state.codexFetching || !!state.streaming || !state.hasWork,
   };
 }
 
@@ -198,10 +200,72 @@ type CodexStreamEvent = {
   };
 };
 
+type Interrupt = NonNullable<
+  NonNullable<CodexStreamEvent["outcome"]>["interrupts"]
+>[number];
+type CodexRole = SkillCodexState["messages"][number]["role"];
+const codexRoles: string[] = ["user", "assistant", "system"];
+
 function messageIndex(id: string | undefined) {
   const match = /^codex-(\d+)$/.exec(id ?? "");
   return match ? Number(match[1]) : -1;
 }
+
+function snapshotMessages(messages: CodexStreamEvent["messages"] = []) {
+  return messages
+    .filter(({ role }) => codexRoles.includes(role))
+    .map(({ role, content }) => ({
+      role: role as CodexRole,
+      text: typeof content === "string" ? content : "",
+    }));
+}
+
+function approval(interrupt: Interrupt) {
+  const detail = interrupt.metadata?.detail;
+  return {
+    id: interrupt.id,
+    title: interrupt.message ?? "",
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
+function pendingApprovals(outcome: CodexStreamEvent["outcome"]) {
+  return outcome?.type === "interrupt"
+    ? (outcome.interrupts ?? []).map(approval)
+    : [];
+}
+
+const codexEventHandlers: Record<
+  string,
+  (state: SkillCodexState, event: CodexStreamEvent) => void
+> = {
+  MESSAGES_SNAPSHOT: (state, event) => {
+    state.messages = snapshotMessages(event.messages);
+  },
+  TEXT_MESSAGE_START: (state, event) => {
+    const index = messageIndex(event.messageId);
+    if (index >= 0) state.messages[index] ??= { role: "assistant", text: "" };
+  },
+  TEXT_MESSAGE_CONTENT: (state, event) => {
+    const index = messageIndex(event.messageId);
+    const message = state.messages[index];
+    if (message)
+      state.messages[index] = {
+        ...message,
+        text: message.text + (event.delta ?? ""),
+      };
+  },
+  STATE_SNAPSHOT: (state, event) => {
+    const { status = state.status, threadId } = event.snapshot ?? {};
+    state.status = status;
+    if (threadId) state.threadId = threadId;
+    if (status !== "failed") delete state.error;
+  },
+  RUN_FINISHED: (state, event) => {
+    state.approvals = pendingApprovals(event.outcome);
+    state.status = state.approvals.length ? "approval" : "idle";
+  },
+};
 
 /** Folds one AG-UI event from the Codex run into the side chat snapshot. */
 export function applyCodexEvent(
@@ -211,50 +275,15 @@ export function applyCodexEvent(
   const next: SkillCodexState = state
     ? { ...state, messages: [...state.messages] }
     : { status: "idle", messages: [], approvals: [] };
-  switch (event.type) {
-    case "MESSAGES_SNAPSHOT":
-      next.messages = (event.messages ?? []).flatMap(({ role, content }) =>
-        role === "user" || role === "assistant" || role === "system"
-          ? [{ role, text: typeof content === "string" ? content : "" }]
-          : []
-      );
-      break;
-    case "TEXT_MESSAGE_START": {
-      const index = messageIndex(event.messageId);
-      if (index >= 0 && !next.messages[index])
-        next.messages[index] = { role: "assistant", text: "" };
-      break;
-    }
-    case "TEXT_MESSAGE_CONTENT": {
-      const message = next.messages[messageIndex(event.messageId)];
-      if (message)
-        next.messages[messageIndex(event.messageId)] = {
-          ...message,
-          text: message.text + (event.delta ?? ""),
-        };
-      break;
-    }
-    case "STATE_SNAPSHOT":
-      if (event.snapshot?.status) next.status = event.snapshot.status;
-      if (event.snapshot?.threadId) next.threadId = event.snapshot.threadId;
-      if (next.status !== "failed") delete next.error;
-      break;
-    case "RUN_FINISHED":
-      if (event.outcome?.type === "interrupt") {
-        next.status = "approval";
-        next.approvals = (event.outcome.interrupts ?? []).map((interrupt) => ({
-          id: interrupt.id,
-          title: interrupt.message ?? "",
-          detail:
-            typeof interrupt.metadata?.detail === "string"
-              ? interrupt.metadata.detail
-              : "",
-        }));
-      } else {
-        next.status = "idle";
-        next.approvals = [];
-      }
-      break;
-  }
+  codexEventHandlers[event.type]?.(next, event);
   return next;
+}
+
+/** Attach to an active session unless the last run already settled on approval or failure. */
+export function shouldAttachCodex(
+  state: SkillCodexState | undefined,
+  run: { inFlight: boolean; settled: boolean; failed: boolean }
+) {
+  if (!state || !isActive(state) || run.inFlight) return false;
+  return !run.settled || (state.status !== "approval" && !run.failed);
 }

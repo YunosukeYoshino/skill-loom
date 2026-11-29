@@ -16,6 +16,7 @@ import { useConfirm } from "@/components/dialog";
 import {
   applyCodexEvent,
   editorAfterAction,
+  shouldAttachCodex,
   isActive,
   isForkableSkill,
   modeAfterAction,
@@ -78,7 +79,8 @@ function useWorkspaceRequests(
     busy,
     hasWork,
     codexLoading: codex.isFetching && !codex.data,
-    codexFetching: codex.isFetching || stream.streaming,
+    codexFetching: codex.isFetching,
+    streaming: stream.streaming,
     editable,
     unsaved,
   });
@@ -217,6 +219,14 @@ function useWorkspaceCodex(
   return codex;
 }
 
+function starting(current: SkillCodexState | undefined) {
+  return current && { ...current, status: "starting" as const };
+}
+
+function asError(failure: unknown) {
+  return failure instanceof Error ? failure : new Error(String(failure));
+}
+
 /**
  * Streams Codex runs over AG-UI. A run ends when Codex settles or waits for
  * approval; an active session found on load (tab reopen) is attached again.
@@ -241,9 +251,7 @@ function useCodexStream(
       setStreaming(true);
       setError(null);
       if (request.kind === "start")
-        qc.setQueryData<SkillCodexState>(codexKey, (current) =>
-          current ? { ...current, status: "starting" } : current
-        );
+        qc.setQueryData<SkillCodexState>(codexKey, starting);
       try {
         await runCodex(ref, threadId, request, (event) => {
           qc.setQueryData<SkillCodexState>(codexKey, (current) =>
@@ -251,11 +259,8 @@ function useCodexStream(
           );
         });
       } catch (failure) {
-        setError(
-          failure instanceof Error ? failure : new Error(String(failure))
-        );
+        setError(asError(failure));
       } finally {
-        // An approval wait or a failed run is not re-attached automatically.
         settled.current = true;
         inFlight.current = false;
         setStreaming(false);
@@ -264,12 +269,14 @@ function useCodexStream(
     },
     [ref.name, ref.source, ref.skillPath, threadId, codexKey]
   );
-  const status = state?.status;
   useEffect(() => {
-    if (!isActive(state) || inFlight.current) return;
-    if (settled.current && (status === "approval" || error)) return;
-    void run({ kind: "attach" });
-  }, [status, streaming]);
+    const attach = shouldAttachCodex(state, {
+      inFlight: inFlight.current,
+      settled: settled.current,
+      failed: !!error,
+    });
+    if (attach) void run({ kind: "attach" });
+  }, [state?.status, streaming]);
   const reconnect = () => {
     settled.current = false;
     setError(null);

@@ -23,21 +23,28 @@ export async function runCodex(
   const agent = new HttpAgent({
     url: url(ref),
     threadId: threadId ?? `skill-loom:${ref.name}`,
-    initialMessages:
-      run.kind === "start"
-        ? [{ id: crypto.randomUUID(), role: "user", content: run.prompt }]
-        : [],
+    initialMessages: runMessages(run),
   });
-  let failure: string | undefined;
-  await agent.runAgent(run.kind === "resume" ? { resume: run.resume } : {}, {
+  const failures: string[] = [];
+  await agent.runAgent(runParameters(run), {
     onEvent: ({ event }) => {
       if (event.type === "RUN_ERROR")
-        failure = (event as { message?: string }).message;
+        failures.push(String((event as { message?: string }).message));
       onEvent(event);
     },
     onRunFailed: ({ error }) => {
-      failure ??= error.message;
+      failures.push(error.message);
     },
   });
-  if (failure) throw new Error(failure);
+  if (failures.length) throw new Error(failures[0]);
+}
+
+function runMessages(run: CodexRun) {
+  return run.kind === "start"
+    ? [{ id: crypto.randomUUID(), role: "user" as const, content: run.prompt }]
+    : [];
+}
+
+function runParameters(run: CodexRun) {
+  return run.kind === "resume" ? { resume: run.resume } : {};
 }

@@ -21,11 +21,12 @@ class FakeSession {
   emit(event: SkillCodexEvent = { type: "changed" }) {
     for (const listener of this.listeners) listener(event);
   }
-  async approve(id: string | number, decision: string) {
+  async approve(id: string | number, decision: "accept" | "decline") {
     this.approved.push([id, decision]);
     this.current.approvals = this.current.approvals.filter((a) => a.id !== id);
     this.current.status = "running";
     this.emit();
+    return this.state();
   }
 }
 
