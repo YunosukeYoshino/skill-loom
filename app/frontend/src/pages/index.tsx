@@ -18,6 +18,7 @@ import { useWorkbenchMetadata } from "@/components/workbench-metadata";
 import type {
   CustomUpdatable,
   ExternalSourceDetailPayload,
+  ExternalSourcesPayload,
   GlobalPayload,
   InstalledExternal,
   PresetPreview,
@@ -43,7 +44,12 @@ import { githubRepoUrl } from "./github-repo-url";
 import { DialogFrame, useConfirm } from "@/components/dialog";
 
 import { useT, useUiSettings } from "@/settings/react";
-import { pinnedFirst } from "@/settings/settings";
+import {
+  pinnedFirst,
+  resolveExternalView,
+  type ExternalViewMode,
+} from "@/settings/settings";
+import { useListViewSearch } from "@/router-search";
 import {
   ActionStatus,
   BusyRegion,
@@ -150,6 +156,117 @@ function SegmentedControl<T extends string>({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+const gridIcon = (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 14 14"
+    fill="none"
+    aria-hidden="true"
+  >
+    <rect
+      x="1"
+      y="1"
+      width="4.5"
+      height="4.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="8.5"
+      y="1"
+      width="4.5"
+      height="4.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="1"
+      y="8.5"
+      width="4.5"
+      height="4.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="8.5"
+      y="8.5"
+      width="4.5"
+      height="4.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+  </svg>
+);
+
+const listIcon = (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 14 14"
+    fill="none"
+    aria-hidden="true"
+  >
+    <rect
+      x="1"
+      y="2"
+      width="12"
+      height="2.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="1"
+      y="6.75"
+      width="12"
+      height="2.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <rect
+      x="1"
+      y="11.5"
+      width="12"
+      height="2.5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+  </svg>
+);
+
+const viewModeOptions = (t: ReturnType<typeof useT>) => [
+  { value: "grid" as const, label: t("view.grid"), icon: gridIcon },
+  { value: "list" as const, label: t("view.list"), icon: listIcon },
+];
+
+function SourceThumbnail({ source }: { source: string }) {
+  const q = useOgp(source);
+  return (
+    <div className="nordic-source-thumb">
+      {q.data?.image ? (
+        <img
+          src={q.data.image}
+          alt=""
+          width={640}
+          height={360}
+          loading="lazy"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1867,12 +1984,123 @@ function sourcePinsLabel(
   );
 }
 
+type SourceRow = ExternalSourcesPayload["sources"][number];
+
+function idleSourceStatus(checked: boolean, pinned: boolean): string {
+  if (pinned) return "Pinned";
+  return checked ? "Up to date" : "Not checked";
+}
+
+function sourceStatusText(src: SourceRow, pinned: boolean): string {
+  const ready =
+    src.updatable.length > 0 && `${src.updatable.length} updates ready`;
+  return src.error || ready || idleSourceStatus(!!src.checked, pinned);
+}
+
+function sourceStatusColor(src: SourceRow): string {
+  if (src.error || src.updatable.length) return "var(--color-warn-text)";
+  return src.checked ? "var(--success)" : "var(--muted)";
+}
+
+function SourceAction({
+  src,
+  busy,
+  onPull,
+}: {
+  src: SourceRow;
+  busy: boolean;
+  onPull: (source: string) => void;
+}) {
+  if (src.updatable.length)
+    return (
+      <Button
+        variant="primary"
+        disabled={busy}
+        onClick={() => onPull(src.source)}
+      >
+        Pull {src.updatable.length} updates
+      </Button>
+    );
+  return (
+    <Link
+      className="nordic-link"
+      to="/external-sources/$source"
+      params={{ source: src.source }}
+    >
+      Browse {src.skills.length}
+    </Link>
+  );
+}
+
+function SourceGrid({
+  sources,
+  pinnedSources,
+  metadataQuery,
+  l,
+  busy,
+  onPull,
+}: {
+  sources: SourceRow[];
+  pinnedSources: string[];
+  metadataQuery: ReturnType<typeof useWorkbenchMetadata>;
+  l: (ja: string, en: string) => string;
+  busy: boolean;
+  onPull: (source: string) => void;
+}) {
+  return (
+    <ul
+      className="nordic-source-grid"
+      aria-label={l("登録済みリポジトリ", "Registered repositories")}
+    >
+      {sources.map((src) => (
+        <li key={src.source} className="nordic-source-card">
+          <PinToggle source={src.source} />
+          <Link
+            className="nordic-source-card-link"
+            to="/external-sources/$source"
+            params={{ source: src.source }}
+          >
+            <SourceThumbnail source={src.source} />
+            <div className="nordic-source-card-body">
+              <strong>{src.source}</strong>
+              <small className="nordic-source-sha nordic-source-card-sha mono">
+                <SourcePinLabel
+                  query={metadataQuery}
+                  source={src.source}
+                  l={l}
+                />
+              </small>
+              <SourceDescription
+                source={src.source}
+                fallback={src.skills.join(", ")}
+              />
+            </div>
+          </Link>
+          <footer className="nordic-source-card-footer">
+            <span className="mono">{src.skills.length} imported</span>
+            <span className="mono" style={{ color: sourceStatusColor(src) }}>
+              {sourceStatusText(src, pinnedSources.includes(src.source))}
+            </span>
+            <SourceAction src={src} busy={busy} onPull={onPull} />
+          </footer>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
-  const { settings } = useUiSettings();
+  const { settings, update } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const [filter] = useLoomFilter();
+  const [{ view: urlView }, setUrlSearch] = useListViewSearch();
+  const viewMode = resolveExternalView(urlView, settings);
+  const setViewMode = (mode: ExternalViewMode) => {
+    setUrlSearch({ view: mode });
+    update({ externalViewMode: mode });
+  };
   const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
   const [addOpen, setAddOpen] = useState(false);
   const metadataQuery = useWorkbenchMetadata();
@@ -2019,87 +2247,81 @@ export function ExternalSourcesPage() {
             ? ` · Last sync ${new Date(syncs[0].at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
             : " · Not fetched this session"}
         </small>
+        <SegmentedControl
+          ariaLabel={t("view.aria")}
+          value={viewMode}
+          onChange={setViewMode}
+          options={viewModeOptions(t)}
+        />
       </div>
       <BusyRegion busy={busy}>
-        <table
-          className="nordic-table"
-          aria-label={l("登録済みリポジトリ", "Registered repositories")}
-        >
-          <thead>
-            <tr>
-              <th>Repository</th>
-              <th>Skills</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((src) => (
-              <tr key={src.source}>
-                <td className="relative pr-10">
-                  <Link
-                    to="/external-sources/$source"
-                    params={{ source: src.source }}
-                  >
-                    <strong>{src.source}</strong>
-                  </Link>
-                  <small className="nordic-source-sha mono">
-                    <SourcePinLabel
-                      query={metadataQuery}
-                      source={src.source}
-                      l={l}
-                    />
-                  </small>
-                  <SourceDescription
-                    source={src.source}
-                    fallback={src.skills.join(", ")}
-                  />
-                  <PinToggle source={src.source} />
-                </td>
-                <td className="mono">{src.skills.length} imported</td>
-                <td
-                  className="mono"
-                  style={{
-                    color:
-                      src.error || src.updatable.length
-                        ? "var(--color-warn-text)"
-                        : src.checked
-                          ? "var(--success)"
-                          : "var(--muted)",
-                  }}
-                >
-                  {src.error ||
-                    (src.updatable.length
-                      ? `${src.updatable.length} updates ready`
-                      : settings.pinnedSources.includes(src.source)
-                        ? "Pinned"
-                        : src.checked
-                          ? "Up to date"
-                          : "Not checked")}
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  {src.updatable.length ? (
-                    <Button
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() => updateAll.mutate(src.source)}
-                    >
-                      Pull {src.updatable.length} updates
-                    </Button>
-                  ) : (
+        {viewMode === "grid" ? (
+          <SourceGrid
+            sources={visible}
+            pinnedSources={settings.pinnedSources}
+            metadataQuery={metadataQuery}
+            l={l}
+            busy={busy}
+            onPull={(source) => updateAll.mutate(source)}
+          />
+        ) : (
+          <table
+            className="nordic-table"
+            aria-label={l("登録済みリポジトリ", "Registered repositories")}
+          >
+            <thead>
+              <tr>
+                <th>Repository</th>
+                <th>Skills</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((src) => (
+                <tr key={src.source}>
+                  <td className="relative pr-10">
                     <Link
-                      className="nordic-link"
                       to="/external-sources/$source"
                       params={{ source: src.source }}
                     >
-                      Browse {src.skills.length}
+                      <strong>{src.source}</strong>
                     </Link>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    <small className="nordic-source-sha mono">
+                      <SourcePinLabel
+                        query={metadataQuery}
+                        source={src.source}
+                        l={l}
+                      />
+                    </small>
+                    <SourceDescription
+                      source={src.source}
+                      fallback={src.skills.join(", ")}
+                    />
+                    <PinToggle source={src.source} />
+                  </td>
+                  <td className="mono">{src.skills.length} imported</td>
+                  <td
+                    className="mono"
+                    style={{ color: sourceStatusColor(src) }}
+                  >
+                    {sourceStatusText(
+                      src,
+                      settings.pinnedSources.includes(src.source)
+                    )}
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    <SourceAction
+                      src={src}
+                      busy={busy}
+                      onPull={(source) => updateAll.mutate(source)}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
         {!visible.length ? (
           <p className="nordic-empty">
             {sources.length ? t("common.noMatches") : t("sources.empty")}
@@ -2849,6 +3071,20 @@ export function SettingsPage() {
               { value: "en", label: "English" },
               { value: "ja", label: "日本語" },
             ]}
+          />
+        </section>
+        <section className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
+          <h2 className="m-0 mb-1 text-sm font-semibold text-[var(--color-ink)]">
+            {t("settings.viewDefault")}
+          </h2>
+          <p className="m-0 mb-3 text-xs text-[var(--color-ink-2)]">
+            {t("settings.viewHelp")}
+          </p>
+          <SegmentedControl
+            ariaLabel={t("settings.viewDefault")}
+            value={settings.externalViewMode}
+            onChange={(externalViewMode) => update({ externalViewMode })}
+            options={viewModeOptions(t)}
           />
         </section>
       </div>
