@@ -627,6 +627,25 @@ test("Codex の状態閲覧だけではプロセスを起動せず、保存済�
     approvals: [],
   });
   expect((await post("codex/start", { ref, prompt: "" })).status).toBe(400);
+  const run = { threadId: "saved-thread", runId: "r", tools: [], context: [] };
+  const attached = await post("codex/agui?name=beta", { ...run, messages: [] });
+  expect(attached.headers.get("content-type")).toBe("text/event-stream");
+  const events = (await attached.text())
+    .split("\n\n")
+    .filter(Boolean)
+    .map((chunk) => JSON.parse(chunk.replace(/^data: /, "")));
+  expect(events.map((event) => event.type)).toEqual([
+    "RUN_STARTED",
+    "MESSAGES_SNAPSHOT",
+    "STATE_SNAPSHOT",
+    "RUN_FINISHED",
+  ]);
+  expect(events[1].messages.map((m: { content: string }) => m.content)).toEqual(
+    messages.map((m) => m.text)
+  );
+  expect((await post("codex/agui?name=beta", { messages: [] })).status).toBe(
+    400
+  );
   await post("discard", { ref });
 });
 

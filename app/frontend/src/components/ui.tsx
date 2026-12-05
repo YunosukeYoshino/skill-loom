@@ -916,9 +916,8 @@ export function Button({
       "border-[var(--color-ink)] [background:var(--btn-primary-face)] text-[var(--color-paper)] shadow-[var(--btn-primary-edge)] hover:brightness-125",
     secondary:
       "border-[var(--color-rule)] [background:var(--btn-secondary-face)] text-[var(--color-ink)] shadow-[var(--btn-secondary-edge)] hover:border-[var(--color-rule-strong)]",
-    // 破壊的操作。warn (明) は白文字のコントラストが足りないので warn-text を面に使う
     danger:
-      "border-transparent [background:var(--color-warn-text)] text-white hover:brightness-110",
+      "border-[var(--color-rule)] [background:transparent] text-[var(--color-danger)] hover:border-[var(--color-danger)] hover:[background:var(--color-danger-soft)]",
   }[variant];
   return (
     <button

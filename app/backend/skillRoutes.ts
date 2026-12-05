@@ -29,6 +29,7 @@ import {
   shutdownSkillCodexSession,
 } from "./infrastructure/skill-codex";
 import { checkedSkillRef as reference } from "./domain/skill-reference";
+import { parseCodexRun, streamCodexRun } from "./skill-codex-agui";
 import { localRequestGuard } from "./requestGuard";
 
 const changing = new Set<string>();
@@ -190,6 +191,21 @@ export function createSkillRoutes(): Hono {
     )
       throw new ValueError("A prompt up to 100,000 characters is required");
     return c.json(await change(ref, () => codex(ref).start(body.prompt)));
+  });
+  // AG-UI run over SSE: streams the side chat instead of snapshot polling.
+  app.post("/codex/agui", async (c) => {
+    const ref = queryReference(c.req.raw);
+    const { input, request } = parseCodexRun(
+      await c.req.raw.json().catch(() => null)
+    );
+    const session = codex(ref);
+    return streamCodexRun(
+      session,
+      input,
+      request,
+      (prompt) => change(ref, () => session.start(prompt)),
+      c.req.raw.signal
+    );
   });
   app.post("/codex/interrupt", async (c) => {
     const ref = reference((await requestBody(c.req.raw)).ref);

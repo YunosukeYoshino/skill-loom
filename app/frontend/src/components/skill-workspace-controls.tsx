@@ -326,15 +326,16 @@ export function ValidationControls({
           "Save → review diff → validate → apply. Validation checks syntax, names, and paths; it does not verify script behavior."
         )}
       </p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={disabled} onClick={onValidate}>
-          {l("検証", "Validate")}
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
         <Button disabled={disabled} onClick={onReview}>
           {l("作業の差分を確認", "Review work diff")}
         </Button>
+        <Button disabled={disabled} onClick={onValidate}>
+          {l("検証", "Validate")}
+        </Button>
         <Button
           variant="danger"
+          className="ml-auto"
           disabled={locked}
           onClick={async () => {
             if (
