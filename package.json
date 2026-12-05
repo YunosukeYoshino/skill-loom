@@ -13,6 +13,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
     "hono": "^4.12.31"
   },
   "scripts": {
