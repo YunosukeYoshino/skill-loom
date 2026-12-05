@@ -413,16 +413,26 @@ app.get("/api/global", (c) => {
   return jsonResponse(globalPayload(loadLock(), "", { showCatalog }), 200);
 });
 
-app.get("/api/workbench", () =>
-  jsonResponse(workbenchMetadata(loadLock()), 200)
-);
+/** 読み取り API の失敗。Hono 既定の text 500 では画面に理由が出ないので message を JSON で返す。 */
+function readFailure(error: unknown): Response {
+  console.error(error);
+  return jsonResponse({ message: errorText(error) }, 500);
+}
+
+app.get("/api/workbench", () => {
+  try {
+    return jsonResponse(workbenchMetadata(loadLock()), 200);
+  } catch (error) {
+    return readFailure(error);
+  }
+});
 
 /** SHA 表示は workbench の集計（deck の継承数など）が壊れていても出せるよう別に返す。 */
 app.get("/api/source-pins", () => {
   try {
     return jsonResponse(externalSourcePins(loadLock()), 200);
-  } catch (e) {
-    return jsonResponse({ message: (e as Error).message }, 500);
+  } catch (error) {
+    return readFailure(error);
   }
 });
 

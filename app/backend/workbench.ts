@@ -29,10 +29,18 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
     sourceCount: sources.length,
     draftCount: draftRows(lock).length,
     deckCounts: Object.fromEntries(
-      listProjectDecks().map((name) => [
-        name,
-        loadDeck(name, new Set(), true)[1].length,
-      ])
+      listProjectDecks().map((name) => [name, projectDeckCount(name)])
     ),
   };
+}
+
+/** どの project deck で集計が止まったかをエラーに残す。 */
+function projectDeckCount(name: string): number {
+  try {
+    return loadDeck(name, new Set(), true)[1].length;
+  } catch (error) {
+    throw new Error(`Project deck "${name}": ${(error as Error).message}`, {
+      cause: error,
+    });
+  }
 }

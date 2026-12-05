@@ -54,6 +54,7 @@ import {
   BusyRegion,
   Button,
   Message,
+  QueryFailure,
   PageError,
   Modal,
   PageLoading,
@@ -1996,18 +1997,13 @@ function SourcePinsFailure({
 }) {
   if (!query.isError) return null;
   return (
-    <div role="alert" className="mb-3 flex items-center gap-3 text-sm">
-      <p className="m-0">
-        {l(
-          "skills.lock.pins.json から SHA を読めませんでした: ",
-          "Could not read SHAs from skills.lock.pins.json: "
-        )}
-        {errMessage(query.error)}
-      </p>
-      <Button disabled={query.isFetching} onClick={() => void query.refetch()}>
-        {l("再試行", "Retry")}
-      </Button>
-    </div>
+    <QueryFailure
+      title={l("SHA を読み込めませんでした:", "Could not load source SHAs:")}
+      error={query.error}
+      retrying={query.isFetching}
+      retryLabel={l("再試行", "Retry")}
+      onRetry={() => void query.refetch()}
+    />
   );
 }
 

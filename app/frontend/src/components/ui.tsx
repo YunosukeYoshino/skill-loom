@@ -534,6 +534,7 @@ export function WorkbenchShell({
         className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
       >
         <main id="stage" className="workbench-stage">
+          <WorkbenchMetadataFailure />
           {children}
           {renderFooterDrawer()}
         </main>
@@ -711,6 +712,59 @@ function CreateDeckForm({ onClose }: CreateDeckFormProps) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** 読み取り query の失敗。理由（パスや HTTP status）を折り返して出し、再試行はリンクの外に置く。 */
+export function QueryFailure({
+  title,
+  error,
+  retrying,
+  retryLabel,
+  onRetry,
+}: {
+  title: string;
+  error: unknown;
+  retrying: boolean;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  const t = useT();
+  const reason = error instanceof Error ? error.message : String(error);
+  const status = error instanceof ApiError ? ` (HTTP ${error.status})` : "";
+  // 古いサーバーのまま新しい画面を開くと、追加された API だけ 404 になる。
+  const hint =
+    error instanceof ApiError && error.status === 404
+      ? t("api.missingEndpoint")
+      : "";
+  return (
+    <div
+      role="alert"
+      className="mb-3 flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-2.5 text-sm text-[var(--color-ink)]"
+    >
+      <p className="m-0 min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
+        <strong>{title}</strong> {reason}
+        {status} {hint}
+      </p>
+      <Button disabled={retrying} onClick={onRetry}>
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
+function WorkbenchMetadataFailure() {
+  const t = useT();
+  const query = useWorkbenchMetadata();
+  if (!query.isError) return null;
+  return (
+    <QueryFailure
+      title={t("workbench.metadataFailed")}
+      error={query.error}
+      retrying={query.isFetching}
+      retryLabel={t("common.retry")}
+      onRetry={() => void query.refetch()}
+    />
   );
 }
 

@@ -22,6 +22,7 @@ import {
 } from "./config";
 import { canonicalPath } from "./catalogPaths";
 import { AlreadyExistsError, ValueError } from "./errors";
+import { readJsonFile } from "./json-file";
 import type { Lock } from "./inventory";
 
 export type Deck = {
@@ -161,6 +162,22 @@ export function hasProjectDeck(name: string): boolean {
   }
 }
 
+/** deck ファイルを読み、`extends` / `skills` が名前の配列でなければパス付きで拒む。 */
+function readDeckFile(path: string): Deck {
+  const deck = readJsonFile(path);
+  if (typeof deck !== "object" || deck === null || Array.isArray(deck))
+    throw new Error(`${path}: deck must be a JSON object`);
+  for (const key of ["extends", "skills"] as const) {
+    const value = (deck as Record<string, unknown>)[key];
+    if (
+      value !== undefined &&
+      !(Array.isArray(value) && value.every((v) => typeof v === "string"))
+    )
+      throw new Error(`${path}: "${key}" must be an array of names`);
+  }
+  return deck as Deck;
+}
+
 /** `extends` を辿って skill 名を集める。循環は移行前と同じくエラーにする。 */
 export function loadDeck(
   name: string,
@@ -173,9 +190,7 @@ export function loadDeck(
   const nextSeen = new Set(seen);
   nextSeen.add(seenKey);
 
-  const deck = JSON.parse(
-    readFileSync(deckPath(name, project), "utf-8")
-  ) as Deck;
+  const deck = readDeckFile(deckPath(name, project));
 
   const skills: string[] = [];
   for (const parent of deck.extends ?? []) {

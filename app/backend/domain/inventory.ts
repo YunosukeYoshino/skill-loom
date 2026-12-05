@@ -30,6 +30,7 @@ import {
 } from "./config";
 import { resolveCatalogPath } from "./catalogPaths";
 import { parseInventoryLock } from "./inventory-lock-schema";
+import { readJsonFile } from "./json-file";
 
 // ---- 型 ----
 
@@ -125,10 +126,6 @@ function exists(path: string): boolean {
   }
 }
 
-function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, "utf-8"));
-}
-
 export function difference(
   base: Set<string>,
   ...others: Set<string>[]
@@ -148,13 +145,7 @@ function union(...sets: Set<string>[]): Set<string> {
 
 export function loadLock(): Lock {
   const path = lockFile();
-  let data: unknown;
-  try {
-    data = readJson(path);
-  } catch {
-    throw new Error(`${path}: invalid JSON`);
-  }
-  return parseInventoryLock(data, path);
+  return parseInventoryLock(readJsonFile(path), path);
 }
 
 /** lock の書き戻し。tmp へ書いてから rename するので、途中で落ちても半端な lock は残らない。 */
@@ -170,7 +161,7 @@ export function loadGlobalLock(): Record<string, GlobalLockEntry> {
   const path = globalLockFile();
   if (!exists(path)) return {};
   try {
-    const data = readJson(path);
+    const data = readJsonFile(path);
     if (typeof data !== "object" || data === null) return {};
     const skills = (data as { skills?: unknown }).skills;
     if (typeof skills !== "object" || skills === null) return {};
@@ -183,7 +174,7 @@ export function loadGlobalLock(): Record<string, GlobalLockEntry> {
 export function ignoredSkills(): Set<string> {
   const path = ignoreFile();
   if (!exists(path)) return new Set();
-  const data = readJson(path) as { ignore?: string[] };
+  const data = readJsonFile(path) as { ignore?: string[] };
   return new Set(data.ignore ?? []);
 }
 
@@ -194,7 +185,7 @@ export function ignoredSkills(): Set<string> {
 export function removeIgnoredSkills(names: Set<string>): number {
   const path = ignoreFile();
   if (names.size === 0 || !exists(path)) return 0;
-  const data = readJson(path) as { ignore?: string[] };
+  const data = readJsonFile(path) as { ignore?: string[] };
   const ignored = data.ignore ?? [];
   const updated = ignored.filter((name) => !names.has(name));
   const removed = ignored.length - updated.length;
