@@ -7,12 +7,10 @@ import { loadDeck, listProjectDecks } from "./domain/decks";
 import { draftRows } from "./domain/drafts";
 import { externalSourceSummary } from "./domain/external";
 import { globalTristateRows, type Lock } from "./domain/inventory";
-import { loadLockPins } from "./domain/lock-pins";
 
 export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
   const rows = globalTristateRows(lock).flat();
   const sources = externalSourceSummary(lock);
-  const pins = loadLockPins();
   return {
     targets: [
       { label: "Claude Code", path: claudeSkillsDir() },
@@ -34,18 +32,6 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
       listProjectDecks().map((name) => [
         name,
         loadDeck(name, new Set(), true)[1].length,
-      ])
-    ),
-    sourcePins: Object.fromEntries(
-      sources.map((source) => [
-        source.source,
-        [
-          ...new Set(
-            source.skills.flatMap((name) =>
-              pins?.external[name]?.commit ? [pins.external[name]!.commit] : []
-            )
-          ),
-        ],
       ])
     ),
   };

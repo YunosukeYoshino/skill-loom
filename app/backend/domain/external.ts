@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { loadLockPins } from "./lock-pins";
 import {
   activeDir,
   archiveDir,
@@ -111,6 +112,24 @@ export function externalSourceSummary(lock: Lock): ExternalSourceRow[] {
     const right = b.source.toLowerCase();
     return left < right ? -1 : left > right ? 1 : 0;
   });
+}
+
+/** source ごとの pin commit（重複なし）。pins ファイルが無い Catalog では全 source が空。 */
+export function externalSourcePins(lock: Lock): Record<string, string[]> {
+  const pins = loadLockPins()?.external ?? {};
+  return Object.fromEntries(
+    externalSourceSummary(lock).map((source) => [
+      source.source,
+      [
+        ...new Set(
+          source.skills.flatMap((name) => {
+            const commit = pins[name]?.commit;
+            return commit ? [commit] : [];
+          })
+        ),
+      ],
+    ])
+  );
 }
 
 /** 一覧に出すバッジ。確認していない source は空文字（バッジ自体を出さない）。 */
