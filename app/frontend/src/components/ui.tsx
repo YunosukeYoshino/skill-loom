@@ -715,8 +715,6 @@ function CreateDeckForm({ onClose }: CreateDeckFormProps) {
   );
 }
 
-/** 読み取り query の失敗。理由（パスや HTTP status）を折り返して出し、再試行はリンクの外に置く。 */
-/** 失敗理由に HTTP status を添える。古いサーバーのまま新しい画面を開くと、追加された API だけ 404 になる。 */
 function failureDetail(error: unknown, missingEndpoint: string): string {
   if (!(error instanceof ApiError))
     return error instanceof Error ? error.message : String(error);

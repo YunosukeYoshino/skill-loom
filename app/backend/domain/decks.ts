@@ -162,7 +162,6 @@ export function hasProjectDeck(name: string): boolean {
   }
 }
 
-/** deck ファイルを読み、`extends` / `skills` が名前の配列でなければパス付きで拒む。 */
 function readDeckFile(path: string): Deck {
   const deck = readJsonFile(path);
   if (typeof deck !== "object" || deck === null || Array.isArray(deck))

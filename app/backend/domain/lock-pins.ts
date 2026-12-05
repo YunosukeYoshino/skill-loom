@@ -27,7 +27,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** 読む側が使う `commit` だけは文字列であることを確かめ、壊れた項目をパス付きで示す。 */
 function asSection(value: unknown, path: string, key: string): PinSection {
   if (value === undefined) return {};
   if (!isObject(value)) throw new Error(`${path}: "${key}" must be an object`);

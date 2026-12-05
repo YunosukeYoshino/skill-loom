@@ -34,7 +34,6 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
   };
 }
 
-/** どの project deck で集計が止まったかをエラーに残す。 */
 function projectDeckCount(name: string): number {
   try {
     return loadDeck(name, new Set(), true)[1].length;

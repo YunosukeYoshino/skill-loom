@@ -413,7 +413,6 @@ app.get("/api/global", (c) => {
   return jsonResponse(globalPayload(loadLock(), "", { showCatalog }), 200);
 });
 
-/** 読み取り API の失敗。Hono 既定の text 500 では画面に理由が出ないので message を JSON で返す。 */
 function readFailure(error: unknown): Response {
   console.error(error);
   return jsonResponse({ message: errorText(error) }, 500);
