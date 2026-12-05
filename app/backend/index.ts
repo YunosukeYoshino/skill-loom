@@ -43,6 +43,7 @@ import {
   externalCliRemoveName,
   externalRemoveCommand,
   externalSkillStillUpdatable,
+  externalSourcePins,
   externalSourceRemovalPlan,
   formatExternalUpdateMessage,
   isArgvSafeSkillName,
@@ -412,9 +413,27 @@ app.get("/api/global", (c) => {
   return jsonResponse(globalPayload(loadLock(), "", { showCatalog }), 200);
 });
 
-app.get("/api/workbench", () =>
-  jsonResponse(workbenchMetadata(loadLock()), 200)
-);
+function readFailure(error: unknown): Response {
+  console.error(error);
+  return jsonResponse({ message: errorText(error) }, 500);
+}
+
+app.get("/api/workbench", () => {
+  try {
+    return jsonResponse(workbenchMetadata(loadLock()), 200);
+  } catch (error) {
+    return readFailure(error);
+  }
+});
+
+/** SHA 表示は workbench の集計（deck の継承数など）が壊れていても出せるよう別に返す。 */
+app.get("/api/source-pins", () => {
+  try {
+    return jsonResponse(externalSourcePins(loadLock()), 200);
+  } catch (error) {
+    return readFailure(error);
+  }
+});
 
 /** payload に message を載せたエラー応答。移行前の `json_err` と同じ形。 */
 function errorResponse(

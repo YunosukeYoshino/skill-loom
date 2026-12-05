@@ -146,6 +146,11 @@ const en = {
   "common.skipToContent": "Skip to content",
   "common.loading": "Loading…",
   "common.processing": "Working…",
+  "common.retry": "Retry",
+  "api.missingEndpoint":
+    "The running Skill Loom server does not have this API yet. Restart Skill Loom after updating, and open its public UI port.",
+  "workbench.metadataFailed":
+    "Could not compute sidebar counts and projected targets:",
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.delete": "Delete",
@@ -378,6 +383,10 @@ const ja: MessageCatalog = {
   "common.skipToContent": "本文へスキップ",
   "common.loading": "読み込み中…",
   "common.processing": "処理中…",
+  "common.retry": "再試行",
+  "api.missingEndpoint":
+    "起動中の Skill Loom サーバーにこの API がまだありません。更新後に Skill Loom を再起動し、公開 UI のポートで開いてください。",
+  "workbench.metadataFailed": "サイドバーの件数と投影先を集計できませんでした:",
   "common.cancel": "キャンセル",
   "common.save": "保存",
   "common.delete": "削除",

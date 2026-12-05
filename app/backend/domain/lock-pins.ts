@@ -4,9 +4,10 @@
  * 1 件の形（sourceUrl・commit・ref・resolvedAt）をそちらに揃える。
  */
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { lockPinsFile } from "./config";
+import { readJsonFile } from "./json-file";
 
 export type LockPin = {
   sourceUrl?: string;
@@ -22,21 +23,38 @@ export type LockPins = {
   vendor: PinSection;
 };
 
-function asSection(value: unknown): PinSection {
-  return typeof value === "object" && value !== null
-    ? (value as PinSection)
-    : {};
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** ファイルが無い Catalog は pins を使っていない。null を返し、呼び出し側は書かない。 */
+function asSection(value: unknown, path: string, key: string): PinSection {
+  if (value === undefined) return {};
+  if (!isObject(value)) throw new Error(`${path}: "${key}" must be an object`);
+  for (const [name, pin] of Object.entries(value)) {
+    if (!isObject(pin) || typeof pin.commit !== "string")
+      throw new Error(`${path}: "${key}.${name}.commit" must be a string`);
+  }
+  return value as PinSection;
+}
+
+/**
+ * ファイルが無い Catalog は pins を使っていない。null を返し、呼び出し側は書かない。
+ * 権限やパスの問題で読めない時は「無い」と区別できるよう fs エラーのまま投げる。
+ */
 export function loadLockPins(): LockPins | null {
   const path = lockPinsFile();
-  if (!existsSync(path)) return null;
-  const data = JSON.parse(readFileSync(path, "utf-8")) as Record<
-    string,
-    unknown
-  >;
-  return { external: asSection(data.external), vendor: asSection(data.vendor) };
+  let data: unknown;
+  try {
+    data = readJsonFile(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  if (!isObject(data)) throw new Error(`${path}: must be a JSON object`);
+  return {
+    external: asSection(data.external, path, "external"),
+    vendor: asSection(data.vendor, path, "vendor"),
+  };
 }
 
 function sortedSection(section: PinSection): PinSection {

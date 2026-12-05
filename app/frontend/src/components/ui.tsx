@@ -534,6 +534,7 @@ export function WorkbenchShell({
         className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
       >
         <main id="stage" className="workbench-stage">
+          <WorkbenchMetadataFailure />
           {children}
           {renderFooterDrawer()}
         </main>
@@ -711,6 +712,58 @@ function CreateDeckForm({ onClose }: CreateDeckFormProps) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+function failureDetail(error: unknown, missingEndpoint: string): string {
+  if (!(error instanceof ApiError))
+    return error instanceof Error ? error.message : String(error);
+  const detail = `${error.message} (HTTP ${error.status})`;
+  return error.status === 404 ? `${detail} ${missingEndpoint}` : detail;
+}
+
+export function QueryFailure({
+  title,
+  error,
+  retrying,
+  retryLabel,
+  onRetry,
+}: {
+  title: string;
+  error: unknown;
+  retrying: boolean;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  const t = useT();
+  return (
+    <div
+      role="alert"
+      className="mb-3 flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-2.5 text-sm text-[var(--color-ink)]"
+    >
+      <p className="m-0 min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
+        <strong>{title}</strong>{" "}
+        {failureDetail(error, t("api.missingEndpoint"))}
+      </p>
+      <Button disabled={retrying} onClick={onRetry}>
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
+function WorkbenchMetadataFailure() {
+  const t = useT();
+  const query = useWorkbenchMetadata();
+  if (!query.isError) return null;
+  return (
+    <QueryFailure
+      title={t("workbench.metadataFailed")}
+      error={query.error}
+      retrying={query.isFetching}
+      retryLabel={t("common.retry")}
+      onRetry={() => void query.refetch()}
+    />
   );
 }
 

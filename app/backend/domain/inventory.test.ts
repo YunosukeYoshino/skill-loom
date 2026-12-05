@@ -110,6 +110,15 @@ describe("loadLock", () => {
 
     expect(() => loadLock()).toThrow(`${path}: invalid JSON`);
   });
+
+  test("読めない lock は invalid JSON ではなく元の errno で失敗する", () => {
+    const path = join(sandbox, "missing.lock.json");
+    setEnv("MY_SKILLS_LOCK_FILE", path);
+
+    expect(() => loadLock()).toThrow(
+      `ENOENT: no such file or directory, open '${path}'`
+    );
+  });
 });
 
 describe("frontmatterDescription", () => {

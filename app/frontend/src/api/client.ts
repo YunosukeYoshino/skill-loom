@@ -7,6 +7,7 @@ import type {
   GlobalPayload,
   OgpPayload,
   ProjectDeckPayload,
+  SourcePins,
   Tristate,
   WorkbenchMetadata,
 } from "@shared/api-types";
@@ -76,6 +77,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   workbench: () => request<WorkbenchMetadata>("/api/workbench"),
+  sourcePins: () => request<SourcePins>("/api/source-pins"),
   importProjectSkill: (name: string, skill: string, category = "imported") =>
     request<ProjectImportResult>(
       `/api/projects/${encodeURIComponent(name)}/skills/${encodeURIComponent(skill)}/import`,

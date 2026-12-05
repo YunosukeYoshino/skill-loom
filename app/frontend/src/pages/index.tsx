@@ -14,7 +14,6 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
 import { NordicSkills } from "@/components/nordic-skills";
-import { useWorkbenchMetadata } from "@/components/workbench-metadata";
 import type {
   CustomUpdatable,
   ExternalSourceDetailPayload,
@@ -55,6 +54,7 @@ import {
   BusyRegion,
   Button,
   Message,
+  QueryFailure,
   PageError,
   Modal,
   PageLoading,
@@ -1960,27 +1960,50 @@ function DiscoverSearch({
   );
 }
 
+function useSourcePins() {
+  return useQuery({ queryKey: ["source-pins"], queryFn: api.sourcePins });
+}
+
+type SourcePinsQuery = ReturnType<typeof useSourcePins>;
+
 function SourcePinLabel({
   query,
   source,
   l,
 }: {
-  query: ReturnType<typeof useWorkbenchMetadata>;
+  query: SourcePinsQuery;
   source: string;
   l: (ja: string, en: string) => string;
 }) {
   if (query.isError) return l("SHA を取得できません", "SHA unavailable");
   if (!query.data) return l("SHA を取得中…", "Loading SHA…");
-  return sourcePinsLabel(query.data, source, l);
+  return sourcePinsLabel(query.data[source] ?? [], l);
 }
 function sourcePinsLabel(
-  data: NonNullable<ReturnType<typeof useWorkbenchMetadata>["data"]>,
-  source: string,
+  pins: string[],
   l: (ja: string, en: string) => string
 ) {
-  const pins = data.sourcePins[source] ?? [];
   return (
     pins.map((sha) => sha.slice(0, 7)).join(", ") || l("未固定", "Unpinned")
+  );
+}
+
+function SourcePinsFailure({
+  query,
+  l,
+}: {
+  query: SourcePinsQuery;
+  l: (ja: string, en: string) => string;
+}) {
+  if (!query.isError) return null;
+  return (
+    <QueryFailure
+      title={l("SHA を読み込めませんでした:", "Could not load source SHAs:")}
+      error={query.error}
+      retrying={query.isFetching}
+      retryLabel={l("再試行", "Retry")}
+      onRetry={() => void query.refetch()}
+    />
   );
 }
 
@@ -2035,14 +2058,14 @@ function SourceAction({
 function SourceGrid({
   sources,
   pinnedSources,
-  metadataQuery,
+  pinsQuery,
   l,
   busy,
   onPull,
 }: {
   sources: SourceRow[];
   pinnedSources: string[];
-  metadataQuery: ReturnType<typeof useWorkbenchMetadata>;
+  pinsQuery: SourcePinsQuery;
   l: (ja: string, en: string) => string;
   busy: boolean;
   onPull: (source: string) => void;
@@ -2064,11 +2087,7 @@ function SourceGrid({
             <div className="nordic-source-card-body">
               <strong>{src.source}</strong>
               <small className="nordic-source-sha nordic-source-card-sha mono">
-                <SourcePinLabel
-                  query={metadataQuery}
-                  source={src.source}
-                  l={l}
-                />
+                <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
               </small>
               <SourceDescription
                 source={src.source}
@@ -2103,7 +2122,7 @@ export function ExternalSourcesPage() {
   };
   const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
   const [addOpen, setAddOpen] = useState(false);
-  const metadataQuery = useWorkbenchMetadata();
+  const pinsQuery = useSourcePins();
   const [syncs, setSyncs] = useState<
     { source: string; message: string; at: number }[]
   >([]);
@@ -2139,6 +2158,7 @@ export function ExternalSourcesPage() {
     onSuccess: (data, source) => {
       void qc.invalidateQueries({ queryKey: ["external-sources"] });
       void qc.invalidateQueries({ queryKey: ["workbench"] });
+      void qc.invalidateQueries({ queryKey: ["source-pins"] });
       setSyncs((previous) =>
         [
           {
@@ -2254,12 +2274,13 @@ export function ExternalSourcesPage() {
           options={viewModeOptions(t)}
         />
       </div>
+      <SourcePinsFailure query={pinsQuery} l={l} />
       <BusyRegion busy={busy}>
         {viewMode === "grid" ? (
           <SourceGrid
             sources={visible}
             pinnedSources={settings.pinnedSources}
-            metadataQuery={metadataQuery}
+            pinsQuery={pinsQuery}
             l={l}
             busy={busy}
             onPull={(source) => updateAll.mutate(source)}
@@ -2289,7 +2310,7 @@ export function ExternalSourcesPage() {
                     </Link>
                     <small className="nordic-source-sha mono">
                       <SourcePinLabel
-                        query={metadataQuery}
+                        query={pinsQuery}
                         source={src.source}
                         l={l}
                       />
