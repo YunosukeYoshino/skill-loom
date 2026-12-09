@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { workbenchMetadata } from "./workbench";
 import type { Lock } from "./domain/inventory";
 
-test("workbench reports real sandbox links, inherited deck counts and lock pins without remote requests", () => {
+test("workbench reports real sandbox links, inherited deck counts without remote requests", () => {
   const root = mkdtempSync(join(tmpdir(), "loom-workbench-"));
   const overrides: Record<string, string> = {
     MY_SKILLS_CATALOG_DIR: root,
@@ -52,13 +52,6 @@ test("workbench reports real sandbox links, inherited deck counts and lock pins 
       join(root, "project-decks/test.json"),
       JSON.stringify({ extends: ["core"], skills: ["alpha", "beta"] })
     );
-    writeFileSync(
-      join(root, "skills.lock.pins.json"),
-      JSON.stringify({
-        external: { gamma: { commit: "abc123456789" } },
-        vendor: {},
-      })
-    );
     const lock: Lock = {
       version: 1,
       custom: {
@@ -81,7 +74,6 @@ test("workbench reports real sandbox links, inherited deck counts and lock pins 
     expect(result.globalCount).toBe(3);
     expect(result.sourceCount).toBe(1);
     expect(result.deckCounts.test).toBe(2);
-    expect(result.sourcePins["test/upstream"]).toEqual(["abc123456789"]);
     expect(result.targets.map((target) => target.skills)).toEqual([
       ["alpha"],
       ["alpha"],

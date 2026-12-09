@@ -31,8 +31,10 @@ export type WorkbenchMetadata = {
   sourceCount: number;
   draftCount: number;
   deckCounts: Record<string, number>;
-  sourcePins: Record<string, string[]>;
 };
+
+/** source ごとの pin commit。未固定の source は空配列。 */
+export type SourcePins = Record<string, string[]>;
 
 export type CustomUpdatable = {
   name: string;

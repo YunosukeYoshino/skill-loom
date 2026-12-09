@@ -50,6 +50,8 @@ export function SkillWorkspacePage({
     codex,
     action,
     codexAction,
+    streamError,
+    reconnect,
     hasWork,
     editable,
     active,
@@ -125,7 +127,7 @@ export function SkillWorkspacePage({
       <CodexConversation
         state={codex.data}
         queryError={codex.error as Error | null}
-        actionError={codexAction.error as Error | null}
+        actionError={(codexAction.error as Error | null) ?? streamError}
         fetching={codex.isFetching}
         busy={busy}
         workDisabled={workDisabled}
@@ -134,7 +136,7 @@ export function SkillWorkspacePage({
         onPromptChange={setPrompt}
         onClose={() => setChat(false)}
         onAction={codexAction.mutate}
-        onReconnect={() => void codex.refetch()}
+        onReconnect={reconnect}
         l={l}
       />
     ) : undefined;

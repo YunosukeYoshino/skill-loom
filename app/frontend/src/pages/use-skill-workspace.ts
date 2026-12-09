@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import type {
+  SkillCodexState,
   SkillRef,
   SkillVersion,
   SkillView,
@@ -10,9 +11,12 @@ import {
   skillWorkspaceApi as api,
   type SkillAction,
 } from "@/api/skill-workspace";
+import { runCodex, type CodexRun } from "@/api/skill-codex-agui";
 import { useConfirm } from "@/components/dialog";
 import {
+  applyCodexEvent,
   editorAfterAction,
+  shouldAttachCodex,
   isActive,
   isForkableSkill,
   modeAfterAction,
@@ -51,6 +55,9 @@ function useWorkspaceRequests(
   const editable = isForkableSkill(data, source);
   const codex = useWorkspaceCodex(ref, codexKey, hasWork && editable);
   const active = isActive(codex.data);
+  const stream = useCodexStream(ref, codexKey, codex.data, () => {
+    void codex.refetch();
+  });
 
   const previousActive = useRef(active);
   useEffect(() => {
@@ -65,9 +72,7 @@ function useWorkspaceRequests(
     codexKey,
     onActionSuccess,
     onCodexStart,
-    () => {
-      void codex.refetch();
-    }
+    stream.run
   );
   const locks = workspaceLocks({
     active,
@@ -75,6 +80,7 @@ function useWorkspaceRequests(
     hasWork,
     codexLoading: codex.isFetching && !codex.data,
     codexFetching: codex.isFetching,
+    streaming: stream.streaming,
     editable,
     unsaved,
   });
@@ -83,6 +89,8 @@ function useWorkspaceRequests(
     codex,
     action,
     codexAction,
+    streamError: stream.error,
+    reconnect: stream.reconnect,
     hasWork,
     editable,
     active,
@@ -135,7 +143,7 @@ function useWorkspaceMutations(
   codexKey: string[],
   onActionSuccess: (result: SkillView, action: SkillAction) => void,
   onCodexStart: () => void,
-  refetchCodex: () => void
+  run: (run: CodexRun) => Promise<void>
 ) {
   const qc = useQueryClient();
   const action = useMutation({
@@ -164,18 +172,30 @@ function useWorkspaceMutations(
     },
   });
   const codexAction = useMutation({
-    mutationFn: (operation: CodexOperation) => {
-      if (operation.action === "start") return api.start(ref, operation.prompt);
-      if (operation.action === "interrupt") return api.interrupt(ref);
-      return api.approve(ref, operation.id, operation.decision);
-    },
-    onSuccess: (state, operation) => {
-      qc.setQueryData(codexKey, state);
-      if (operation.action === "start") {
-        onCodexStart();
+    mutationFn: async (operation: CodexOperation) => {
+      if (operation.action === "interrupt") {
+        qc.setQueryData(codexKey, await api.interrupt(ref));
+        return;
       }
+      // The run streams until Codex settles; the mutation only hands it off.
+      void run(
+        operation.action === "start"
+          ? { kind: "start", prompt: operation.prompt }
+          : {
+              kind: "resume",
+              resume: [
+                {
+                  interruptId: String(operation.id),
+                  status: "resolved",
+                  payload: { decision: operation.decision },
+                },
+              ],
+            }
+      );
+      if (operation.action === "start") onCodexStart();
+    },
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: key });
-      refetchCodex();
     },
   });
   const busy = action.isPending || codexAction.isPending;
@@ -194,10 +214,85 @@ function useWorkspaceCodex(
     queryFn: ({ signal }) => api.codex(ref, signal),
     enabled: hasEditableWork || isActive(qc.getQueryData(codexKey)),
     retry: false,
-    refetchInterval: (query) => (isActive(query.state.data) ? 1000 : false),
   });
 
   return codex;
+}
+
+function starting(current: SkillCodexState | undefined) {
+  return current && { ...current, status: "starting" as const };
+}
+
+function asError(failure: unknown) {
+  return failure instanceof Error ? failure : new Error(String(failure));
+}
+
+/**
+ * Streams Codex runs over AG-UI. A run ends when Codex settles or waits for
+ * approval; an active session found on load (tab reopen) is attached again.
+ */
+function useCodexStream(
+  ref: SkillRef,
+  codexKey: string[],
+  state: SkillCodexState | undefined,
+  refetch: () => void
+) {
+  const qc = useQueryClient();
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const inFlight = useRef(false);
+  const settled = useRef(false);
+  const connection = useRef<AbortController | null>(null);
+  const threadId = state?.threadId;
+  const run = useCallback(
+    async (request: CodexRun) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      settled.current = false;
+      setStreaming(true);
+      setError(null);
+      connection.current = new AbortController();
+      if (request.kind === "start")
+        qc.setQueryData<SkillCodexState>(codexKey, starting);
+      try {
+        await runCodex(
+          ref,
+          threadId,
+          request,
+          (event) => {
+            qc.setQueryData<SkillCodexState>(codexKey, (current) =>
+              applyCodexEvent(current, event)
+            );
+          },
+          connection.current.signal
+        );
+      } catch (failure) {
+        setError(asError(failure));
+      } finally {
+        settled.current = true;
+        inFlight.current = false;
+        setStreaming(false);
+        refetch();
+      }
+    },
+    [ref.name, ref.source, ref.skillPath, threadId, codexKey]
+  );
+  useEffect(() => {
+    const attach = shouldAttachCodex(state, {
+      inFlight: inFlight.current,
+      settled: settled.current,
+      failed: !!error,
+    });
+    if (attach) void run({ kind: "attach" });
+  }, [state?.status, streaming, error]);
+  // Leaving the workspace drops the stream; Codex keeps running server-side.
+  useEffect(() => () => connection.current?.abort(), []);
+  const reconnect = () => {
+    settled.current = false;
+    setError(null);
+    refetch();
+  };
+  return { run, streaming, error, reconnect };
 }
 
 export function useWorkspaceSession(
@@ -225,6 +320,8 @@ export function useWorkspaceSession(
     codex,
     action,
     codexAction,
+    streamError,
+    reconnect,
     hasWork,
     editable,
     active,
@@ -286,6 +383,8 @@ export function useWorkspaceSession(
     codex,
     action,
     codexAction,
+    streamError,
+    reconnect,
     hasWork,
     editable,
     active,

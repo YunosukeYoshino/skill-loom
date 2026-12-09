@@ -812,6 +812,76 @@ textarea {
     opacity: 1;
   }
 }
+.nordic-source-grid {
+  list-style: none;
+  margin: 0;
+  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.nordic-source-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+.nordic-source-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 0.08);
+}
+.nordic-source-card-link {
+  flex: 1;
+  color: inherit;
+  text-decoration: none;
+}
+.nordic-source-card-link:focus-visible {
+  outline-offset: -3px;
+}
+.nordic-source-thumb {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(135deg, #f1f5f9, #e2e8f0);
+}
+.nordic-source-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nordic-source-card-body {
+  padding: 12px 14px 6px;
+  overflow-wrap: anywhere;
+}
+.nordic-source-card-sha {
+  display: block;
+  margin: 2px 0 0;
+}
+.nordic-source-card-body p {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: #5b6778;
+  font-size: var(--text-sm);
+  line-height: 17px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.nordic-source-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 14px 12px;
+  font: 11px var(--font-mono);
+}
 @media (max-width: 1150px) {
   .workbench {
     grid-template-columns: 200px minmax(0, 1fr);
