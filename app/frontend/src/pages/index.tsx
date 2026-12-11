@@ -2156,7 +2156,8 @@ export function ExternalSourcesPage() {
   const updateAll = useMutation({
     mutationFn: (source?: string) => api.updateAll(source),
     onSuccess: (data, source) => {
-      void qc.invalidateQueries({ queryKey: ["external-sources"] });
+      if ("sources" in data) qc.setQueryData(["external-sources"], data);
+      else void qc.invalidateQueries({ queryKey: ["external-sources"] });
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       void qc.invalidateQueries({ queryKey: ["source-pins"] });
       setSyncs((previous) =>
@@ -2204,6 +2205,15 @@ export function ExternalSourcesPage() {
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
             {checkAll.isPending ? t("common.checking") : "Fetch all"}
           </Button>
+          {data.totalUpdatable > 0 ? (
+            <Button disabled={busy} onClick={() => updateAll.mutate(undefined)}>
+              {pendingLabel(
+                updateAll.isPending,
+                t("sources.updateAll", { count: data.totalUpdatable }),
+                t("common.updating")
+              )}
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             onClick={() => {
