@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
+  createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -8,8 +10,8 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ExternalSourcesPayload } from "@shared/api-types";
 import { ConfirmProvider } from "@/components/dialog";
-import { router } from "@/router";
 import { UiSettingsProvider } from "@/settings/react";
+import { ExternalSourcesPage } from "./index";
 
 async function renderSources(totalUpdatable: number) {
   const queryClient = new QueryClient();
@@ -32,8 +34,14 @@ async function renderSources(totalUpdatable: number) {
     totalUpdatable,
     updateStatusBySource: {},
   });
+  const rootRoute = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/external-sources",
+    component: ExternalSourcesPage,
+  });
   const memoryRouter = createRouter({
-    routeTree: router.routeTree,
+    routeTree: rootRoute.addChildren([route]),
     history: createMemoryHistory({ initialEntries: ["/external-sources"] }),
   });
   await memoryRouter.load();
