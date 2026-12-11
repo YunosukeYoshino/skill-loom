@@ -38,6 +38,7 @@ import {
   externalGlobalSelection,
   externalSourceActivity,
   updateExternalGlobal,
+  updatedSourcesFromError,
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
 import { DialogFrame, useConfirm } from "@/components/dialog";
@@ -2133,6 +2134,8 @@ export function ExternalSourcesPage() {
   });
   const checkAll = useMutation({
     mutationFn: () => api.checkAllUpdates(),
+    // 前回の Update all の失敗表示が、新しい結果より前に出続けないようにする
+    onMutate: () => updateAll.reset(),
     onSuccess: (data) => {
       qc.setQueryData(["external-sources"], data);
       const at = Date.now();
@@ -2166,6 +2169,29 @@ export function ExternalSourcesPage() {
           {
             source: source || "All sources",
             message: data.message || "Pull request finished",
+            at: Date.now(),
+          },
+          ...previous,
+        ].slice(0, 12)
+      );
+    },
+    onMutate: () => checkAll.reset(),
+    onError: (error, source) => {
+      if (!(error instanceof ApiError)) return;
+      const updated = updatedSourcesFromError(error.body);
+      if (updated) qc.setQueryData(["external-sources"], updated);
+      // 一部だけ成功した可能性があるので、更新後の状態を取り直す
+      if (error.status >= 500) {
+        if (!updated)
+          void qc.invalidateQueries({ queryKey: ["external-sources"] });
+        void qc.invalidateQueries({ queryKey: ["workbench"] });
+        void qc.invalidateQueries({ queryKey: ["source-pins"] });
+      }
+      setSyncs((previous) =>
+        [
+          {
+            source: source || "All sources",
+            message: error.message,
             at: Date.now(),
           },
           ...previous,
@@ -2229,9 +2255,9 @@ export function ExternalSourcesPage() {
     >
       <Message
         text={
-          data.message ||
+          errMessage(updateAll.error) ||
           errMessage(checkAll.error) ||
-          errMessage(updateAll.error)
+          data.message
         }
       />
       <ActionStatus
