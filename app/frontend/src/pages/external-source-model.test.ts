@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "bun:test";
 import type {
   ExternalSourceDetailPayload,
@@ -8,6 +9,7 @@ import {
   updateExternalGlobal,
   externalSourceActivity,
   updatedSourcesFromError,
+  writeSourcesList,
 } from "./external-source-model";
 
 const installed: InstalledExternal[] = ["active", "off", "archive"].map(
@@ -128,4 +130,22 @@ test("updatedSourcesFromError ignores bodies that would wipe update counts", () 
   expect(updatedSourcesFromError({ detail: "boom" })).toBeNull();
   expect(updatedSourcesFromError("boom")).toBeNull();
   expect(updatedSourcesFromError(null)).toBeNull();
+});
+
+test("writeSourcesList keeps its list when an older list fetch finishes later", async () => {
+  const qc = new QueryClient();
+  let finishFetch!: (value: unknown) => void;
+  const stale = qc
+    .fetchQuery({
+      queryKey: ["external-sources"],
+      queryFn: () =>
+        new Promise((resolve) => {
+          finishFetch = resolve;
+        }),
+    })
+    .catch(() => undefined);
+  await writeSourcesList(qc, sourcesBody as never);
+  finishFetch({ ...sourcesBody, totalUpdatable: 0, updateStatusBySource: {} });
+  await stale;
+  expect(qc.getQueryData<unknown>(["external-sources"])).toEqual(sourcesBody);
 });

@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type {
   ExternalSourceDetailPayload,
   ExternalSourcesPayload,
@@ -83,4 +84,18 @@ export function updatedSourcesFromError(
   )
     return null;
   return list as ExternalSourcesPayload;
+}
+
+/**
+ * 一覧キャッシュを書き換える。
+ *
+ * 先に実行中の一覧取得を取り消す。取り消さないと、遅れて届いた GET（更新状況を持たない）
+ * が書いた結果を上書きし、残り件数が 0 に見えて一括更新ボタンが消える。
+ */
+export async function writeSourcesList(
+  qc: QueryClient,
+  list: ExternalSourcesPayload
+): Promise<void> {
+  await qc.cancelQueries({ queryKey: ["external-sources"] });
+  qc.setQueryData(["external-sources"], list);
 }

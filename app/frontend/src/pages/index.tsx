@@ -39,6 +39,7 @@ import {
   externalSourceActivity,
   updateExternalGlobal,
   updatedSourcesFromError,
+  writeSourcesList,
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
 import { DialogFrame, useConfirm } from "@/components/dialog";
@@ -2138,8 +2139,8 @@ export function ExternalSourcesPage() {
     onMutate: (): void => {
       updateAll.reset();
     },
-    onSuccess: (data) => {
-      qc.setQueryData(["external-sources"], data);
+    onSuccess: async (data) => {
+      await writeSourcesList(qc, data);
       const at = Date.now();
       setSyncs((previous) =>
         [
@@ -2161,8 +2162,8 @@ export function ExternalSourcesPage() {
   });
   const updateAll = useMutation({
     mutationFn: (source?: string) => api.updateAll(source),
-    onSuccess: (data, source) => {
-      if ("sources" in data) qc.setQueryData(["external-sources"], data);
+    onSuccess: async (data, source) => {
+      if ("sources" in data) await writeSourcesList(qc, data);
       else void qc.invalidateQueries({ queryKey: ["external-sources"] });
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       void qc.invalidateQueries({ queryKey: ["source-pins"] });
@@ -2180,10 +2181,10 @@ export function ExternalSourcesPage() {
     onMutate: (): void => {
       checkAll.reset();
     },
-    onError: (error, source) => {
+    onError: async (error, source) => {
       if (!(error instanceof ApiError)) return;
       const updated = updatedSourcesFromError(error.body);
-      if (updated) qc.setQueryData(["external-sources"], updated);
+      if (updated) await writeSourcesList(qc, updated);
       // 一部だけ成功した可能性があるので、更新後の状態を取り直す
       if (error.status >= 500) {
         if (!updated)
