@@ -304,6 +304,41 @@ function sourceVersion(lock: Lock, name: string): string | null {
   return entry?.skillFolderHash ?? entry?.ref ?? null;
 }
 
+type ProjectSkillFacts = {
+  unsafe: boolean;
+  drifted: boolean;
+  managed: boolean;
+  desired: boolean;
+  hasLocations: boolean;
+  root: string | undefined;
+  sourcePath: string | undefined;
+};
+
+function projectSkillState(facts: ProjectSkillFacts): ProjectSkill["state"] {
+  if (facts.unsafe) return "conflict";
+  if (facts.drifted) return "drifted";
+  if (facts.managed) return facts.root ? "managed" : "missing";
+  if (facts.hasLocations) return facts.desired ? "conflict" : "unmanaged";
+  return facts.sourcePath ? "missing" : "unavailable";
+}
+
+function planProjectSkill(
+  facts: ProjectSkillFacts,
+  force: boolean,
+  installedHash: string | undefined
+): Omit<ProjectChange, "name"> {
+  if (facts.unsafe) return { action: "skip", reason: "unsafe project skill" };
+  if (facts.drifted && !force) return { action: "skip", reason: "drifted" };
+  if (!facts.managed && facts.hasLocations)
+    return { action: "skip", reason: "unmanaged conflict" };
+  if (!facts.desired) return { action: "remove" };
+  if (!facts.sourcePath) return { action: "skip", reason: "unavailable" };
+  if (!facts.managed || !facts.root) return { action: "add" };
+  if (facts.drifted || skillTreeHash(facts.sourcePath) !== installedHash)
+    return { action: "update" };
+  return { action: "skip", reason: "unchanged" };
+}
+
 // fallow-ignore-next-line complexity
 export function projectStatus(
   name: string,
@@ -381,38 +416,20 @@ export function projectStatus(
         importError = error instanceof Error ? error.message : String(error);
       }
     }
-    const state = unsafe
-      ? "conflict"
-      : drifted
-        ? "drifted"
-        : managed
-          ? root
-            ? "managed"
-            : "missing"
-          : locations.length
-            ? desired.has(skill)
-              ? "conflict"
-              : "unmanaged"
-            : source
-              ? "missing"
-              : "unavailable";
-    if (project.deck && (managed || desired.has(skill))) {
-      let action: ProjectChange["action"] = "skip";
-      let reason: string | undefined;
-      if (unsafe) reason = "unsafe project skill";
-      else if (drifted && !force) reason = "drifted";
-      else if (!managed && locations.length) reason = "unmanaged conflict";
-      else if (!desired.has(skill)) action = "remove";
-      else if (!source) reason = "unavailable";
-      else if (!managed || !root) action = "add";
-      else if (
-        drifted ||
-        skillTreeHash(source.path) !== manifest.skills[skill]!.hash
-      )
-        action = "update";
-      else reason = "unchanged";
-      plan.push({ name: skill, action, ...(reason ? { reason } : {}) });
-    }
+    const facts: ProjectSkillFacts = {
+      unsafe,
+      drifted,
+      managed,
+      desired: desired.has(skill),
+      hasLocations: locations.length > 0,
+      root,
+      sourcePath: source?.path,
+    };
+    if (project.deck && (managed || facts.desired))
+      plan.push({
+        name: skill,
+        ...planProjectSkill(facts, force, manifest.skills[skill]?.hash),
+      });
     return {
       name: skill,
       displayName:
@@ -421,7 +438,7 @@ export function projectStatus(
           : skill,
       description:
         root && !unsafe ? frontmatterDescription(join(root, "SKILL.md")) : "",
-      state,
+      state: projectSkillState(facts),
       managed,
       globalActive: existsSync(join(activeDir(), skill)),
       inventory: inventory.has(skill),
