@@ -98,12 +98,21 @@ function parseJsonResponse(res: Response, text: string): unknown {
   }
 }
 
+function hermesSkillPath(name: string, profile: string): string {
+  return `/api/hermes/profiles/${encodeURIComponent(profile)}/skills/${encodeURIComponent(name)}`;
+}
+
 export const api = {
   workbench: () => request<WorkbenchMetadata>("/api/workbench"),
   installHermesSkill: (name: string, profile: string) =>
     request<{ installed: string; profile: string }>(
-      `/api/hermes/profiles/${encodeURIComponent(profile)}/skills/${encodeURIComponent(name)}`,
+      hermesSkillPath(name, profile),
       { method: "POST" }
+    ),
+  uninstallHermesSkill: (name: string, profile: string) =>
+    request<{ uninstalled: string; profile: string }>(
+      hermesSkillPath(name, profile),
+      { method: "DELETE" }
     ),
   sourcePins: () => request<SourcePins>("/api/source-pins"),
   importProjectSkill: (name: string, skill: string, category = "imported") =>

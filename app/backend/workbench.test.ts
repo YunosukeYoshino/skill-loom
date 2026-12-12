@@ -162,6 +162,10 @@ test("Hermes profile discovery and installation use only the selected profile", 
     const routes = createHermesRoutes();
     const install = (profile: string, name = "demo") =>
       routes.request(`/profiles/${profile}/skills/${name}`, { method: "POST" });
+    const uninstall = (profile: string, name = "demo") =>
+      routes.request(`/profiles/${profile}/skills/${name}`, {
+        method: "DELETE",
+      });
     expect((await install("missing")).status).toBe(400);
     expect((await install("deleted")).status).toBe(400);
     expect((await install("..%2Fescape")).status).toBe(400);
@@ -225,6 +229,39 @@ test("Hermes profile discovery and installation use only the selected profile", 
     );
     expect(existsSync(join(root, "active"))).toBe(false);
     expect(existsSync(join(root, "archive"))).toBe(false);
+
+    expect((await uninstall("missing")).status).toBe(400);
+    expect((await uninstall("work", "..%2Fescape")).status).toBe(400);
+    expect((await uninstall("work")).status).toBe(409);
+    expect(readFileSync(join(installed, "SKILL.md"), "utf8")).toBe(
+      "local edit"
+    );
+    expect((await uninstall("personal")).status).toBe(200);
+    expect(existsSync(join(renamed, "SKILL.md"))).toBe(true);
+
+    const linked = join(hermes, "profiles/personal/skills/demo");
+    symlinkSync(join(hermes, "skills/demo"), linked, "dir");
+    expect((await uninstall("personal")).status).toBe(409);
+    expect(existsSync(join(linked, "SKILL.md"))).toBe(true);
+    expect(existsSync(join(hermes, "skills/demo/SKILL.md"))).toBe(true);
+
+    writeFileSync(join(installed, "SKILL.md"), skill);
+    symlinkSync(
+      join(hermes, "profiles/work"),
+      join(hermes, "profiles/alias"),
+      "dir"
+    );
+    expect((await uninstall("alias")).status).toBe(409);
+    expect(existsSync(installed)).toBe(true);
+    const removed = await uninstall("work");
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({
+      uninstalled: "demo",
+      profile: "work",
+    });
+    expect(existsSync(installed)).toBe(false);
+    expect(profileStatus()).toContainEqual(["work", []]);
+    expect(profileStatus()).toContainEqual(["default", ["demo"]]);
 
     for (const path of [
       "external/projected",
