@@ -322,15 +322,22 @@ function projectSkillState(facts: ProjectSkillFacts): ProjectSkill["state"] {
   return facts.sourcePath ? "missing" : "unavailable";
 }
 
+function projectSyncConflict(
+  facts: ProjectSkillFacts,
+  force: boolean
+): string | undefined {
+  if (facts.unsafe) return "unsafe project skill";
+  if (facts.drifted && !force) return "drifted";
+  if (!facts.managed && facts.hasLocations) return "unmanaged conflict";
+}
+
 function planProjectSkill(
   facts: ProjectSkillFacts,
   force: boolean,
   installedHash: string | undefined
 ): Omit<ProjectChange, "name"> {
-  if (facts.unsafe) return { action: "skip", reason: "unsafe project skill" };
-  if (facts.drifted && !force) return { action: "skip", reason: "drifted" };
-  if (!facts.managed && facts.hasLocations)
-    return { action: "skip", reason: "unmanaged conflict" };
+  const conflict = projectSyncConflict(facts, force);
+  if (conflict) return { action: "skip", reason: conflict };
   if (!facts.desired) return { action: "remove" };
   if (!facts.sourcePath) return { action: "skip", reason: "unavailable" };
   if (!facts.managed || !facts.root) return { action: "add" };
