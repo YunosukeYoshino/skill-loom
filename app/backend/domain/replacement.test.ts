@@ -304,6 +304,30 @@ describe("recoverPendingReplacements", () => {
       "old beta"
     );
   });
+
+  test("不正な name や state を含む journal は復旧せず警告だけ返す", () => {
+    place("active", "keep", "untouched");
+    const tamperedDir = dir("archive", ".replace", "r-tampered");
+    mkdirSync(tamperedDir, { recursive: true });
+    writeFileSync(
+      join(tamperedDir, "journal.json"),
+      JSON.stringify({
+        version: 1,
+        phase: "prepared",
+        rows: [
+          {
+            name: "../active/keep",
+            state: "active",
+            lockEntry: null,
+            cliLockEntry: null,
+          },
+        ],
+      })
+    );
+
+    expect(recoverPendingReplacements()).toContain("r-tampered");
+    expect(body("active", "keep")).toBe("untouched");
+  });
 });
 
 describe("replaceWhileInstalling", () => {

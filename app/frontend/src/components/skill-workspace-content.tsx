@@ -21,6 +21,24 @@ import { codeLanguage, numberedDiffLines, diffMetadata } from "./code-language";
 // CodeMirror は表示・編集時にだけ読み込み、一覧画面の初期表示を重くしない。
 const CodeEditor = lazy(() => import("./code-editor"));
 
+async function sanitizeMarkdownFragment(
+  html: string,
+  elements: string[],
+  attributes: string[]
+): Promise<DocumentFragment> {
+  const { default: DOMPurify } = await import("dompurify");
+  const fragment = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [...elements, "#text"],
+    ALLOWED_ATTR: attributes,
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_DATA_ATTR: false,
+    KEEP_CONTENT: false,
+    RETURN_DOM_FRAGMENT: true,
+  });
+  if (!fragment) throw new Error("DOMPurify failed");
+  return fragment;
+}
+
 function SafeMarkdown({ html, failure }: { html: string; failure: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
@@ -71,20 +89,14 @@ function SafeMarkdown({ html, failure }: { html: string; failure: string }) {
             setHTML: (html: string, options: object) => void;
           }
         ).setHTML(html, { sanitizer: { elements, attributes } });
-      } else {
-        const { default: DOMPurify } = await import("dompurify");
-        if (cancelled) return;
-        container.replaceChildren(
-          DOMPurify.sanitize(html, {
-            ALLOWED_TAGS: [...elements, "#text"],
-            ALLOWED_ATTR: attributes,
-            ALLOW_ARIA_ATTR: false,
-            ALLOW_DATA_ATTR: false,
-            KEEP_CONTENT: false,
-            RETURN_DOM_FRAGMENT: true,
-          })
-        );
+        return;
       }
+      const fragment = await sanitizeMarkdownFragment(
+        html,
+        elements,
+        attributes
+      );
+      if (!cancelled) container.replaceChildren(fragment);
     }
     void render(container).catch(() => {
       if (cancelled) return;

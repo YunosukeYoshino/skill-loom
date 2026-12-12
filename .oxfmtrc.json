@@ -8,10 +8,5 @@
   "semi": true,
   "arrowParens": "always",
   "sortPackageJson": false,
-  "ignorePatterns": [
-    "node_modules",
-    "app/frontend/dist",
-    "bun.lock",
-    "dogfood-output"
-  ]
+  "ignorePatterns": ["node_modules", "app/frontend/dist", "bun.lock"]
 }

@@ -164,7 +164,13 @@ export function assertValidExternalSkillName(name: string): void {
  * argv として安全な既有名（`my_skill` など）を動かせなくしない。
  */
 export function isArgvSafeSkillName(name: string): boolean {
-  return !(name === "" || name.startsWith("-") || /[\s'"`$;&|<>\\]/.test(name));
+  return !(
+    name === "" ||
+    name === "." ||
+    name === ".." ||
+    name.startsWith("-") ||
+    /[\x00-\x1f\x7f\s'"`$;&|<>\\/]/.test(name)
+  );
 }
 
 export function externalUpdateCommand(skillName: string): string[] {

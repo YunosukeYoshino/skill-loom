@@ -102,6 +102,7 @@ function exists(path: string): boolean {
 }
 
 function presetFilePath(name: string): string {
+  validatePresetName(name, true);
   return join(presetsDir(), `${name}.json`);
 }
 

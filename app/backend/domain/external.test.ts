@@ -332,8 +332,18 @@ describe("外部 CLI のコマンド", () => {
     expect(isArgvSafeSkillName("--all")).toBe(false);
   });
 
-  test("空白・command text を含む skill 名は HTTP remove guard を通さない", () => {
-    for (const name of ["two skills", "alpha;echo pwned", "$(whoami)", "a'b"]) {
+  test("空白・command text・path traversal を含む skill 名は HTTP remove guard を通さない", () => {
+    for (const name of [
+      "two skills",
+      "alpha;echo pwned",
+      "$(whoami)",
+      "a'b",
+      ".",
+      "..",
+      "../escape",
+      "a/b",
+      "a\0b",
+    ]) {
       expect(isArgvSafeSkillName(name)).toBe(false);
     }
   });

@@ -15,7 +15,7 @@
   "dependencies": {
     "@ag-ui/core": "1.0.5",
     "@agentclientprotocol/sdk": "2.12.0",
-    "hono": "^4.12.31"
+    "hono": "^4.13.24"
   },
   "scripts": {
     "prepare": "husky",
