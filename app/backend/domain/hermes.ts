@@ -4,11 +4,12 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { AlreadyExistsError, ValueError } from "./errors";
 import { assertSkillName, copySkillTree } from "./skill-files";
 import { resolveGlobalSkillSource } from "./skill-workspace";
@@ -186,4 +187,21 @@ export async function installHermesSkill(
     rmSync(target, { recursive: true, force: true });
     throw error;
   }
+}
+
+export function uninstallHermesSkill(name: string, profile: string): void {
+  assertSkillName(name);
+  const root = hermesRoot();
+  const target = join(profileSkillsDir(profile), name);
+  const directory = lstatSync(target, { throwIfNoEntry: false });
+  if (!directory) return;
+  const doc = join(target, "SKILL.md");
+  if (
+    !directory.isDirectory() ||
+    realpathSync(target) !== join(realpathSync(root), relative(root, target)) ||
+    !lstatSync(doc, { throwIfNoEntry: false })?.isFile() ||
+    !hasDeclaredSkillName(doc, name)
+  )
+    throw new AlreadyExistsError(`Not safe to remove Hermes skill: ${name}`);
+  rmSync(target, { recursive: true });
 }
