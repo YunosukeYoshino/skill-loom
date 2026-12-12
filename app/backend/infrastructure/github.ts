@@ -68,8 +68,15 @@ export function githubRawSkillUrl(
   ownerRepo: string,
   skillPath: string
 ): string {
-  const [owner = "", repo = ""] = splitOwnerRepo(ownerRepo);
-  const quotedPath = skillPath.split("/").filter(Boolean).join("/");
+  const [owner = "", repo = ""] = splitOwnerRepo(
+    normalizeGithubSource(ownerRepo)
+  );
+  if (/[\x00-\x1f\x7f\\]/.test(skillPath))
+    throw new ValueError(`Invalid skill path: ${skillPath}`);
+  const segments = skillPath.split("/").filter(Boolean);
+  if (segments.some((part) => part === "." || part === ".."))
+    throw new ValueError(`Invalid skill path: ${skillPath}`);
+  const quotedPath = segments.map(encodeURIComponent).join("/");
   return `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${quotedPath}`;
 }
 
@@ -145,7 +152,12 @@ export async function fetchGithubRepoTree(
   if (cached) return cached;
 
   const [owner, repo] = splitOwnerRepo(normalized);
-  const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${refValue}?recursive=1`;
+  if (
+    /[\x00-\x1f\x7f\\?#]/.test(refValue) ||
+    refValue.split("/").some((part) => part === "." || part === "..")
+  )
+    throw new ValueError(`Invalid GitHub ref: ${refValue}`);
+  const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(refValue)}?recursive=1`;
   const payload = (await fetchJson(url, githubAuthHeaders())) as {
     tree?: unknown;
   };
@@ -418,9 +430,10 @@ function findSkillMdFiles(repoDir: string): string[] {
       return;
     }
     for (const entry of entries) {
+      if (entry.name === ".git") continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name === "SKILL.md") found.push(path);
+      else if (entry.isFile() && entry.name === "SKILL.md") found.push(path);
     }
   };
   walk(repoDir);
@@ -459,6 +472,18 @@ export function discoverExternalSkillCandidates(
  * `MY_SKILLS_EXTERNAL_CANDIDATES_FILE` があればそれを読む。無ければ shallow clone して
  * SKILL.md を探す。clone は候補一覧を出すためだけなので depth 1 で十分。
  */
+function isolatedCloneEnv(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("GIT_")) env[key] = value;
+  }
+  return {
+    ...env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "true",
+  };
+}
+
 export function externalSkillCandidates(source: string): ExternalCandidate[] {
   const fixture = externalCandidatesFile();
   if (fixture) {
@@ -473,13 +498,32 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
     const clone = Bun.spawnSync(
       [
         "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.symlinks=false",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.https.allow=always",
+        "-c",
+        "protocol.ext.allow=never",
         "clone",
         "--depth",
         "1",
+        "--no-recurse-submodules",
+        "--",
         `https://github.com/${ownerRepo}.git`,
         repoDir,
       ],
-      { stdout: "pipe", stderr: "pipe" }
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: isolatedCloneEnv(),
+        timeout: remoteSkillFetchTimeout() * 1000,
+      }
     );
     if (clone.exitCode !== 0) {
       throw new ValueError(

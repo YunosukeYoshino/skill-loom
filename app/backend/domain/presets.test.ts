@@ -124,6 +124,13 @@ describe("loadPreset", () => {
     expect(() => loadPreset("broken")).toThrow(ValueError);
     expect(() => loadPreset("typed")).toThrow(ValueError);
   });
+
+  test("path traversal を含む preset 名は loadPreset / writePresetFile で拒否する", () => {
+    expect(() => loadPreset("../escape")).toThrow(ValueError);
+    expect(() =>
+      writePresetFile({ name: "../escape", skills: ["alpha"] })
+    ).toThrow(ValueError);
+  });
 });
 
 describe("savePresetFromActive", () => {

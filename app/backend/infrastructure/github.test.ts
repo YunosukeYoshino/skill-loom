@@ -7,12 +7,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ValueError } from "../domain/errors";
 import {
   discoverExternalSkillCandidates,
+  fetchGithubRepoTree,
   findCliSkillMdPaths,
   githubRawSkillUrl,
   normalizeGithubSource,
@@ -91,6 +98,27 @@ describe("githubRawSkillUrl", () => {
     expect(githubRawSkillUrl("owner/repo", "/skills///x/SKILL.md")).toBe(
       "https://raw.githubusercontent.com/owner/repo/HEAD/skills/x/SKILL.md"
     );
+  });
+
+  test("path traversal や制御文字を含む skillPath を拒否する", () => {
+    for (const bad of [
+      "../../other/repo/SKILL.md",
+      "skills/../secret/SKILL.md",
+      "skills/a\\b/SKILL.md",
+      "skills/a\x00/SKILL.md",
+    ]) {
+      expect(() => githubRawSkillUrl("owner/repo", bad)).toThrow(ValueError);
+    }
+  });
+});
+
+describe("fetchGithubRepoTree", () => {
+  test("path traversal やクエリ注入を含む ref を拒否する", async () => {
+    for (const bad of ["../../user", "HEAD?recursive=0", "HEAD#frag", "a\nb"]) {
+      await expect(fetchGithubRepoTree("owner/repo", bad)).rejects.toThrow(
+        ValueError
+      );
+    }
   });
 });
 
@@ -189,5 +217,25 @@ describe("discoverExternalSkillCandidates", () => {
     const candidates = discoverExternalSkillCandidates(sandbox);
     expect(candidates).toHaveLength(1);
     expect(candidates[0]?.description).toBe("from skills/");
+  });
+
+  test("symlink の SKILL.md や .git 配下は外部ファイル漏洩を防ぐため無視する", () => {
+    const outside = mkdtempSync(join(tmpdir(), "my-skills-outside-"));
+    try {
+      const secretFile = join(outside, "secret.md");
+      writeFileSync(
+        secretFile,
+        "---\nname: leaked\ndescription: secret-value\n---\n"
+      );
+      mkdirSync(join(sandbox, "skills/evil"), { recursive: true });
+      symlinkSync(secretFile, join(sandbox, "skills/evil/SKILL.md"));
+      placeSkill(".git/hidden", "git-hidden", "should not scan");
+      placeSkill("skills/real", "real", "Real skill");
+
+      const candidates = discoverExternalSkillCandidates(sandbox);
+      expect(candidates.map((candidate) => candidate.name)).toEqual(["real"]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

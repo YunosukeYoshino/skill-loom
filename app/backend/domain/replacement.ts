@@ -28,6 +28,7 @@ import { activeDir, archiveDir } from "./config";
 import { ValueError } from "./errors";
 import {
   assertValidExternalSkillName,
+  isArgvSafeSkillName,
   registerInstalledExternalSelection,
   type ResolvedExternalCandidate,
   retargetExternalEntries,
@@ -294,12 +295,25 @@ export async function installExternalSelection(
   return [unignored, warning];
 }
 
+function isValidJournalRow(row: unknown): row is ReplacedRow {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const candidate = row as Record<string, unknown>;
+  return (
+    typeof candidate.name === "string" &&
+    isArgvSafeSkillName(candidate.name) &&
+    (candidate.state === "active" || candidate.state === "archive")
+  );
+}
+
 function readJournal(dir: string): Journal | null {
   try {
     const journal = JSON.parse(
       readFileSync(join(dir, "journal.json"), "utf8")
     ) as Journal;
-    return journal.version === 1 && Array.isArray(journal.rows)
+    return journal.version === 1 &&
+      (journal.phase === "prepared" || journal.phase === "committed") &&
+      Array.isArray(journal.rows) &&
+      journal.rows.every(isValidJournalRow)
       ? journal
       : null;
   } catch {

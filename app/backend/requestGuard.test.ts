@@ -84,5 +84,23 @@ test("WebSocket upgrade origin check rejects foreign pages", () => {
       headers: { upgrade: "websocket", origin },
     });
   expect(requestOriginError(upgrade("https://evil.example"))).toBeDefined();
+  expect(requestOriginError(upgrade("https://localhost:8765"))).toBeDefined();
   expect(requestOriginError(upgrade("http://localhost:8765"))).toBeUndefined();
+});
+
+test("POST with encoded line terminator still runs localRequestGuard", async () => {
+  const { app, calls } = guarded();
+  const response = await app.request(
+    "http://localhost:8765/api/external/install%0a",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "cross-site",
+      },
+      body: JSON.stringify({ source: "attacker/repo" }),
+    }
+  );
+  expect(response.status).toBe(403);
+  expect(calls()).toBe(0);
 });

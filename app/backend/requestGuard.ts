@@ -11,11 +11,12 @@ function localHost(host: string): boolean {
 
 function originHeaderError(
   origin: string | null,
-  host: string
+  expectedOrigin: string
 ): string | undefined {
   if (!origin) return undefined;
   try {
-    if (new URL(origin).host !== host)
+    const parsed = new URL(origin);
+    if (parsed.origin !== expectedOrigin)
       return "Cross-origin requests are not accepted";
   } catch {
     return "Invalid origin";
@@ -30,7 +31,7 @@ export function requestOriginError(request: Request): string | undefined {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none")
     return "Cross-site requests are not accepted";
-  return originHeaderError(request.headers.get("origin"), url.host);
+  return originHeaderError(request.headers.get("origin"), url.origin);
 }
 
 /** cross-site と、プリフライトを経ない JSON 以外の状態変更を拒む。 */
