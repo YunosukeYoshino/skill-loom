@@ -38,6 +38,8 @@ import {
   externalGlobalSelection,
   externalSourceActivity,
   updateExternalGlobal,
+  updatedSourcesFromError,
+  writeSourcesList,
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
 import { DialogFrame, useConfirm } from "@/components/dialog";
@@ -2108,6 +2110,7 @@ function SourceGrid({
   );
 }
 
+// fallow-ignore-next-line complexity
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
@@ -2132,8 +2135,12 @@ export function ExternalSourcesPage() {
   });
   const checkAll = useMutation({
     mutationFn: () => api.checkAllUpdates(),
-    onSuccess: (data) => {
-      qc.setQueryData(["external-sources"], data);
+    // 前回の Update all の失敗表示が、新しい結果より前に出続けないようにする
+    onMutate: (): void => {
+      updateAll.reset();
+    },
+    onSuccess: async (data) => {
+      await writeSourcesList(qc, data);
       const at = Date.now();
       setSyncs((previous) =>
         [
@@ -2155,8 +2162,9 @@ export function ExternalSourcesPage() {
   });
   const updateAll = useMutation({
     mutationFn: (source?: string) => api.updateAll(source),
-    onSuccess: (data, source) => {
-      void qc.invalidateQueries({ queryKey: ["external-sources"] });
+    onSuccess: async (data, source) => {
+      if ("sources" in data) await writeSourcesList(qc, data);
+      else void qc.invalidateQueries({ queryKey: ["external-sources"] });
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       void qc.invalidateQueries({ queryKey: ["source-pins"] });
       setSyncs((previous) =>
@@ -2164,6 +2172,31 @@ export function ExternalSourcesPage() {
           {
             source: source || "All sources",
             message: data.message || "Pull request finished",
+            at: Date.now(),
+          },
+          ...previous,
+        ].slice(0, 12)
+      );
+    },
+    onMutate: (): void => {
+      checkAll.reset();
+    },
+    onError: async (error, source) => {
+      if (!(error instanceof ApiError)) return;
+      const updated = updatedSourcesFromError(error.body);
+      if (updated) await writeSourcesList(qc, updated);
+      // 一部だけ成功した可能性があるので、更新後の状態を取り直す
+      if (error.status >= 500) {
+        if (!updated)
+          void qc.invalidateQueries({ queryKey: ["external-sources"] });
+        void qc.invalidateQueries({ queryKey: ["workbench"] });
+        void qc.invalidateQueries({ queryKey: ["source-pins"] });
+      }
+      setSyncs((previous) =>
+        [
+          {
+            source: source || "All sources",
+            message: error.message,
             at: Date.now(),
           },
           ...previous,
@@ -2204,6 +2237,15 @@ export function ExternalSourcesPage() {
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
             {checkAll.isPending ? t("common.checking") : "Fetch all"}
           </Button>
+          {data.totalUpdatable > 0 ? (
+            <Button disabled={busy} onClick={() => updateAll.mutate(undefined)}>
+              {pendingLabel(
+                updateAll.isPending,
+                t("sources.updateAll", { count: data.totalUpdatable }),
+                t("common.updating")
+              )}
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             onClick={() => {
@@ -2218,9 +2260,9 @@ export function ExternalSourcesPage() {
     >
       <Message
         text={
-          data.message ||
+          errMessage(updateAll.error) ||
           errMessage(checkAll.error) ||
-          errMessage(updateAll.error)
+          data.message
         }
       />
       <ActionStatus

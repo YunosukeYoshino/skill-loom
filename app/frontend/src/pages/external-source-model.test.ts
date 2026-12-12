@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "bun:test";
 import type {
   ExternalSourceDetailPayload,
@@ -7,6 +8,8 @@ import {
   externalGlobalSelection,
   updateExternalGlobal,
   externalSourceActivity,
+  updatedSourcesFromError,
+  writeSourcesList,
 } from "./external-source-model";
 
 const installed: InstalledExternal[] = ["active", "off", "archive"].map(
@@ -97,4 +100,52 @@ test("optimistic global state preserves unrelated rows and only retains active u
   expect(next.installed[2]).toBe(data.installed[2]);
   expect(data.installed[0]!.state).toBe("active");
   expect(data.message).toBe("old");
+});
+
+const sourcesBody = {
+  page: "external-sources",
+  title: "External sources",
+  message: "1 updated / 1 failed",
+  decks: [],
+  sources: [],
+  totalUpdatable: 1,
+  updateStatusBySource: {
+    "owner/beta": { checked: true, updatable: ["beta"] },
+  },
+};
+
+test("updatedSourcesFromError returns the list a partial failure sends back", () => {
+  expect(updatedSourcesFromError(sourcesBody)).toEqual(sourcesBody);
+});
+
+test("updatedSourcesFromError ignores bodies that would wipe update counts", () => {
+  // 409 などの早期失敗: 更新状況が空の一覧
+  expect(
+    updatedSourcesFromError({ ...sourcesBody, updateStatusBySource: {} })
+  ).toBeNull();
+  // source 指定の Pull が返す詳細や、{detail} だけの応答
+  expect(
+    updatedSourcesFromError({ page: "external-source", message: "x" })
+  ).toBeNull();
+  expect(updatedSourcesFromError({ detail: "boom" })).toBeNull();
+  expect(updatedSourcesFromError("boom")).toBeNull();
+  expect(updatedSourcesFromError(null)).toBeNull();
+});
+
+test("writeSourcesList keeps its list when an older list fetch finishes later", async () => {
+  const qc = new QueryClient();
+  let finishFetch!: (value: unknown) => void;
+  const stale = qc
+    .fetchQuery({
+      queryKey: ["external-sources"],
+      queryFn: () =>
+        new Promise((resolve) => {
+          finishFetch = resolve;
+        }),
+    })
+    .catch(() => undefined);
+  await writeSourcesList(qc, sourcesBody as never);
+  finishFetch({ ...sourcesBody, totalUpdatable: 0, updateStatusBySource: {} });
+  await stale;
+  expect(qc.getQueryData<unknown>(["external-sources"])).toEqual(sourcesBody);
 });
