@@ -409,10 +409,22 @@ const args = parseArgs(Bun.argv.slice(2));
 const publicPort = resolvePort(args.port);
 const useVite = viteEnabled(args.dev);
 
+function isFrontendBuildFresh(indexPath: string): boolean {
+  const distMtime = statSync(indexPath).mtimeMs;
+  for (const name of ["package.json", "bun.lock"]) {
+    const file = join(FRONTEND_DIR, name);
+    if (existsSync(file) && statSync(file).mtimeMs > distMtime) return false;
+  }
+  return true;
+}
+
 async function hasCompatibleFrontendBuild(): Promise<boolean> {
-  const index = Bun.file(join(DIST_DIR, "index.html"));
+  const indexPath = join(DIST_DIR, "index.html");
+  const index = Bun.file(indexPath);
   return (
-    (await index.exists()) && (await index.text()).includes(FRONTEND_API_MARKER)
+    (await index.exists()) &&
+    isFrontendBuildFresh(indexPath) &&
+    (await index.text()).includes(FRONTEND_API_MARKER)
   );
 }
 
