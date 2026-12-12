@@ -1,12 +1,30 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
+import type { Translator } from "@/api/messages";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
-import { useUiSettings } from "@/settings/react";
+import { useT, useUiSettings } from "@/settings/react";
 import type { ProjectPreview } from "@shared/project-types";
+
+const projectReasonKeys = {
+  "unsafe project skill": "project.reason.unsafe",
+  drifted: "project.state.drifted",
+  "unmanaged conflict": "project.reason.conflict",
+  unavailable: "project.state.unavailable",
+  unchanged: "project.reason.unchanged",
+} as const;
+
+function projectChangeReason(
+  t: Translator,
+  reason?: string
+): string | undefined {
+  if (!reason || !Object.hasOwn(projectReasonKeys, reason)) return reason;
+  return t(projectReasonKeys[reason as keyof typeof projectReasonKeys]);
+}
 
 // fallow-ignore-next-line complexity
 export function ProjectsPage() {
+  const t = useT();
   const qc = useQueryClient();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
@@ -274,7 +292,7 @@ export function ProjectsPage() {
                           </td>
                           <td className="p-2">{s.description}</td>
                           <td className="p-2">
-                            {s.state}
+                            {t(`project.state.${s.state}`)}
                             <div className="max-w-40 break-all text-xs">
                               {s.sourceVersion}
                             </div>
@@ -424,7 +442,8 @@ export function ProjectsPage() {
                   <ul>
                     {status.data.plan.map((c) => (
                       <li key={c.name}>
-                        {c.name}: {c.action} {c.reason}
+                        {c.name}: {t(`project.action.${c.action}`)}{" "}
+                        {projectChangeReason(t, c.reason)}
                       </li>
                     ))}
                   </ul>
@@ -432,11 +451,11 @@ export function ProjectsPage() {
               ) : null}
               <p className="mt-4 text-xs">
                 <a href="https://code.claude.com/docs/en/skills#run-a-same-named-skill-from-an-added-directory">
-                  Claude Code docs
+                  {t("project.claudeDocs")}
                 </a>{" "}
                 ·{" "}
                 <a href="https://developers.openai.com/codex/skills/">
-                  Codex docs
+                  {t("project.codexDocs")}
                 </a>
               </p>
             </>

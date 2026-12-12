@@ -5,6 +5,13 @@
  * 片方だけを変えられないようにするための配置なので、フロント側にコピーを作らない。
  */
 
+export type ApiNotice = {
+  code: `api.${string}`;
+  params?: Record<string, string | number>;
+};
+
+export type ApiMessage = string | ApiNotice | ApiNotice[];
+
 export type Tristate = "off" | "active" | "archive";
 
 export type SkillRow = {
@@ -47,7 +54,7 @@ export type CustomUpdatable = {
 export type GlobalPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   showCatalog: boolean;
   rows: SkillRow[];
@@ -88,7 +95,7 @@ export type ExternalSource = {
   repo: string;
   sourceUrl: string;
   skills: string[];
-  statusLabel: string;
+  statusLabel: ApiNotice | null;
   updatable: string[];
   checked: boolean;
   /** 未確認・確認成功はどちらも null。移行前が `None` を出していたので undefined にはしない。 */
@@ -110,13 +117,13 @@ export type DiscoverSource = {
 
 export type DiscoverSearchPayload = {
   results: DiscoverSource[];
-  message?: string;
+  message?: ApiMessage;
 };
 
 export type ExternalSourcesPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   sources: ExternalSource[];
   totalUpdatable: number;
@@ -153,7 +160,7 @@ export type ReplaceableSkill = {
 export type ExternalSourceDetailPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   source: string;
   installed: InstalledExternal[];
@@ -167,7 +174,7 @@ export type ExternalSourceDetailPayload = {
 export type DraftsPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   rows: SkillRow[];
   confirmSelected: string[];
@@ -176,7 +183,7 @@ export type DraftsPayload = {
 export type ProjectDeckPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   deckName: string;
   showCatalog: boolean;
@@ -188,7 +195,7 @@ export type ProjectDeckPayload = {
 export type ExternalPreviewPayload = {
   page: string;
   title: string;
-  message: string;
+  message: ApiMessage;
   decks: string[];
   deckName: string;
   source: string;

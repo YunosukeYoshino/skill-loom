@@ -329,7 +329,7 @@ JSON
     html=$(curl -s -X POST "http://localhost:${port}/api/external-sources/check-all-updates" \
       -H "Content-Type: application/json" -d '{}' 2>/dev/null || true)
 
-    assert_contains "$html" "更新確認完了" \
+    assert_contains "$html" '"message":{"code":"api.updatesFound","params":{"count":1}}' \
       && pass "test_external_check_all_updates_shows_status_on_sources_page: shows summary message" \
       || fail "test_external_check_all_updates_shows_status_on_sources_page: summary message missing"
 

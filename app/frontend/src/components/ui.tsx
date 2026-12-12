@@ -12,6 +12,7 @@ import { api, ApiError } from "@/api/client";
 import type { Counts } from "@shared/api-types";
 import { useListViewSearch } from "@/router-search";
 import { useT } from "@/settings/react";
+import { errMessage, type Translator } from "@/api/messages";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 
 /* ======================================================================
@@ -138,20 +139,18 @@ function ProjectionCard({ counts }: { counts: Counts }) {
     <div className="m-3 mt-3 border-t border-[var(--color-rule)] px-3 pt-3 pb-2.5">
       <p className="m-0 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.09em] text-[var(--color-ink-2)] uppercase">
         <b className="font-semibold text-[var(--color-accent-text)]">
-          Projection
-        </b>{" "}
-        — agents
+          {t("projection.title")}
+        </b>
+        {" · "}
+        {t("projection.targets")}
       </p>
       <p className="m-0 mt-1.5 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)] [font-variant-numeric:tabular-nums]">
-        <b className="text-sm font-semibold text-[var(--color-accent-text)]">
-          {counts.active}
-        </b>{" "}
-        active / {counts.off} off / {counts.archive} arch.
+        {t("projection.visibleCounts", counts)}
       </p>
       <div
         className="weave-bar mt-2"
         role="img"
-        aria-label={`active ${counts.active} / off ${counts.off} / archive ${counts.archive}`}
+        aria-label={t("projection.visibleCounts", counts)}
       >
         <i
           className="weave-active"
@@ -248,6 +247,7 @@ function SideNav({
   return (
     <div className="rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] p-2 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-180">
       <nav className="flex flex-col gap-0.5" aria-label={t("nav.aria")}>
+        <p className="workbench-nav-heading">{t("global.catalogTitle")}</p>
         {items.map((item) => (
           <Link
             key={item.id}
@@ -715,11 +715,13 @@ function CreateDeckForm({ onClose }: CreateDeckFormProps) {
   );
 }
 
-function failureDetail(error: unknown, missingEndpoint: string): string {
+function failureDetail(t: Translator, error: unknown): string {
   if (!(error instanceof ApiError))
     return error instanceof Error ? error.message : String(error);
-  const detail = `${error.message} (HTTP ${error.status})`;
-  return error.status === 404 ? `${detail} ${missingEndpoint}` : detail;
+  const detail = `${errMessage(t, error)} (HTTP ${error.status})`;
+  return error.status === 404
+    ? `${detail} ${t("api.missingEndpoint")}`
+    : detail;
 }
 
 export function QueryFailure({
@@ -742,8 +744,7 @@ export function QueryFailure({
       className="mb-3 flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-2.5 text-sm text-[var(--color-ink)]"
     >
       <p className="m-0 min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
-        <strong>{title}</strong>{" "}
-        {failureDetail(error, t("api.missingEndpoint"))}
+        <strong>{title}</strong> {failureDetail(t, error)}
       </p>
       <Button disabled={retrying} onClick={onRetry}>
         {retryLabel}

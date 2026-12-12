@@ -13,8 +13,15 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
+import {
+  apiErrorMessage,
+  errMessage,
+  renderApiMessage,
+  type Translator,
+} from "@/api/messages";
 import { NordicSkills } from "@/components/nordic-skills";
 import type {
+  ApiMessage,
   CustomUpdatable,
   ExternalSourceDetailPayload,
   ExternalSourcesPayload,
@@ -65,10 +72,6 @@ import {
   pendingLabel,
 } from "@/components/ui";
 
-function errMessage(err: unknown): string | undefined {
-  return err instanceof Error ? err.message : undefined;
-}
-
 function InstallFailure({
   error,
   source,
@@ -78,8 +81,9 @@ function InstallFailure({
   source: string;
   skills: string[];
 }) {
+  const t = useT();
   const { settings } = useUiSettings();
-  const message = errMessage(error);
+  const message = errMessage(t, error);
   if (!message) return null;
   const ja = settings.locale === "ja";
   return (
@@ -1055,7 +1059,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
   const [pendingPresetName, setPendingPresetName] = useState("");
   const [toast, setToast] = useState<{
     id: number;
-    text: string;
+    text: ApiMessage;
     undo: boolean;
   } | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -1101,7 +1105,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     onSuccess: (preview) => {
       void confirm({
         title: t("global.restoreAllConfirm"),
-        body: preview.message || undefined,
+        body: renderApiMessage(t, preview.message) || undefined,
         confirmLabel: t("global.restoreAll"),
       }).then((ok) => {
         if (ok) restoreAll.mutate();
@@ -1203,7 +1207,9 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
 
   if (q.isPending) return <PageLoading variant="list" />;
   if (q.isError) {
-    return <PageError current="global" message={(q.error as Error).message} />;
+    return (
+      <PageError current="global" message={errMessage(t, q.error) ?? ""} />
+    );
   }
   const data = q.data;
   const customCheckBusy = checkCustom.isPending;
@@ -1222,7 +1228,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
 
   return (
     <WorkbenchShell
-      title={catalog ? "Catalog" : "Global skills"}
+      title={t(catalog ? "global.catalogTitle" : "global.title")}
       screen={catalog ? undefined : "global"}
       drawerPlacement="footer"
       overline={
@@ -1232,7 +1238,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
         catalog
           ? t("global.catalogSub")
           : data.counts
-            ? `${data.counts.active} active, ${data.counts.archive} archive, ${data.counts.off} off`
+            ? t("global.counts", data.counts)
             : undefined
       }
       counts={data.counts}
@@ -1275,7 +1281,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               form="global-projection"
               disabled={listBusy}
             >
-              Sync
+              {t("global.sync")}
             </Button>
           </>
         ) : undefined
@@ -1321,21 +1327,21 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     >
       <Message
         text={
-          data.message ||
-          errMessage(apply.error) ||
-          errMessage(bulkOff.error) ||
-          errMessage(restoreAllPreview.error) ||
-          errMessage(restoreAll.error) ||
-          (catalog ? errMessage(externalPreview.error) : "") ||
-          errMessage(checkCustom.error) ||
-          errMessage(updateCustomOne.error) ||
-          errMessage(updateCustomAll.error) ||
-          errMessage(presetApplyPreview.error) ||
-          errMessage(presetApplyConfirm.error) ||
-          errMessage(presetRestorePreview.error) ||
-          errMessage(presetRestoreConfirm.error) ||
-          errMessage(presetSave.error) ||
-          errMessage(presetDelete.error)
+          renderApiMessage(t, data.message) ||
+          errMessage(t, apply.error) ||
+          errMessage(t, bulkOff.error) ||
+          errMessage(t, restoreAllPreview.error) ||
+          errMessage(t, restoreAll.error) ||
+          (catalog ? errMessage(t, externalPreview.error) : "") ||
+          errMessage(t, checkCustom.error) ||
+          errMessage(t, updateCustomOne.error) ||
+          errMessage(t, updateCustomAll.error) ||
+          errMessage(t, presetApplyPreview.error) ||
+          errMessage(t, presetApplyConfirm.error) ||
+          errMessage(t, presetRestorePreview.error) ||
+          errMessage(t, presetRestoreConfirm.error) ||
+          errMessage(t, presetSave.error) ||
+          errMessage(t, presetDelete.error)
         }
       />
       <ActionStatus
@@ -1375,13 +1381,13 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
       <AddSkillsDialog
         open={addOpen}
         busy={externalPreview.isPending}
-        error={errMessage(externalPreview.error)}
+        error={errMessage(t, externalPreview.error)}
         onClose={() => setAddOpen(false)}
         onFetch={(source) => externalPreview.mutate(source)}
       />
       <Toast
         id={toast?.id}
-        text={toast?.text}
+        text={renderApiMessage(t, toast?.text)}
         action={
           toast?.undo
             ? {
@@ -1463,7 +1469,7 @@ export function ExternalPreviewPage({
     return (
       <PageError
         current={deck ? `project:${deck}` : "global"}
-        message={(q.error as Error).message}
+        message={errMessage(t, q.error) ?? ""}
       />
     );
   }
@@ -1472,13 +1478,15 @@ export function ExternalPreviewPage({
 
   return (
     <WorkbenchShell
-      title={data.title}
+      title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
       current={deck ? `project:${deck}` : "global"}
       decks={data.decks}
       searchable
     >
-      <Message text={data.message || errMessage(addDeck.error)} />
+      <Message
+        text={renderApiMessage(t, data.message) || errMessage(t, addDeck.error)}
+      />
       <InstallFailure
         error={install.error}
         source={source}
@@ -1516,7 +1524,7 @@ export function ExternalPreviewPage({
       <SelectableSkills
         rows={data.rows}
         source={source}
-        prompt={errMessage(install.error)}
+        prompt={errMessage(t, install.error)}
         busy={install.isPending || addDeck.isPending}
         actions={
           deck
@@ -1949,7 +1957,7 @@ function DiscoverSearch({
       </div>
       {search.isError ? (
         <p className="mt-3 text-sm text-[var(--color-ink-2)]">
-          {errMessage(search.error)}
+          {errMessage(t, search.error)}
         </p>
       ) : null}
       <DiscoverResults
@@ -2011,15 +2019,15 @@ function SourcePinsFailure({
 
 type SourceRow = ExternalSourcesPayload["sources"][number];
 
-function idleSourceStatus(checked: boolean, pinned: boolean): string {
-  if (pinned) return "Pinned";
-  return checked ? "Up to date" : "Not checked";
-}
-
-function sourceStatusText(src: SourceRow, pinned: boolean): string {
-  const ready =
-    src.updatable.length > 0 && `${src.updatable.length} updates ready`;
-  return src.error || ready || idleSourceStatus(!!src.checked, pinned);
+function sourceStatusText(
+  t: Translator,
+  src: SourceRow,
+  pinned: boolean
+): string {
+  if (pinned && !src.error && !src.updatable.length) return t("sources.pinned");
+  return (
+    renderApiMessage(t, src.statusLabel ?? undefined) || t("sources.notChecked")
+  );
 }
 
 function sourceStatusColor(src: SourceRow): string {
@@ -2036,6 +2044,7 @@ function SourceAction({
   busy: boolean;
   onPull: (source: string) => void;
 }) {
+  const t = useT();
   if (src.updatable.length)
     return (
       <Button
@@ -2043,7 +2052,7 @@ function SourceAction({
         disabled={busy}
         onClick={() => onPull(src.source)}
       >
-        Pull {src.updatable.length} updates
+        {t("sources.pull", { count: src.updatable.length })}
       </Button>
     );
   return (
@@ -2052,7 +2061,7 @@ function SourceAction({
       to="/external-sources/$source"
       params={{ source: src.source }}
     >
-      Browse {src.skills.length}
+      {t("sources.browse", { count: src.skills.length })}
     </Link>
   );
 }
@@ -2072,11 +2081,9 @@ function SourceGrid({
   busy: boolean;
   onPull: (source: string) => void;
 }) {
+  const t = useT();
   return (
-    <ul
-      className="nordic-source-grid"
-      aria-label={l("登録済みリポジトリ", "Registered repositories")}
-    >
+    <ul className="nordic-source-grid" aria-label={t("sources.registered")}>
       {sources.map((src) => (
         <li key={src.source} className="nordic-source-card">
           <PinToggle source={src.source} />
@@ -2098,9 +2105,11 @@ function SourceGrid({
             </div>
           </Link>
           <footer className="nordic-source-card-footer">
-            <span className="mono">{src.skills.length} imported</span>
+            <span className="mono">
+              {t("sources.imported", { count: src.skills.length })}
+            </span>
             <span className="mono" style={{ color: sourceStatusColor(src) }}>
-              {sourceStatusText(src, pinnedSources.includes(src.source))}
+              {sourceStatusText(t, src, pinnedSources.includes(src.source))}
             </span>
             <SourceAction src={src} busy={busy} onPull={onPull} />
           </footer>
@@ -2108,6 +2117,13 @@ function SourceGrid({
       ))}
     </ul>
   );
+}
+
+function formatSyncTime(at: number, locale: string): string {
+  return new Date(at).toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 // fallow-ignore-next-line complexity
@@ -2127,7 +2143,7 @@ export function ExternalSourcesPage() {
   const [addOpen, setAddOpen] = useState(false);
   const pinsQuery = useSourcePins();
   const [syncs, setSyncs] = useState<
-    { source: string; message: string; at: number }[]
+    { source?: string; message: ApiMessage; at: number }[]
   >([]);
   const q = useQuery({
     queryKey: ["external-sources"],
@@ -2149,10 +2165,10 @@ export function ExternalSourcesPage() {
             message:
               src.error ||
               (src.updatable.length
-                ? `${src.updatable.length} skill updates detected`
+                ? t("sources.detected", { count: src.updatable.length })
                 : src.checked
-                  ? "Fetched, no changes"
-                  : "Not checked"),
+                  ? t("sources.fetched")
+                  : t("sources.notChecked")),
             at,
           })),
           ...previous,
@@ -2170,8 +2186,8 @@ export function ExternalSourcesPage() {
       setSyncs((previous) =>
         [
           {
-            source: source || "All sources",
-            message: data.message || "Pull request finished",
+            source,
+            message: data.message || t("sources.pullFinished"),
             at: Date.now(),
           },
           ...previous,
@@ -2195,8 +2211,8 @@ export function ExternalSourcesPage() {
       setSyncs((previous) =>
         [
           {
-            source: source || "All sources",
-            message: error.message,
+            source,
+            message: apiErrorMessage(error),
             at: Date.now(),
           },
           ...previous,
@@ -2210,7 +2226,7 @@ export function ExternalSourcesPage() {
     return (
       <PageError
         current="external-sources"
-        message={(q.error as Error).message}
+        message={errMessage(t, q.error) ?? ""}
       />
     );
   const data = q.data;
@@ -2226,16 +2242,19 @@ export function ExternalSourcesPage() {
   const busy = checkAll.isPending || updateAll.isPending;
   return (
     <WorkbenchShell
-      title={l("External sources", "External sources")}
+      title={t("sources.title")}
       screen="sources"
       current="external-sources"
       decks={data.decks}
-      sub={`${data.sources.length} repositories, ${data.sources.reduce((sum, src) => sum + src.skills.length, 0)} skills`}
+      sub={t("sources.counts", {
+        repositories: data.sources.length,
+        skills: data.sources.reduce((sum, src) => sum + src.skills.length, 0),
+      })}
       searchable
       actions={
         <>
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
-            {checkAll.isPending ? t("common.checking") : "Fetch all"}
+            {checkAll.isPending ? t("common.checking") : t("sources.fetchAll")}
           </Button>
           {data.totalUpdatable > 0 ? (
             <Button disabled={busy} onClick={() => updateAll.mutate(undefined)}>
@@ -2253,16 +2272,16 @@ export function ExternalSourcesPage() {
               setAddOpen(true);
             }}
           >
-            Add source
+            {t("sources.add")}
           </Button>
         </>
       }
     >
       <Message
         text={
-          errMessage(updateAll.error) ||
-          errMessage(checkAll.error) ||
-          data.message
+          errMessage(t, updateAll.error) ||
+          errMessage(t, checkAll.error) ||
+          renderApiMessage(t, data.message)
         }
       />
       <ActionStatus
@@ -2274,40 +2293,39 @@ export function ExternalSourcesPage() {
               : undefined
         }
       />
-      <div
-        className="nordic-tabs"
-        aria-label={l("ソースの絞り込み", "Filter sources")}
-      >
+      <div className="nordic-tabs" aria-label={t("sources.filter")}>
         <button
           type="button"
           aria-pressed={tab === "all"}
           onClick={() => setTab("all")}
         >
-          All {sources.length}
+          {t("sources.all", { count: sources.length })}
         </button>
         <button
           type="button"
           aria-pressed={tab === "updates"}
           onClick={() => setTab("updates")}
         >
-          Updates {sources.filter((src) => src.updatable.length).length}
+          {t("sources.updates", {
+            count: sources.filter((src) => src.updatable.length).length,
+          })}
         </button>
         <button
           type="button"
           aria-pressed={tab === "pinned"}
           onClick={() => setTab("pinned")}
         >
-          Pinned{" "}
-          {
-            sources.filter((src) => settings.pinnedSources.includes(src.source))
-              .length
-          }
+          {t("sources.pinnedTab", {
+            count: sources.filter((src) =>
+              settings.pinnedSources.includes(src.source)
+            ).length,
+          })}
         </button>
         <small>
           skills.lock.pins.json
           {syncs[0]
-            ? ` · Last sync ${new Date(syncs[0].at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : " · Not fetched this session"}
+            ? ` · ${t("sources.lastSync", { time: formatSyncTime(syncs[0].at, settings.locale) })}`
+            : ` · ${t("sources.notFetched")}`}
         </small>
         <SegmentedControl
           ariaLabel={t("view.aria")}
@@ -2328,16 +2346,13 @@ export function ExternalSourcesPage() {
             onPull={(source) => updateAll.mutate(source)}
           />
         ) : (
-          <table
-            className="nordic-table"
-            aria-label={l("登録済みリポジトリ", "Registered repositories")}
-          >
+          <table className="nordic-table" aria-label={t("sources.registered")}>
             <thead>
               <tr>
-                <th>Repository</th>
-                <th>Skills</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th>{t("sources.repository")}</th>
+                <th>{t("sources.skills")}</th>
+                <th>{t("sources.status")}</th>
+                <th>{t("sources.action")}</th>
               </tr>
             </thead>
             <tbody>
@@ -2363,12 +2378,15 @@ export function ExternalSourcesPage() {
                     />
                     <PinToggle source={src.source} />
                   </td>
-                  <td className="mono">{src.skills.length} imported</td>
+                  <td className="mono">
+                    {t("sources.imported", { count: src.skills.length })}
+                  </td>
                   <td
                     className="mono"
                     style={{ color: sourceStatusColor(src) }}
                   >
                     {sourceStatusText(
+                      t,
                       src,
                       settings.pinnedSources.includes(src.source)
                     )}
@@ -2392,30 +2410,20 @@ export function ExternalSourcesPage() {
         ) : null}
         <section className="nordic-source-summary">
           <h2>
-            {l("最近の同期", "Recent syncs")}
-            <small>
-              {l("この画面での操作", "This session · manual fetch")}
-            </small>
+            {t("sources.recentSyncs")}
+            <small>{t("sources.manualFetch")}</small>
           </h2>
           {!syncs.length ? (
-            <p className="text-[var(--muted)]">
-              {l(
-                "この画面での同期はまだありません。Fetch all で確認します。",
-                "No syncs this session. Fetch all to check upstream."
-              )}
-            </p>
+            <p className="text-[var(--muted)]">{t("sources.noSyncs")}</p>
           ) : null}
           {syncs.map((sync, index) => (
             <div key={`${sync.at}-${index}`}>
               <span className="font-[family-name:var(--font-mono)] text-[10.5px]">
-                {sync.source}
+                {sync.source || t("sources.allSources")}
               </span>
-              <span>{sync.message}</span>
+              <span>{renderApiMessage(t, sync.message)}</span>
               <time dateTime={new Date(sync.at).toISOString()}>
-                {new Date(sync.at).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatSyncTime(sync.at, settings.locale)}
               </time>
             </div>
           ))}
@@ -2424,7 +2432,7 @@ export function ExternalSourcesPage() {
       <AddSkillsDialog
         open={addOpen}
         busy={externalPreview.isPending}
-        error={errMessage(externalPreview.error)}
+        error={errMessage(t, externalPreview.error)}
         onClose={() => setAddOpen(false)}
         onFetch={(source) => externalPreview.mutate(source)}
       />
@@ -2495,6 +2503,7 @@ function RemoveSourceButton({
 }
 
 export function ExternalSourceDetailPage({ source }: { source: string }) {
+  const t = useT();
   const q = useQuery({
     queryKey: ["external-source", source],
     queryFn: () => api.externalSource(source),
@@ -2505,7 +2514,12 @@ export function ExternalSourceDetailPage({ source }: { source: string }) {
   const detailBusy = useIsMutating() > 0;
   if (q.isPending) return <PageLoading variant="detail" />;
   if (q.isError)
-    return <PageError current="external-sources" message={q.error.message} />;
+    return (
+      <PageError
+        current="external-sources"
+        message={errMessage(t, q.error) ?? ""}
+      />
+    );
   return (
     <ExternalSourceDetailView
       source={source}
@@ -2628,8 +2642,8 @@ function ExternalSourceDetailView({
   const t = useT();
   return (
     <WorkbenchShell
-      title={data.title}
-      overline={`External · ${source}`}
+      title={data.source}
+      overline={t("detail.overline", { source })}
       current="external-sources"
       decks={data.decks}
     >
@@ -2697,7 +2711,7 @@ function ExternalSourceDetailView({
           <CheckboxList
             rows={data.available}
             source={source}
-            prompt={errMessage(actions.install.error)}
+            prompt={errMessage(t, actions.install.error)}
             submitLabel={t("detail.installSelected")}
             busy={actions.install.isPending}
             onSubmit={(skills) => actions.install.mutate({ skills })}
@@ -2736,7 +2750,10 @@ function ExternalSourceDetailStatus({
     applyGlobal.error,
     removeSource.error,
   ];
-  const message = [data.message, ...errors.map(errMessage)].find(Boolean);
+  const message = [
+    renderApiMessage(t, data.message),
+    ...errors.map((error) => errMessage(t, error)),
+  ].find(Boolean);
   const activity = externalSourceActivity({
     updateAll: updateAll.isPending,
     updateOne: updateOne.isPending,
@@ -2826,7 +2843,9 @@ function InstalledExternalCard({
             disabled={detailBusy}
             onChange={(e) => onGlobal(e.target.checked)}
           />
-          <span className="text-[var(--color-ink-2)]">global</span>
+          <span className="text-[var(--color-ink-2)]">
+            {t("detail.global")}
+          </span>
         </label>
         <h2 className="m-0 text-base font-semibold">
           <SkillLink name={skill.name} source={source} />
@@ -2893,19 +2912,26 @@ export function DraftsPage() {
 
   if (q.isPending) return <PageLoading variant="list" />;
   if (q.isError) {
-    return <PageError current="drafts" message={(q.error as Error).message} />;
+    return (
+      <PageError current="drafts" message={errMessage(t, q.error) ?? ""} />
+    );
   }
   const data = q.data;
 
   return (
     <WorkbenchShell
-      title={data.title}
+      title={t("drafts.title", {
+        draft: data.rows.filter((row) => row.state === "draft").length,
+        total: data.rows.length,
+      })}
       overline={t("drafts.overline")}
       current="drafts"
       decks={data.decks}
       searchable
     >
-      <Message text={data.message || errMessage(run.error)} />
+      <Message
+        text={renderApiMessage(t, data.message) || errMessage(t, run.error)}
+      />
       <ActionStatus text={run.isPending ? t("status.draftOp") : undefined} />
       <div className="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3 text-sm text-[var(--color-ink-2)] [text-wrap:pretty]">
         {t("drafts.help")}
@@ -3006,7 +3032,7 @@ export function ProjectDeckPage({
     return (
       <PageError
         current={`project:${deckName}`}
-        message={(q.error as Error).message}
+        message={errMessage(t, q.error) ?? ""}
       />
     );
   }
@@ -3014,13 +3040,15 @@ export function ProjectDeckPage({
 
   return (
     <WorkbenchShell
-      title={data.title}
+      title={t("deck.title", { deck: data.deckName })}
       overline={`Deck · ${deckName}`}
       current={`project:${deckName}`}
       decks={data.decks}
       searchable
     >
-      <Message text={data.message || errMessage(action.error)} />
+      <Message
+        text={renderApiMessage(t, data.message) || errMessage(t, action.error)}
+      />
       <ActionStatus
         text={
           action.isPending
@@ -3033,7 +3061,7 @@ export function ProjectDeckPage({
       {data.installCommands.length ? (
         <div className="mb-4 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lift)]">
           <div className="mb-1 font-[family-name:var(--font-mono)] text-[10px] tracking-wide text-[var(--color-ink-2)]">
-            INSTALLATION
+            {t("deck.installation")}
           </div>
           <pre className="m-0 overflow-x-auto text-xs whitespace-pre-wrap">
             {data.installCommands.map((c) => `$ ${c}`).join("\n")}

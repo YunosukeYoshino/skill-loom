@@ -83,7 +83,7 @@ test_bulk_off_turns_off_every_managed_active_skill() {
       && pass "test_bulk_off_turns_off_every_managed_active_skill: returns 200" \
       || fail "test_bulk_off_turns_off_every_managed_active_skill: expected 200, got $code"
 
-    assert_contains "$body" 'すべてオフにしました (2): alpha, beta' \
+    assert_contains "$body" '"message":{"code":"api.bulkOff","params":{"count":2,"names":"alpha, beta"}}' \
       && pass "test_bulk_off_turns_off_every_managed_active_skill: reports both skills" \
       || fail "test_bulk_off_turns_off_every_managed_active_skill: message missing"
 
@@ -150,7 +150,7 @@ test_custom_check_updates_reports_drifted_skills() {
       && pass "test_custom_check_updates_reports_drifted_skills: returns 200" \
       || fail "test_custom_check_updates_reports_drifted_skills: expected 200, got $code"
 
-    assert_contains "$body" '更新確認完了: 更新あり 1 skills' \
+    assert_contains "$body" '"message":{"code":"api.updatesFound","params":{"count":1}}' \
       && pass "test_custom_check_updates_reports_drifted_skills: counts drifted skills" \
       || fail "test_custom_check_updates_reports_drifted_skills: count missing"
 
@@ -191,7 +191,7 @@ test_custom_check_updates_reports_up_to_date() {
       && pass "test_custom_check_updates_reports_up_to_date: returns 200" \
       || fail "test_custom_check_updates_reports_up_to_date: expected 200, got $code"
 
-    assert_contains "$body" '更新確認完了: すべて最新です' \
+    assert_contains "$body" '"message":{"code":"api.upToDate"}' \
       && pass "test_custom_check_updates_reports_up_to_date: reports up to date" \
       || fail "test_custom_check_updates_reports_up_to_date: message missing"
 
@@ -301,19 +301,19 @@ test_custom_update_rejects_bad_requests() {
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" 'updateするskillを選択してください' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.pickUpdate"}' \
       && pass "test_custom_update_rejects_bad_requests: empty skill returns 400" \
       || fail "test_custom_update_rejects_bad_requests: empty skill got $code"
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{"skill":"nonexistent"}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" 'custom skill ではありません: nonexistent' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.notCustom","params":{"names":"nonexistent"}}' \
       && pass "test_custom_update_rejects_bad_requests: unknown skill returns 400" \
       || fail "test_custom_update_rejects_bad_requests: unknown skill got $code"
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{"skill":"gamma"}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" '展開されていないため update できません: gamma' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.notDeployed","params":{"name":"gamma"}}' \
       && pass "test_custom_update_rejects_bad_requests: uninstalled skill returns 400" \
       || fail "test_custom_update_rejects_bad_requests: uninstalled skill got $code"
   else
@@ -367,7 +367,7 @@ test_custom_update_all_rejects_bad_requests() {
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update-all" '{"skills":["nonexistent"]}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" 'custom skill ではありません: nonexistent' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.notCustom","params":{"names":"nonexistent"}}' \
       && pass "test_custom_update_all_rejects_bad_requests: unknown skill returns 400" \
       || fail "test_custom_update_all_rejects_bad_requests: unknown skill got $code"
 
@@ -375,7 +375,7 @@ test_custom_update_all_rejects_bad_requests() {
     post_json "$tmp_dir" "$port" "/api/custom/update-all" '{"skills":["gamma"]}' > /dev/null
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update-all" '{}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" '更新対象のskillはありません' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.noUpdateTargets"}' \
       && pass "test_custom_update_all_rejects_bad_requests: nothing to update returns 400" \
       || fail "test_custom_update_all_rejects_bad_requests: nothing to update got $code"
   else
@@ -502,7 +502,7 @@ test_external_preview_without_candidates_returns_404() {
       && pass "test_external_preview_without_candidates_returns_404: returns 404" \
       || fail "test_external_preview_without_candidates_returns_404: expected 404, got $code"
 
-    assert_contains "$body" 'SKILL.md が見つかりませんでした' \
+    assert_contains "$body" '"message":{"code":"api.noSkillFile"}' \
       && pass "test_external_preview_without_candidates_returns_404: explains why" \
       || fail "test_external_preview_without_candidates_returns_404: reason missing"
 
@@ -530,7 +530,7 @@ test_external_preview_reports_candidate_lookup_failure() {
       && pass "test_external_preview_reports_candidate_lookup_failure: returns 400" \
       || fail "test_external_preview_reports_candidate_lookup_failure: expected 400, got $code"
 
-    assert_contains "$body" '候補取得に失敗' \
+    assert_contains "$body" '"message":{"code":"api.candidateFailed","params":{' \
       && pass "test_external_preview_reports_candidate_lookup_failure: explains the failure" \
       || fail "test_external_preview_reports_candidate_lookup_failure: reason missing"
 
@@ -588,7 +588,7 @@ JSON
       && pass "test_external_add_to_deck_registers_without_installing: returns 200" \
       || fail "test_external_add_to_deck_registers_without_installing: expected 200, got $code"
 
-    assert_contains "$body" 'deckに追加しました: zeta (2 skills)' \
+    assert_contains "$body" '"message":{"code":"api.addedToDeck","params":{"names":"zeta","count":2,' \
       && pass "test_external_add_to_deck_registers_without_installing: reports the deck size" \
       || fail "test_external_add_to_deck_registers_without_installing: message missing"
 
@@ -634,7 +634,7 @@ JSON
     code=$(post_json "$tmp_dir" "$port" "/api/external/add-to-deck" \
       '{"deck":"sample","source":"owner-one/repo-one","skills":[]}')
     body=$(cat "$tmp_dir/response.json")
-    [ "$code" = "400" ] && assert_contains "$body" 'deckに追加するskillを選択してください' \
+    [ "$code" = "400" ] && assert_contains "$body" '"message":{"code":"api.pickDeckImport"}' \
       && pass "test_external_add_to_deck_rejects_bad_requests: empty selection returns 400" \
       || fail "test_external_add_to_deck_rejects_bad_requests: empty selection got $code"
 
@@ -685,8 +685,8 @@ test_all_preview_does_not_touch_projection() {
       && pass "test_all_preview_does_not_touch_projection: returns 200" \
       || fail "test_all_preview_does_not_touch_projection: expected 200, got $code"
 
-    assert_contains "$body" 'archive になる (1): ghost' \
-      && assert_contains "$body" 'restore される (1): beta' \
+    assert_contains "$body" '"code":"api.projectionWillArchive","params":{"count":1,"names":"ghost"}' \
+      && assert_contains "$body" '"code":"api.projectionWillRestore","params":{"count":1,"names":"beta"}' \
       && pass "test_all_preview_does_not_touch_projection: previews both sides" \
       || fail "test_all_preview_does_not_touch_projection: preview was $body"
 

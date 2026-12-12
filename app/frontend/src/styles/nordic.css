@@ -99,8 +99,8 @@ textarea {
 .workbench-sidebar nav {
   gap: 2px;
 }
-.workbench-sidebar nav::before {
-  content: "Catalog";
+.workbench-nav-heading {
+  margin: 0;
   padding: 0 10px 6px;
   font-size: 11px;
   color: var(--muted);

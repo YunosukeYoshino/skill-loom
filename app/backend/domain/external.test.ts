@@ -26,10 +26,10 @@ import {
   externalCliRemoveName,
   externalRemoveCommand,
   externalSourceRemovalPlan,
-  externalSourceStatusLabel,
+  externalSourceStatusNotice,
   externalSourceSummary,
   externalUpdateCommand,
-  formatExternalUpdateMessage,
+  externalUpdateNotices,
   installedExternalUpdateTasks,
   isArgvSafeSkillName,
   registerInstalledExternalSelection,
@@ -140,26 +140,28 @@ describe("externalSourceSummary", () => {
   });
 });
 
-describe("externalSourceStatusLabel", () => {
-  test("未確認は空文字。確認前にバッジを出さない", () => {
-    expect(externalSourceStatusLabel(undefined)).toBe("");
-    expect(externalSourceStatusLabel({})).toBe("");
+describe("externalSourceStatusNotice", () => {
+  test("未確認は null。確認前にバッジを出さない", () => {
+    expect(externalSourceStatusNotice(undefined)).toBeNull();
+    expect(externalSourceStatusNotice({})).toBeNull();
   });
 
   test("確認失敗・更新あり・最新を出し分ける", () => {
-    expect(externalSourceStatusLabel({ checked: false })).toBe("確認失敗");
-    expect(externalSourceStatusLabel({ checked: true, error: "boom" })).toBe(
-      "確認失敗"
-    );
+    expect(externalSourceStatusNotice({ checked: false })).toEqual({
+      code: "api.sourceCheckFailed",
+    });
     expect(
-      externalSourceStatusLabel({
+      externalSourceStatusNotice({ checked: true, error: "boom" })
+    ).toEqual({ code: "api.updateCheckErrors", params: { detail: "boom" } });
+    expect(
+      externalSourceStatusNotice({
         checked: true,
         updatable: ["alpha", "beta"],
       })
-    ).toBe("更新あり 2");
-    expect(externalSourceStatusLabel({ checked: true, updatable: [] })).toBe(
-      "最新"
-    );
+    ).toEqual({ code: "api.sourceUpdates", params: { count: 2 } });
+    expect(
+      externalSourceStatusNotice({ checked: true, updatable: [] })
+    ).toEqual({ code: "api.sourceUpToDate" });
   });
 });
 
@@ -374,18 +376,23 @@ describe("外部 CLI のコマンド", () => {
   });
 });
 
-describe("formatExternalUpdateMessage", () => {
-  test("何も無ければ update完了。区分は ` / ` で連結する", () => {
-    expect(formatExternalUpdateMessage([], [], [])).toBe("update完了");
-    expect(formatExternalUpdateMessage(["a"], ["b"], ["c"], ["x: boom"])).toBe(
-      "updated: a / 未反映(CLI最新扱い): b / failed: c / 確認失敗: x: boom"
-    );
+describe("externalUpdateNotices", () => {
+  test("更新・未反映・失敗・確認失敗を別々のコードで返す", () => {
+    expect(externalUpdateNotices([], [], [])).toEqual([
+      { code: "api.updateComplete" },
+    ]);
+    expect(externalUpdateNotices(["a"], ["b"], ["c"], ["x: boom"])).toEqual([
+      { code: "api.updated", params: { names: "a" } },
+      { code: "api.updateUnchanged", params: { names: "b" } },
+      { code: "api.updateFailedNames", params: { names: "c" } },
+      { code: "api.updateCheckErrors", params: { detail: "x: boom" } },
+    ]);
   });
 
   test("確認失敗は 3 件までしか並べない", () => {
-    expect(formatExternalUpdateMessage([], [], [], ["1", "2", "3", "4"])).toBe(
-      "確認失敗: 1; 2; 3"
-    );
+    expect(externalUpdateNotices([], [], [], ["1", "2", "3", "4"])).toEqual([
+      { code: "api.updateCheckErrors", params: { detail: "1; 2; 3" } },
+    ]);
   });
 });
 
@@ -1243,9 +1250,12 @@ describe("externalPreviewPayload with collision", () => {
       { name: "beta", path: "skills/beta/SKILL.md", description: "Beta" },
     ]);
     expect(payload.rows.map((row) => row.name)).toEqual(["beta"]);
-    expect(payload.message).toContain(
-      "Skill name already used by Custom skill: alpha"
-    );
+    expect(payload.message).toEqual([
+      {
+        code: "api.externalConflict",
+        params: { names: "Skill name already used by Custom skill: alpha" },
+      },
+    ]);
   });
 });
 
