@@ -108,6 +108,7 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 const FRONTEND_DIR = join(REPO_ROOT, "app", "frontend");
 const DIST_DIR = join(FRONTEND_DIR, "dist");
 const PUBLIC_DIR = join(FRONTEND_DIR, "public");
+const FRONTEND_API_MARKER = 'name="skill-loom-api-version" content="2"';
 
 /** プロキシ時に転送してはいけないヘッダ。fetch が本文を解凍済みなので長さ系も落とす。 */
 const HOP_BY_HOP = new Set([
@@ -373,8 +374,15 @@ const args = parseArgs(Bun.argv.slice(2));
 const publicPort = resolvePort(args.port);
 const useVite = viteEnabled(args.dev);
 
-if (!useVite && !existsSync(DIST_DIR)) {
-  console.log("Building frontend (first run / tests)...");
+async function hasCompatibleFrontendBuild(): Promise<boolean> {
+  const index = Bun.file(join(DIST_DIR, "index.html"));
+  return (
+    (await index.exists()) && (await index.text()).includes(FRONTEND_API_MARKER)
+  );
+}
+
+if (!useVite && !(await hasCompatibleFrontendBuild())) {
+  console.log("Building frontend (missing or incompatible build)...");
   const build = Bun.spawnSync(["bun", "run", "build"], {
     cwd: FRONTEND_DIR,
     stdout: "inherit",

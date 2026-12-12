@@ -99,6 +99,46 @@ test_vite_direct_api_returns_json_502_not_spa_html() {
     || fail "test_vite_direct_api_returns_json_502_not_spa_html: expected 101 for same-origin upgrade, got $ws_local"
 }
 
+test_ui_rebuilds_frontend_with_old_api_version() {
+  echo "Running test_ui_rebuilds_frontend_with_old_api_version..."
+  local port=18981
+  local tmp_dir engine frontend
+  tmp_dir=$(mktemp -d)
+  TMP_DIRS+=("$tmp_dir")
+  engine="$tmp_dir/engine"
+  frontend="$engine/app/frontend"
+  setup_projection_fixture "$tmp_dir"
+
+  mkdir -p "$frontend/dist"
+  cp skill-loom "$engine/"
+  cp -R app/backend app/shared "$engine/app/"
+  cp -R app/frontend/{src,public,index.html,package.json,tsconfig.json,vite.config.ts} "$frontend/"
+  ln -s "$REPO_ROOT/node_modules" "$engine/node_modules"
+  ln -s "$REPO_ROOT/app/frontend/node_modules" "$frontend/node_modules"
+  printf '%s\n' '<!doctype html><title>Old Skill Loom UI</title>' >"$frontend/dist/index.html"
+
+  (
+    unset MY_SKILLS_VITE
+    MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
+      MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
+      MY_SKILLS_AUTO_COMMIT=0 \
+      exec "$engine/skill-loom" --catalog-dir "$tmp_dir" ui --port "$port"
+  ) >"$tmp_dir/ui.log" 2>&1 &
+  UI_PIDS+=($!)
+
+  if ! wait_for_port "$port"; then
+    fail "test_ui_rebuilds_frontend_with_old_api_version: UI did not start ($(tail -15 "$tmp_dir/ui.log"))"
+    return
+  fi
+
+  local html
+  html=$(curl -fsS "http://localhost:${port}/external-sources") || html=""
+  assert_contains "$html" 'name="skill-loom-api-version" content="2"' \
+    && assert_contains "$html" 'src="/assets/' \
+    && pass "test_ui_rebuilds_frontend_with_old_api_version: launcher serves the rebuilt static UI" \
+    || fail "test_ui_rebuilds_frontend_with_old_api_version: launcher served outdated or unbuilt HTML"
+}
+
 hmr_upgrade_status() {
   local port="$1" origin="$2"
   # 101 のあと接続が開いたままなので、--max-time で切って状態コードだけ取る。
@@ -110,4 +150,5 @@ hmr_upgrade_status() {
 }
 
 register_cases \
-  test_vite_direct_api_returns_json_502_not_spa_html
+  test_vite_direct_api_returns_json_502_not_spa_html \
+  test_ui_rebuilds_frontend_with_old_api_version
