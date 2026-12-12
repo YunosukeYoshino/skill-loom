@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -196,6 +197,14 @@ test("Hermes profile discovery and installation use only the selected profile", 
       false
     );
     expect(readFileSync(join(nested, "SKILL.md"), "utf8")).toBe(personal);
+
+    const renamed = join(hermes, "profiles/personal/skills/category/renamed");
+    renameSync(nested, renamed);
+    writeFileSync(
+      join(renamed, "SKILL.md"),
+      personal.replace("---\n", "---  \n")
+    );
+    expect((await install("personal")).status).toBe(409);
 
     process.env.HERMES_HOME = "${HERMES_TEST_ROOT}/hermes";
     const support = join(hermes, "skills/other/scripts/demo");

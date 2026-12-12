@@ -117,9 +117,10 @@ function isIndexedSkillPath(skillsDir: string, relative: string): boolean {
 function hasDeclaredSkillName(path: string, name: string): boolean {
   try {
     const content = readFileSync(path, "utf8");
-    const yaml = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
-      content
-    )?.[1];
+    const yaml =
+      /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
+        content
+      )?.[1];
     if (yaml === undefined) return false;
     const metadata: unknown = Bun.YAML.parse(yaml);
     return (
