@@ -34,12 +34,31 @@ export type Counts = {
 
 export type WorkbenchMetadata = {
   targets: { label: string; path: string; skills: string[] }[];
-  hermesProfiles: { name: string; path: string; skills: string[] }[];
+  hermesProfiles: {
+    name: string;
+    path: string;
+    skills: string[];
+    excluded: string[];
+  }[];
   globalCount: number;
   sourceCount: number;
   draftCount: number;
   deckCounts: Record<string, number>;
 };
+
+export interface HermesSyncPreview {
+  add: string[];
+  excluded: string[];
+  remove: string[];
+  skipped: string[];
+  token: string;
+}
+
+export interface HermesSyncResult {
+  added: string[];
+  removed: string[];
+  errors: { name: string; message: string }[];
+}
 
 /** source ごとの pin commit。未固定の source は空配列。 */
 export type SourcePins = Record<string, string[]>;

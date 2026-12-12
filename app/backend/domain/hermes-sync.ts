@@ -1,0 +1,187 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { HermesSyncPreview, HermesSyncResult } from "@shared/api-types";
+import { activeDir, hermesStateFile } from "./config";
+import { AlreadyExistsError, ValueError } from "./errors";
+import {
+  hasHermesSkill,
+  hermesSkillIdentity,
+  installHermesSkill,
+  profileSkillsDir,
+  uninstallHermesSkill,
+} from "./hermes";
+import {
+  loadLock,
+  visibleGlobalSkillNames,
+  visibleInstalledNames,
+} from "./inventory";
+import { assertSkillName, writeSkillJson } from "./skill-files";
+
+interface ProfileState {
+  excluded: string[];
+  installed: Record<string, string>;
+}
+
+type HermesState = Record<string, ProfileState>;
+
+function readState(): HermesState {
+  const path = hermesStateFile();
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+}
+
+function profileState(state: HermesState, profile: string): ProfileState {
+  if (!Object.hasOwn(state, profile)) return { excluded: [], installed: {} };
+  return state[profile];
+}
+
+export function hermesExclusions(): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(readState()).map(([profile, state]) => [
+      profile,
+      state.excluded,
+    ])
+  );
+}
+
+let writing = false;
+
+async function withProfileWrite<T>(
+  profile: string,
+  run: (state: ProfileState, save: () => void) => T | Promise<T>
+): Promise<T> {
+  if (writing)
+    throw new AlreadyExistsError("Another Hermes change is in progress");
+  writing = true;
+  try {
+    profileSkillsDir(profile);
+    const state = readState();
+    const current = profileState(state, profile);
+    return await run(current, () =>
+      writeSkillJson(hermesStateFile(), { ...state, [profile]: current })
+    );
+  } finally {
+    writing = false;
+  }
+}
+
+function updateExclusion(state: ProfileState, name: string, excluded: boolean) {
+  const names = new Set(state.excluded);
+  if (excluded) names.add(name);
+  else names.delete(name);
+  state.excluded = [...names].sort();
+}
+
+export function setHermesExclusion(
+  profile: string,
+  name: string,
+  excluded: boolean
+) {
+  assertSkillName(name);
+  return withProfileWrite(profile, (state, save) => {
+    if (excluded && !visibleGlobalSkillNames(loadLock()).has(name))
+      throw new ValueError(`Unknown global skill: ${name}`);
+    updateExclusion(state, name, excluded);
+    save();
+  });
+}
+
+async function installOwned(
+  profile: string,
+  name: string,
+  state: ProfileState
+) {
+  await installHermesSkill(name, profile);
+  const identity = hermesSkillIdentity(
+    join(profileSkillsDir(profile), name),
+    name
+  );
+  if (identity) state.installed[name] = identity;
+}
+
+export function setHermesInstallation(
+  profile: string,
+  name: string,
+  installed: boolean
+) {
+  return withProfileWrite(profile, async (state, save) => {
+    if (installed) await installOwned(profile, name, state);
+    else {
+      uninstallHermesSkill(name, profile);
+      delete state.installed[name];
+    }
+    updateExclusion(state, name, !installed);
+    save();
+  });
+}
+
+function removable(path: string, name: string, state: ProfileState): boolean {
+  const identity = state.installed[name];
+  return Boolean(
+    identity && identity === hermesSkillIdentity(join(path, name), name)
+  );
+}
+
+function preview(profile: string, state: ProfileState): HermesSyncPreview {
+  const path = profileSkillsDir(profile);
+  const excluded = state.excluded;
+  const excludedSet = new Set(excluded);
+  const active = [...visibleInstalledNames(loadLock(), activeDir())].sort();
+  const eligible = active.filter((name) => !excludedSet.has(name));
+  const skipped = eligible.filter((name) => hasHermesSkill(path, name));
+  const skippedSet = new Set(skipped);
+  const add = eligible.filter((name) => !skippedSet.has(name));
+  const remove = excluded.filter((name) => removable(path, name, state));
+  const plan = { add, excluded, remove, skipped };
+  const token = createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile,
+        path,
+        plan,
+        remove.map((name) => state.installed[name]),
+      ])
+    )
+    .digest("hex");
+  return { ...plan, token };
+}
+
+export function previewHermesSync(profile: string): HermesSyncPreview {
+  return preview(profile, profileState(readState(), profile));
+}
+
+export function applyHermesSync(
+  profile: string,
+  token: string
+): Promise<HermesSyncResult> {
+  return withProfileWrite(profile, async (state, save) => {
+    const plan = preview(profile, state);
+    if (plan.token !== token)
+      throw new AlreadyExistsError(
+        "Hermes preview changed. Preview the changes again."
+      );
+    const result: HermesSyncResult = { added: [], removed: [], errors: [] };
+    for (const name of plan.add) {
+      try {
+        await installOwned(profile, name, state);
+        save();
+        result.added.push(name);
+      } catch (error) {
+        result.errors.push({ name, message: String(error) });
+      }
+    }
+    for (const name of plan.remove) {
+      try {
+        if (!removable(profileSkillsDir(profile), name, state))
+          throw new AlreadyExistsError("Hermes skill changed after preview");
+        uninstallHermesSkill(name, profile);
+        delete state.installed[name];
+        save();
+        result.removed.push(name);
+      } catch (error) {
+        result.errors.push({ name, message: String(error) });
+      }
+    }
+    return result;
+  });
+}

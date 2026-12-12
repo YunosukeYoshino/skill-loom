@@ -6,6 +6,8 @@ import type {
   ExternalSourceDetailPayload,
   ExternalSourcesPayload,
   GlobalPayload,
+  HermesSyncPreview,
+  HermesSyncResult,
   OgpPayload,
   ProjectDeckPayload,
   SourcePins,
@@ -98,8 +100,12 @@ function parseJsonResponse(res: Response, text: string): unknown {
   }
 }
 
+function hermesProfilePath(profile: string): string {
+  return `/api/hermes/profiles/${encodeURIComponent(profile)}`;
+}
+
 function hermesSkillPath(name: string, profile: string): string {
-  return `/api/hermes/profiles/${encodeURIComponent(profile)}/skills/${encodeURIComponent(name)}`;
+  return `${hermesProfilePath(profile)}/skills/${encodeURIComponent(name)}`;
 }
 
 export const api = {
@@ -114,6 +120,18 @@ export const api = {
       hermesSkillPath(name, profile),
       { method: "DELETE" }
     ),
+  setHermesExclusion: (name: string, profile: string, excluded: boolean) =>
+    request<{ excluded: boolean }>(
+      `${hermesProfilePath(profile)}/exclusions/${encodeURIComponent(name)}`,
+      { method: "PUT", body: JSON.stringify({ excluded }) }
+    ),
+  previewHermesSync: (profile: string) =>
+    request<HermesSyncPreview>(`${hermesProfilePath(profile)}/sync`),
+  applyHermesSync: (profile: string, token: string) =>
+    request<HermesSyncResult>(`${hermesProfilePath(profile)}/sync`, {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
   sourcePins: () => request<SourcePins>("/api/source-pins"),
   importProjectSkill: (name: string, skill: string, category = "imported") =>
     request<ProjectImportResult>(
