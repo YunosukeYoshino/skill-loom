@@ -78,6 +78,45 @@ test("same-origin JSON POST and plain GET pass through", async () => {
   expect(get.status).toBe(200);
 });
 
+test("Portless HTTPS POST must match the configured origin and upstream authority", async () => {
+  const previous = process.env.PORTLESS_URL;
+  const origin = "https://skill-loom.localhost:8765";
+  process.env.PORTLESS_URL = origin;
+  try {
+    const { app, calls } = guarded();
+    const headers = {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": "skill-loom.localhost:8765",
+      origin,
+    };
+    expect((await install(app, headers, "skill-loom.localhost")).status).toBe(
+      200
+    );
+    expect((await install(app, headers)).status).toBe(403);
+    for (const foreignOrigin of [
+      "https://evil.example",
+      "https://skill-loom.localhost:8766",
+    ]) {
+      const post = await install(
+        app,
+        { ...headers, origin: foreignOrigin },
+        "skill-loom.localhost"
+      );
+      expect(post.status).toBe(403);
+    }
+    delete process.env.PORTLESS_URL;
+    expect((await install(app, headers, "skill-loom.localhost")).status).toBe(
+      403
+    );
+    expect(calls()).toBe(1);
+  } finally {
+    if (previous === undefined) delete process.env.PORTLESS_URL;
+    else process.env.PORTLESS_URL = previous;
+  }
+});
+
 test("WebSocket upgrade origin check rejects foreign pages", () => {
   const upgrade = (origin: string) =>
     new Request("http://localhost:8765/", {
