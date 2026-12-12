@@ -191,7 +191,7 @@ export function NordicSkills({
         ))}
         <small>{t("global.syncHelp")}</small>
       </div>
-      {metadata && <HermesBulkSync profiles={metadata.hermesProfiles} l={l} />}
+      <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
       <form
         id="global-projection"
         onSubmit={(event) => {

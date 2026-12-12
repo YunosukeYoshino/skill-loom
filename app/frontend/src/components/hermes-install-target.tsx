@@ -17,10 +17,10 @@ export function HermesBulkSync({
   profiles,
   l,
 }: {
-  profiles: Profile[];
+  profiles?: Profile[];
   l: Localize;
 }) {
-  if (!profiles.length) return null;
+  if (!profiles?.length) return null;
   return (
     <details className="mx-5 my-3 text-xs">
       <summary className="cursor-pointer">
