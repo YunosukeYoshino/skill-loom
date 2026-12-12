@@ -135,7 +135,14 @@ test("Hermes profile discovery and installation use only the selected profile", 
           repo: "test/catalog",
           skills: { demo: { repoPath: "skills/demo", category: "test" } },
         },
-        external: {},
+        external: {
+          projected: {
+            source: "test/upstream",
+            sourceUrl: "https://github.com/test/upstream",
+            skillPath: "projected/SKILL.md",
+            localRepoPath: "external/projected",
+          },
+        },
         vendor: {},
       })
     );
@@ -192,6 +199,19 @@ test("Hermes profile discovery and installation use only the selected profile", 
     );
     expect(existsSync(join(root, "active"))).toBe(false);
     expect(existsSync(join(root, "archive"))).toBe(false);
+
+    for (const path of [
+      "external/projected",
+      "active/projected",
+      "archive/projected",
+    ])
+      mkdirSync(join(root, path), { recursive: true });
+    const projected = skill.replace("name: demo", "name: projected");
+    writeFileSync(join(root, "archive/projected/SKILL.md"), projected);
+    expect((await install("default", "projected")).status).toBe(201);
+    expect(
+      readFileSync(join(hermes, "skills/projected/SKILL.md"), "utf8")
+    ).toBe(projected);
   } finally {
     for (const [name, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[name];

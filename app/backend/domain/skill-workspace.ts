@@ -453,13 +453,17 @@ export async function resolveGlobalSkillSource(name: string): Promise<string> {
   assertSkillName(name);
   if (!visibleGlobalSkillNames(loadLock()).has(name))
     throw new ValueError(`Unknown global skill: ${name}`);
-  const { root } = await resolveSkill({ name });
-  if (
-    !root ||
-    !lstatSync(join(root, "SKILL.md"), { throwIfNoEntry: false })?.isFile()
-  )
-    throw new ValueError(`No installable files for skill: ${name}`);
-  return root;
+  const { kind, root } = await resolveSkill({ name });
+  const candidates = [root];
+  if (kind === "external")
+    candidates.push(join(activeDir(), name), join(archiveDir(), name));
+  const source = candidates.find(
+    (path) =>
+      path &&
+      lstatSync(join(path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()
+  );
+  if (!source) throw new ValueError(`No installable files for skill: ${name}`);
+  return source;
 }
 
 function retainedBaselineRoot(
