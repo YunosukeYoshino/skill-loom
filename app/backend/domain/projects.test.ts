@@ -143,6 +143,30 @@ test("a managed skill with its expected dangling link can be restored", () => {
   ).toBe("managed");
 });
 
+test("project status keeps unsafe and unmanaged conflicts distinct in the sync plan", () => {
+  registerProject("work", project, "work");
+  write(copyPath("local"), "local");
+  write(copyPath("unmanaged"), "unmanaged");
+  mkdirSync(join(project, ".claude/skills"), { recursive: true });
+  symlinkSync(join(root, "catalog"), join(project, ".claude/skills/unsafe"));
+  deck(["unsafe", "unknown", "local", "alpha"]);
+
+  const status = syncProject("work", lock, { force: true, dryRun: true });
+  expect(status.skills.map(({ name, state }) => [name, state])).toEqual([
+    ["alpha", "missing"],
+    ["local", "conflict"],
+    ["unknown", "unavailable"],
+    ["unmanaged", "unmanaged"],
+    ["unsafe", "conflict"],
+  ]);
+  expect(status.plan).toEqual([
+    { name: "alpha", action: "add" },
+    { name: "local", action: "skip", reason: "unmanaged conflict" },
+    { name: "unknown", action: "skip", reason: "unavailable" },
+    { name: "unsafe", action: "skip", reason: "unsafe project skill" },
+  ]);
+});
+
 test("forced removal reviews hash regular Claude files and reject stale approval", () => {
   registerProject("work", project, "work");
   syncProject("work", lock);
