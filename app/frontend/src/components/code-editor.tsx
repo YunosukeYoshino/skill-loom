@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
@@ -184,10 +184,12 @@ export default function CodeEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onChange, onSave });
-  callbacks.current = { onChange, onSave };
-  const language = useRef(new Compartment());
-  const access = useRef(new Compartment());
-  const attributes = useRef(new Compartment());
+  useLayoutEffect(() => {
+    callbacks.current = { onChange, onSave };
+  });
+  const [language] = useState(() => new Compartment());
+  const [access] = useState(() => new Compartment());
+  const [attributes] = useState(() => new Compartment());
 
   useEffect(() => {
     if (!host.current) return;
@@ -223,9 +225,9 @@ export default function CodeEditor({
             if (update.docChanged)
               callbacks.current.onChange?.(update.state.doc.toString());
           }),
-          language.current.of([]),
-          access.current.of(accessExtension(readOnly)),
-          attributes.current.of(
+          language.of([]),
+          access.of(accessExtension(readOnly)),
+          attributes.of(
             EditorView.contentAttributes.of({ "aria-label": label })
           ),
         ],
@@ -244,24 +246,24 @@ export default function CodeEditor({
     void loadLanguage(path).then((extension) => {
       if (!cancelled)
         view.current?.dispatch({
-          effects: language.current.reconfigure(extension),
+          effects: language.reconfigure(extension),
         });
     });
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, language]);
 
   useEffect(() => {
     view.current?.dispatch({
       effects: [
-        access.current.reconfigure(accessExtension(readOnly)),
-        attributes.current.reconfigure(
+        access.reconfigure(accessExtension(readOnly)),
+        attributes.reconfigure(
           EditorView.contentAttributes.of({ "aria-label": label })
         ),
       ],
     });
-  }, [readOnly, label]);
+  }, [readOnly, label, access, attributes]);
 
   useEffect(() => {
     const editor = view.current;

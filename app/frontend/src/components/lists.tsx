@@ -143,6 +143,8 @@ const STATUS_ORDER: Record<string, number> = { active: 0, off: 1, archive: 2 };
 const ROW_GRID =
   "grid items-center gap-x-3 px-3 [grid-template-columns:minmax(0,1.5fr)_minmax(8rem,1fr)_4.5rem_12rem] max-md:[grid-template-columns:minmax(0,1fr)_12rem] max-sm:[grid-template-columns:minmax(0,1fr)] max-sm:gap-y-2.5";
 
+const NO_ROWS: SkillRow[] = [];
+
 function sortValue(row: SkillRow, key: SortKey): string | number {
   if (key === "name") return row.name.toLowerCase();
   if (key === "category") return row.category.toLowerCase();
@@ -245,8 +247,8 @@ export function TristateList({
 }) {
   const t = useT();
   const confirm = useConfirm();
-  const mainRows = rows ?? [];
-  const archiveRows = archivedRows ?? [];
+  const mainRows = rows ?? NO_ROWS;
+  const archiveRows = archivedRows ?? NO_ROWS;
   const initial = useMemo(() => {
     const map: Record<string, Tristate> = {};
     for (const row of [...mainRows, ...archiveRows]) {
@@ -263,7 +265,7 @@ export function TristateList({
       ? key
       : undefined;
   const [sortKey, setSortKey] = useState<SortKey>(
-    validSort(urlSort ?? "") ?? "status"
+    () => validSort(urlSort ?? "") ?? "status"
   );
   const [sortAsc, setSortAsc] = useState(urlDir !== "desc");
   // URL の sort/dir を復元 (直接リロード・戻る/進む)
