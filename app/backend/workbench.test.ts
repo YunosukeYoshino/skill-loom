@@ -187,7 +187,24 @@ test("Hermes profile discovery and installation use only the selected profile", 
       "local edit"
     );
 
+    const nested = join(hermes, "profiles/personal/skills/category/demo");
+    const personal = `${skill}\nPersonal version.\n`;
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, "SKILL.md"), personal);
+    expect((await install("personal")).status).toBe(409);
+    expect(existsSync(join(hermes, "profiles/personal/skills/demo"))).toBe(
+      false
+    );
+    expect(readFileSync(join(nested, "SKILL.md"), "utf8")).toBe(personal);
+
     process.env.HERMES_HOME = "${HERMES_TEST_ROOT}/hermes";
+    const support = join(hermes, "skills/other/scripts/demo");
+    mkdirSync(support, { recursive: true });
+    writeFileSync(
+      join(hermes, "skills/other/SKILL.md"),
+      "---\nname: other\n---\n"
+    );
+    writeFileSync(join(support, "SKILL.md"), skill);
     const defaultInstall = await install("default");
     expect(defaultInstall.status).toBe(201);
     expect(await defaultInstall.json()).toEqual({

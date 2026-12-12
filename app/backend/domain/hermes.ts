@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { frontmatterName } from "../infrastructure/github";
 import { AlreadyExistsError, ValueError } from "./errors";
 import { assertSkillName, copySkillTree } from "./skill-files";
 import { resolveGlobalSkillSource } from "./skill-workspace";
@@ -22,6 +23,32 @@ const PROFILE_MARKERS = [
   "auth.json",
   "state.db",
 ];
+const SKILL_DOCS = new Bun.Glob("**/SKILL.md");
+const EXCLUDED_SKILL_DIRS = new Set([
+  ".git",
+  ".github",
+  ".hub",
+  ".archive",
+  ".curator_backups",
+  ".locks",
+  ".hermes-dist",
+  ".venv",
+  "venv",
+  "node_modules",
+  "site-packages",
+  "__pycache__",
+  ".tox",
+  ".nox",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+]);
+const SKILL_SUPPORT_DIRS = new Set([
+  "references",
+  "templates",
+  "assets",
+  "scripts",
+]);
 
 function hermesRoot(): string {
   const native = join(
@@ -77,6 +104,35 @@ function profileSkillsDir(profile: string): string {
   return join(profiles, profile, "skills");
 }
 
+function isIndexedSkillPath(skillsDir: string, relative: string): boolean {
+  const dirs = relative.split("/").slice(0, -1);
+  return !dirs.some(
+    (dir, i) =>
+      EXCLUDED_SKILL_DIRS.has(dir) ||
+      (SKILL_SUPPORT_DIRS.has(dir) &&
+        existsSync(join(skillsDir, ...dirs.slice(0, i), "SKILL.md")))
+  );
+}
+
+function existingHermesSkill(
+  skillsDir: string,
+  name: string
+): string | undefined {
+  if (!statSync(skillsDir, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const file of SKILL_DOCS.scanSync({
+    cwd: skillsDir,
+    dot: true,
+    followSymlinks: true,
+  })) {
+    if (!isIndexedSkillPath(skillsDir, file)) continue;
+    if (
+      basename(dirname(file)) === name ||
+      frontmatterName(join(skillsDir, file)) === name
+    )
+      return file;
+  }
+}
+
 function reserveDestination(skillsDir: string, name: string): string {
   const target = join(skillsDir, name);
   mkdirSync(skillsDir, { recursive: true });
@@ -98,6 +154,9 @@ export async function installHermesSkill(
   const destination = profileSkillsDir(profile);
   if (lstatSync(join(destination, name), { throwIfNoEntry: false }))
     throw new AlreadyExistsError(`Hermes skill already exists: ${name}`);
+  const existing = existingHermesSkill(destination, name);
+  if (existing)
+    throw new AlreadyExistsError(`Hermes skill already exists: ${existing}`);
   const source = await resolveGlobalSkillSource(name);
   const target = reserveDestination(profileSkillsDir(profile), name);
   try {
