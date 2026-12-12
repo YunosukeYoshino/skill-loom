@@ -103,7 +103,8 @@ test("Hermes profile discovery and installation use only the selected profile", 
     MY_SKILLS_ARCHIVE_DIR: join(root, "archive"),
     MY_SKILLS_CLAUDE_SKILLS_DIR: join(root, "claude"),
     MY_SKILLS_GEMINI_SKILLS_DIR: join(root, "gemini"),
-    HERMES_HOME: join(hermes, "profiles", "work"),
+    HERMES_HOME: "$HERMES_TEST_ROOT/hermes/profiles/work",
+    HERMES_TEST_ROOT: root,
   };
   const previous = Object.fromEntries(
     Object.keys(overrides).map((name) => [name, process.env[name]])
@@ -179,6 +180,7 @@ test("Hermes profile discovery and installation use only the selected profile", 
       "local edit"
     );
 
+    process.env.HERMES_HOME = "${HERMES_TEST_ROOT}/hermes";
     const defaultInstall = await install("default");
     expect(defaultInstall.status).toBe(201);
     expect(await defaultInstall.json()).toEqual({

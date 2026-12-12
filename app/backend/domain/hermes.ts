@@ -30,7 +30,11 @@ function hermesRoot(): string {
   );
   const configured = process.env.HERMES_HOME?.trim();
   if (!configured) return native;
-  const home = resolve(configured.replace(/^~(?=\/|$)/, homedir()));
+  const expanded = configured.replace(
+    /\$(?:\{([^}]+)\}|(\w+))/g,
+    (match, braced, bare) => process.env[braced ?? bare] ?? match
+  );
+  const home = resolve(expanded.replace(/^~(?=\/|$)/, homedir()));
   if (home === native || home.startsWith(native + "/")) return native;
   const parent = dirname(home);
   return basename(parent) === "profiles" ? dirname(parent) : home;
