@@ -10,8 +10,8 @@
  * FastAPI と同じ 404 に落ちる。
  */
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
 import { Hono } from "hono";
 import type { ApiMessage, ApiNotice } from "../shared/api-types";
@@ -282,6 +282,40 @@ function jsonResponse(
   });
 }
 
+function isWithinDir(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return Boolean(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+
+function decodeDistPath(pathname: string): string | null {
+  try {
+    const decoded = decodeURIComponent(pathname);
+    return decoded.includes("\0") || decoded.includes("\\") ? null : decoded;
+  } catch {
+    return null;
+  }
+}
+
+function resolveRealDistFile(root: string, candidate: string): string | null {
+  try {
+    const realCandidate = realpathSync(candidate);
+    if (!isWithinDir(realpathSync(root), realCandidate)) return null;
+    return statSync(realCandidate).isFile() ? realCandidate : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveDistFile(pathname: string): string | null {
+  const decoded = decodeDistPath(pathname);
+  if (!decoded) return null;
+  const root = resolve(DIST_DIR);
+  const candidate = resolve(root, decoded.replace(/^\/+/, ""));
+  return isWithinDir(root, candidate)
+    ? resolveRealDistFile(root, candidate)
+    : null;
+}
+
 async function serveFromDist(pathname: string): Promise<Response> {
   const index = Bun.file(join(DIST_DIR, "index.html"));
   if (!(await index.exists())) {
@@ -295,8 +329,8 @@ async function serveFromDist(pathname: string): Promise<Response> {
   }
   if (pathname !== "/") {
     // dist 直下の実ファイル（/assets/* や vite.svg など）はそのまま返す
-    const candidate = Bun.file(join(DIST_DIR, pathname.replace(/^\/+/, "")));
-    if (await candidate.exists()) return new Response(candidate);
+    const filePath = resolveDistFile(pathname);
+    if (filePath) return new Response(Bun.file(filePath));
   }
   return new Response(index);
 }
