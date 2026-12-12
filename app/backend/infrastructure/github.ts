@@ -481,8 +481,6 @@ function isolatedCloneEnv(): Record<string, string | undefined> {
     ...env,
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "true",
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
   };
 }
 
@@ -506,8 +504,6 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
         "core.fsmonitor=false",
         "-c",
         "core.symlinks=false",
-        "-c",
-        "credential.helper=",
         "-c",
         "protocol.allow=never",
         "-c",
