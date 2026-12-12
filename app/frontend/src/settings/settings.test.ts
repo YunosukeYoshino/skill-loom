@@ -15,7 +15,6 @@ import {
   resolveExternalView,
   saveSettings,
   translate,
-  type MessageKey,
   type SettingsStorage,
   type UiSettings,
 } from "./settings";
@@ -211,8 +210,8 @@ describe("translate", () => {
   });
 
   test("ja カタログは en の全キーを網羅する", () => {
-    for (const key of Object.keys(MESSAGES.en) as MessageKey[]) {
-      expect(MESSAGES.ja[key]).toBeDefined();
-    }
+    expect(Object.keys(MESSAGES.ja).sort()).toEqual(
+      Object.keys(MESSAGES.en).sort()
+    );
   });
 });

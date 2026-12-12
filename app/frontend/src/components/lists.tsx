@@ -9,8 +9,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { SkillRow, Tristate } from "@shared/api-types";
 import type { SkillView } from "@shared/skill-workspace-types";
+import type { Translator } from "@/api/messages";
 import { useListViewSearch } from "@/router-search";
-import { useT, useUiSettings } from "@/settings/react";
+import { useT } from "@/settings/react";
 import { useConfirm } from "./dialog";
 import { Button, pendingLabel } from "./ui";
 
@@ -25,8 +26,8 @@ export function SkillLink({
   skillPath?: string;
   prompt?: string;
 }) {
+  const t = useT();
   const cache = useQueryClient().getQueryCache();
-  const { settings } = useUiSettings();
   const missing = useSyncExternalStore(
     (notify) => cache.subscribe(notify),
     () => {
@@ -61,9 +62,7 @@ export function SkillLink({
       </Link>
       {missing ? (
         <span className="ml-2 rounded bg-[var(--color-paper-3)] px-1.5 py-0.5 text-xs text-[var(--color-ink-2)]">
-          {settings.locale === "ja"
-            ? "上流で見つかりません"
-            : "Not found upstream"}
+          {t("workspace.upstreamMissing")}
         </span>
       ) : null}
     </>
@@ -128,6 +127,14 @@ export function filterSelection<
       filteredNames.length > 0 && filteredNames.every(isSelected),
     someFilteredSelected: filteredNames.some(isSelected),
   };
+}
+
+function skillStateLabel(t: Translator, state: string) {
+  if (state === "active" || state === "off" || state === "archive")
+    return t(`tristate.${state}`);
+  if (state === "draft") return t("workspace.kind.draft");
+  if (state === "missing") return t("project.state.missing");
+  return state;
 }
 
 const STATUS_ORDER: Record<string, number> = { active: 0, off: 1, archive: 2 };
@@ -663,7 +670,7 @@ export function CheckboxList({
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${pillClass[row.state] || ""}`}
                   >
-                    {row.state}
+                    {skillStateLabel(t, row.state)}
                   </span>
                 </div>
                 <p className="m-0 mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)] [text-wrap:pretty]">

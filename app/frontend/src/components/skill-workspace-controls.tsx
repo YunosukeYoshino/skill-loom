@@ -429,7 +429,7 @@ export function WorkspaceToolbar({
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <WorkspaceBackLink source={source} l={l} />
       <Button disabled={forkDisabled} onClick={onFork}>
-        {hasWork ? l("作業を再開", "Resume work") : "Fork"}
+        {t(hasWork ? "workspace.resume" : "workspace.fork")}
       </Button>
       <Button
         disabled={!editable && !active}

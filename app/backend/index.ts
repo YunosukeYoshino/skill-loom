@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerWebSocket, Subprocess } from "bun";
 import { Hono } from "hono";
+import type { ApiMessage, ApiNotice } from "../shared/api-types";
 import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
@@ -45,7 +46,7 @@ import {
   externalSkillStillUpdatable,
   externalSourcePins,
   externalSourceRemovalPlan,
-  formatExternalUpdateMessage,
+  externalUpdateNotices,
   isArgvSafeSkillName,
   removeExternalSkillFromManagement,
   resolveSelectedExternalSkills,
@@ -76,7 +77,6 @@ import {
   applyRestoreAllPlan,
   bulkOffActive,
   discardDeployedSkill,
-  formatRestoreAllPreview,
   installCustomFromRepo,
   planRestoreAll,
   restorePreviousPreset,
@@ -87,7 +87,6 @@ import {
 } from "./domain/replacement";
 import {
   computeTristateApplyDelta,
-  formatTristateApplySummary,
   parseTristateStates,
 } from "./domain/tristate";
 import { fetchOgp } from "./ogp";
@@ -436,8 +435,40 @@ app.get("/api/source-pins", () => {
 });
 
 /** payload に message を載せたエラー応答。移行前の `json_err` と同じ形。 */
+function notice(
+  code: ApiNotice["code"],
+  params?: ApiNotice["params"]
+): ApiNotice {
+  return { code, params };
+}
+
+function projectionNotices(
+  groups: [ApiNotice["code"], Set<string>][]
+): ApiNotice[] {
+  const messages = groups.flatMap(([code, names]) =>
+    names.size
+      ? [
+          notice(code, {
+            count: names.size,
+            names: sortNames(names).join(", "),
+          }),
+        ]
+      : []
+  );
+  return messages.length ? messages : [notice("api.noChanges")];
+}
+
+function updateCheckNotice(count: number, errors: string[] = []): ApiNotice {
+  if (errors.length)
+    return notice("api.checkFailed", {
+      count: errors.length,
+      detail: errors.slice(0, 3).join("; "),
+    });
+  return count ? notice("api.updatesFound", { count }) : notice("api.upToDate");
+}
+
 function errorResponse(
-  message: string,
+  message: ApiMessage,
   status: number,
   payload: object
 ): Response {
@@ -453,7 +484,7 @@ app.post("/api/apply", async (c) => {
   const states = parseTristateStates(await readJson(c.req.raw));
   const base = globalPayload(loadLock(), "");
   if (Object.keys(states).length === 0)
-    return errorResponse("変更がありません", 400, base);
+    return errorResponse(notice("api.noChanges"), 400, base);
 
   const { extra, restore, install, remove, unresolved } =
     computeTristateApplyDelta(states, loadLock());
@@ -487,8 +518,13 @@ app.post("/api/apply", async (c) => {
     releaseApply();
   }
 
-  const summary = formatTristateApplySummary(extra, restore, install, remove);
-  const message = warning ? `${summary} / ${warning}` : summary;
+  const message = projectionNotices([
+    ["api.projectionRestored", restore],
+    ["api.projectionInstalled", install],
+    ["api.projectionArchived", extra],
+    ["api.projectionRemoved", remove],
+  ]);
+  if (warning) message.push(notice("api.diagnostic", { detail: warning }));
   return jsonResponse(globalPayload(loadLock(), message), 200);
 });
 
@@ -512,7 +548,10 @@ app.post("/api/bulk-off", () => {
     releaseApply();
   }
 
-  const message = `すべてオフにしました (${removed.size}): ${sortNames(removed).join(", ")}`;
+  const message = notice("api.bulkOff", {
+    count: removed.size,
+    names: sortNames(removed).join(", "),
+  });
   return jsonResponse(globalPayload(loadLock(), message), 200);
 });
 
@@ -525,11 +564,13 @@ app.post("/api/all", async (c) => {
   const body = await readJson(c.req.raw);
   const lock = loadLock();
   const plan = planRestoreAll(lock);
+  const message = projectionNotices([
+    ["api.projectionWillArchive", plan.extra],
+    ["api.projectionWillRestore", plan.restore],
+    ["api.projectionWillInstall", plan.install],
+  ]);
   if (!bodyFlag(body, "confirm")) {
-    return jsonResponse(
-      { ...globalPayload(lock, ""), message: formatRestoreAllPreview(plan) },
-      200
-    );
+    return jsonResponse(globalPayload(lock, message), 200);
   }
   if (!tryAcquireApply())
     return errorResponse(APPLY_BUSY_MESSAGE, 409, globalPayload(lock, ""));
@@ -545,10 +586,7 @@ app.post("/api/all", async (c) => {
   } finally {
     releaseApply();
   }
-  return jsonResponse(
-    globalPayload(loadLock(), formatRestoreAllPreview(plan)),
-    200
-  );
+  return jsonResponse(globalPayload(loadLock(), message), 200);
 });
 
 // ---- preset（#69 で移植）----
@@ -636,7 +674,7 @@ app.post("/api/presets/apply", async (c) => {
   }
   if (!bodyFlag(body, "confirm")) {
     return jsonResponse(
-      { ...base, presetPreview: preview, message: "確認してください" },
+      { ...base, presetPreview: preview, message: notice("api.confirm") },
       200
     );
   }
@@ -677,8 +715,11 @@ app.post("/api/presets/restore", async (c) => {
     const skipped = preview.preview.unresolved;
     const message =
       skipped.length > 0
-        ? `確認してください（復元スキップ ${skipped.length}: ${skipped.join(", ")}）`
-        : "確認してください";
+        ? notice("api.confirmRestore", {
+            count: skipped.length,
+            names: skipped.join(", "),
+          })
+        : notice("api.confirm");
     return jsonResponse({ ...base, presetPreview: preview, message }, 200);
   }
   if (!tryAcquireApply()) return errorResponse(APPLY_BUSY_MESSAGE, 409, base);
@@ -697,9 +738,12 @@ app.post("/api/presets/restore", async (c) => {
   }
 
   const skipped = sortNames(plan.unresolved);
-  let message = "Restored previous active set";
-  if (skipped.length > 0)
-    message += `（スキップ ${skipped.length}: ${skipped.join(", ")}）`;
+  const message = skipped.length
+    ? notice("api.restoredWithSkips", {
+        count: skipped.length,
+        names: skipped.join(", "),
+      })
+    : "Restored previous active set";
   return jsonResponse(globalPayload(loadLock(), message), 200);
 });
 
@@ -729,7 +773,7 @@ const REMOVE_BUSY_MESSAGE =
 // ---- custom skill の更新（#71 で移植）----
 
 /** 確認結果を載せた payload。checked を立てないと UI が「未確認」のままになる。 */
-function checkedPayload(message: string): Response {
+function checkedPayload(message: ApiMessage): Response {
   const lock = loadLock();
   return jsonResponse(
     globalPayload(lock, message, {
@@ -742,44 +786,43 @@ function checkedPayload(message: string): Response {
 
 app.post("/api/custom/check-updates", () => {
   const updatable = collectCustomUpdatable(loadLock());
-  const message =
-    updatable.length > 0
-      ? `更新確認完了: 更新あり ${updatable.length} skills`
-      : "更新確認完了: すべて最新です";
-  return checkedPayload(message);
+  return checkedPayload(updateCheckNotice(updatable.length));
 });
 
-// fallow-ignore-next-line complexity
-app.post("/api/custom/update", async (c) => {
-  const skill = bodyString(await readJson(c.req.raw), "skill");
-  const base = globalPayload(loadLock(), "");
-  if (!skill)
-    return errorResponse("updateするskillを選択してください", 400, base);
-  if (!(skill in (loadLock().custom?.skills ?? {}))) {
-    return errorResponse(`custom skill ではありません: ${skill}`, 400, base);
-  }
-  // active にも archive にも無ければ、上書きする相手がいない。
-  if (installedCustomSkillLocation(skill)[0] === null) {
+function updateCustomResponse(names: Set<string>): Response {
+  if (!tryAcquireApply())
     return errorResponse(
-      `展開されていないため update できません: ${skill}`,
-      400,
-      base
+      UPDATE_BUSY_MESSAGE,
+      409,
+      globalPayload(loadLock(), "")
     );
-  }
-  if (!tryAcquireApply()) return errorResponse(UPDATE_BUSY_MESSAGE, 409, base);
-
   try {
-    updateCustomFromRepo(new Set([skill]), loadLock());
+    const updated = updateCustomFromRepo(names, loadLock());
+    return checkedPayload(`updated: ${updated.join(", ")}`);
   } catch (error) {
     return errorResponse(
-      `updateに失敗: ${errorText(error)}`,
+      notice("api.updateFailed", { detail: errorText(error) }),
       500,
       globalPayload(loadLock(), "")
     );
   } finally {
     releaseApply();
   }
-  return checkedPayload(`updated: ${skill}`);
+}
+
+// fallow-ignore-next-line complexity
+app.post("/api/custom/update", async (c) => {
+  const skill = bodyString(await readJson(c.req.raw), "skill");
+  const base = globalPayload(loadLock(), "");
+  if (!skill) return errorResponse(notice("api.pickUpdate"), 400, base);
+  if (!(skill in (loadLock().custom?.skills ?? {}))) {
+    return errorResponse(notice("api.notCustom", { names: skill }), 400, base);
+  }
+  // active にも archive にも無ければ、上書きする相手がいない。
+  if (installedCustomSkillLocation(skill)[0] === null) {
+    return errorResponse(notice("api.notDeployed", { name: skill }), 400, base);
+  }
+  return updateCustomResponse(new Set([skill]));
 });
 
 // fallow-ignore-next-line complexity
@@ -794,30 +837,16 @@ app.post("/api/custom/update-all", async (c) => {
 
   const base = globalPayload(loadLock(), "");
   if (names.size === 0)
-    return errorResponse("更新対象のskillはありません", 400, base);
+    return errorResponse(notice("api.noUpdateTargets"), 400, base);
   const custom = loadLock().custom?.skills ?? {};
   const unknown = sortNames([...names].filter((name) => !(name in custom)));
   if (unknown.length > 0)
     return errorResponse(
-      `custom skill ではありません: ${unknown.join(", ")}`,
+      notice("api.notCustom", { names: unknown.join(", ") }),
       400,
       base
     );
-  if (!tryAcquireApply()) return errorResponse(UPDATE_BUSY_MESSAGE, 409, base);
-
-  let updated: string[];
-  try {
-    updated = updateCustomFromRepo(names, loadLock());
-  } catch (error) {
-    return errorResponse(
-      `updateに失敗: ${errorText(error)}`,
-      500,
-      globalPayload(loadLock(), "")
-    );
-  } finally {
-    releaseApply();
-  }
-  return checkedPayload(`updated: ${updated.join(", ")}`);
+  return updateCustomResponse(names);
 });
 
 // ---- 外部 source（#70 で移植）----
@@ -859,7 +888,10 @@ app.get("/api/ogp/:source{.+}", async (c) => {
       200
     );
   } catch (error) {
-    return jsonResponse({ message: `OGP取得に失敗: ${errorText(error)}` }, 502);
+    return jsonResponse(
+      { message: notice("api.ogpFailed", { detail: errorText(error) }) },
+      502
+    );
   }
 });
 
@@ -874,7 +906,10 @@ app.get("/api/discover-search", async (c) => {
     return jsonResponse({ results: await searchSkillsSh(q) }, 200);
   } catch (error) {
     return jsonResponse(
-      { results: [], message: `検索に失敗: ${errorText(error)}` },
+      {
+        results: [],
+        message: notice("api.searchFailed", { detail: errorText(error) }),
+      },
       502
     );
   }
@@ -894,11 +929,7 @@ app.post("/api/external-sources/check-all-updates", async () => {
       sum + (status.checked ? (status.updatable?.length ?? 0) : 0),
     0
   );
-  let message: string;
-  if (errors.length > 0)
-    message = `一部のsource確認に失敗 (${errors.length}): ${errors.slice(0, 3).join("; ")}`;
-  else if (total) message = `更新確認完了: 更新あり ${total} skills`;
-  else message = "更新確認完了: すべて最新です";
+  const message = updateCheckNotice(total, errors);
   return jsonResponse(
     externalSourcesPayload(loadLock(), message, statusBySource),
     200
@@ -909,15 +940,10 @@ app.post("/api/external-sources/check-all-updates", async () => {
 app.post("/api/external-sources/update", async (c) => {
   const skill = bodyString(await readJson(c.req.raw), "skill");
   const base = externalSourcesPayload(loadLock());
-  if (!skill)
-    return errorResponse("updateするskillを選択してください", 400, base);
+  if (!skill) return errorResponse(notice("api.pickUpdate"), 400, base);
   // active でない skill を update しても projection には出ない。押させない。
   if (!activeExternalSkillNames(loadLock()).has(skill)) {
-    return errorResponse(
-      `active ではないため update できません: ${skill}`,
-      400,
-      base
-    );
+    return errorResponse(notice("api.notActive", { name: skill }), 400, base);
   }
   if (!tryAcquireApply()) return errorResponse(UPDATE_BUSY_MESSAGE, 409, base);
 
@@ -925,7 +951,7 @@ app.post("/api/external-sources/update", async (c) => {
     runExternalSkillUpdate(skill, loadLock(), runExternalCommand);
   } catch (error) {
     return errorResponse(
-      `updateに失敗: ${errorText(error)}`,
+      notice("api.updateFailed", { detail: errorText(error) }),
       500,
       externalSourcesPayload(loadLock())
     );
@@ -935,8 +961,8 @@ app.post("/api/external-sources/update", async (c) => {
 
   // CLI が黙って何もしないことがあるので、走らせた後にもう一度確かめる。
   const message = (await externalSkillStillUpdatable(loadLock(), skill))
-    ? formatExternalUpdateMessage([], [skill], [])
-    : formatExternalUpdateMessage([skill], [], []);
+    ? externalUpdateNotices([], [skill], [])
+    : externalUpdateNotices([skill], [], []);
   const [statusBySource] = await collectExternalUpdateStatus(loadLock());
   return jsonResponse(
     externalSourcesPayload(loadLock(), message, statusBySource),
@@ -952,7 +978,13 @@ app.post("/api/external-sources/update-all", async (c) => {
     sourceFilter
   );
   if (updatable.length === 0) {
-    const message = `更新対象のskillはありません${fetchErrors.length > 0 ? `: ${fetchErrors.slice(0, 3).join("; ")}` : ""}`;
+    const message = [notice("api.noUpdateTargets")];
+    if (fetchErrors.length)
+      message.push(
+        notice("api.updateCheckErrors", {
+          detail: fetchErrors.slice(0, 3).join("; "),
+        })
+      );
     return await updateAllErrorResponse(sourceFilter, message, 400);
   }
   if (!tryAcquireApply())
@@ -976,7 +1008,7 @@ app.post("/api/external-sources/update-all", async (c) => {
     releaseApply();
   }
 
-  const message = formatExternalUpdateMessage(
+  const message = externalUpdateNotices(
     updated,
     unchanged,
     failed,
@@ -997,7 +1029,7 @@ app.post("/api/external-sources/update-all", async (c) => {
       );
     } catch (error) {
       return errorResponse(
-        `${message} / 再確認失敗: ${errorText(error)}`,
+        [...message, notice("api.recheckFailed", { detail: errorText(error) })],
         500,
         externalSourcesPayload(loadLock())
       );
@@ -1018,10 +1050,13 @@ app.post("/api/external-sources/update-all", async (c) => {
 app.post("/api/external-sources/remove", async (c) => {
   const skill = bodyString(await readJson(c.req.raw), "skill");
   const base = externalSourcesPayload(loadLock());
-  if (!skill)
-    return errorResponse("管理から外すskillを選択してください", 400, base);
+  if (!skill) return errorResponse(notice("api.pickRemove"), 400, base);
   if (!isArgvSafeSkillName(skill))
-    return errorResponse(`skill名として扱えません: ${skill}`, 400, base);
+    return errorResponse(
+      notice("api.invalidSkillName", { name: skill }),
+      400,
+      base
+    );
   if (!tryAcquireApply()) return errorResponse(REMOVE_BUSY_MESSAGE, 409, base);
 
   let removedDecks = 0;
@@ -1040,7 +1075,7 @@ app.post("/api/external-sources/remove", async (c) => {
     );
   } catch (error) {
     return errorResponse(
-      `removeに失敗: ${errorText(error)}`,
+      notice("api.removeFailed", { detail: errorText(error) }),
       500,
       externalSourcesPayload(loadLock())
     );
@@ -1060,8 +1095,7 @@ app.post("/api/external-sources/remove", async (c) => {
 app.post("/api/external-sources/remove-source", async (c) => {
   const raw = bodyString(await readJson(c.req.raw), "source");
   const base = externalSourcesPayload(loadLock());
-  if (!raw)
-    return errorResponse("管理から外すsourceを選択してください", 400, base);
+  if (!raw) return errorResponse(notice("api.pickRemoveSource"), 400, base);
   let source: string;
   try {
     source = normalizeGithubSource(raw);
@@ -1070,7 +1104,11 @@ app.post("/api/external-sources/remove-source", async (c) => {
   }
   const plan = externalSourceRemovalPlan(loadLock(), source);
   if (plan.remove.length === 0 && plan.keepVendor.length === 0)
-    return errorResponse(`登録されていないsourceです: ${source}`, 404, base);
+    return errorResponse(
+      notice("api.sourceNotRegistered", { source: source }),
+      404,
+      base
+    );
   if (!tryAcquireApply()) return errorResponse(REMOVE_BUSY_MESSAGE, 409, base);
 
   let removedDecks = 0;
@@ -1103,7 +1141,7 @@ app.post("/api/external-sources/remove-source", async (c) => {
   }
   if (failure)
     return errorResponse(
-      `source の remove に失敗: ${failure}`,
+      notice("api.removeSourceFailed", { detail: failure }),
       500,
       externalSourcesPayload(loadLock())
     );
@@ -1132,7 +1170,7 @@ async function sourceDetailResponse(
     candidates = externalSkillCandidates(source);
   } catch (error) {
     return errorResponse(
-      `候補取得に失敗: ${errorText(error)}`,
+      notice("api.candidateFailed", { detail: errorText(error) }),
       400,
       externalSourcesPayload(loadLock())
     );
@@ -1146,7 +1184,7 @@ async function sourceDetailResponse(
 /** update-all の失敗応答。source 指定があれば、その source の詳細を添えて返す。 */
 async function updateAllErrorResponse(
   sourceFilter: string | null,
-  message: string,
+  message: ApiMessage,
   status: number
 ): Promise<Response> {
   if (!sourceFilter)
@@ -1156,7 +1194,7 @@ async function updateAllErrorResponse(
     candidates = externalSkillCandidates(sourceFilter);
   } catch (error) {
     return errorResponse(
-      `候補取得に失敗: ${errorText(error)}`,
+      notice("api.candidateFailed", { detail: errorText(error) }),
       status,
       externalSourcesPayload(loadLock())
     );
@@ -1206,6 +1244,12 @@ app.post("/api/drafts/:action", async (c) => {
   if (!tryAcquireApply())
     return errorResponse(DRAFT_BUSY_MESSAGE, 409, draftsPayload(loadLock()));
   try {
+    if (selected.size === 0)
+      return errorResponse(
+        notice("api.pickDrafts"),
+        400,
+        draftsPayload(loadLock())
+      );
     const [promoted, newLock, commitPaths] = promoteDrafts(selected, force);
     // lock は昇格後の内容を書き戻し済み。commit 対象パスは promoteDrafts が返す。
     const paths = [lockFile(), ...commitPaths];
@@ -1214,18 +1258,18 @@ app.post("/api/drafts/:action", async (c) => {
       paths
     );
     if (install) installCustomFromRepo(new Set(promoted), newLock);
-    const label = install ? "draft解除してglobalに追加" : "draft解除";
+    const code = install ? "api.draftInstalled" : "api.draftPromoted";
     return jsonResponse(
       draftsPayload(
         loadLock(),
-        `${label}: ${promoted.join(", ")}${commitNote}`
+        notice(code, { names: promoted.join(", "), commitNote })
       ),
       200
     );
   } catch (error) {
     if (error instanceof DraftConflictError) {
       return errorResponse(
-        `確認が必要です: ${error.names.join(", ")} は既に正式登録済み、または正式配置先が存在します。`,
+        notice("api.draftConflict", { names: error.names.join(", ") }),
         409,
         draftsPayload(loadLock(), "", error.names)
       );
@@ -1409,14 +1453,14 @@ app.post("/api/external/preview", async (c) => {
     candidates = externalSkillCandidates(source);
   } catch (error) {
     return errorResponse(
-      `候補取得に失敗: ${errorText(error)}`,
+      notice("api.candidateFailed", { detail: errorText(error) }),
       400,
       catalogPayload(deckName)
     );
   }
   if (candidates.length === 0) {
     return errorResponse(
-      "SKILL.md が見つかりませんでした",
+      notice("api.noSkillFile"),
       404,
       catalogPayload(deckName)
     );
@@ -1450,7 +1494,7 @@ app.post("/api/external/install", async (c) => {
   }
   if (selected.size === 0) {
     return errorResponse(
-      "取り込むskillを選択してください",
+      notice("api.pickImport"),
       400,
       catalogPayload(deckName)
     );
@@ -1460,7 +1504,7 @@ app.post("/api/external/install", async (c) => {
 
   let deploySelected: Set<string>;
   let unignoredCount: number;
-  let replacedMessage = "";
+  let replacedMessages: ApiNotice[] = [];
   try {
     const candidates = externalSkillCandidates(ownerRepo);
     const resolved = resolveSelectedExternalSkills(
@@ -1479,11 +1523,16 @@ app.post("/api/external/install", async (c) => {
       ownerRepo,
       resolved
     );
-    if (replaced.length > 0)
-      replacedMessage = ` / 置き換え ${sortNames(replaced).join(", ")}${warning ? ` / ${warning}` : ""}`;
+    if (replaced.length > 0) {
+      replacedMessages = [
+        notice("api.replaced", { names: sortNames(replaced).join(", ") }),
+      ];
+      if (warning)
+        replacedMessages.push(notice("api.diagnostic", { detail: warning }));
+    }
   } catch (error) {
     return errorResponse(
-      `取り込みに失敗: ${errorText(error)}`,
+      notice("api.importFailed", { detail: errorText(error) }),
       500,
       catalogPayload(deckName)
     );
@@ -1492,7 +1541,9 @@ app.post("/api/external/install", async (c) => {
   }
 
   const names = sortNames(deploySelected).join(", ");
-  const unignoredMessage = `${unignoredCount ? ` / ignored解除 ${unignoredCount}` : ""}${replacedMessage}`;
+  const importMessages = unignoredCount
+    ? [notice("api.unignored", { count: unignoredCount }), ...replacedMessages]
+    : replacedMessages;
   const commitNote = commitRepoChanges(
     `chore: add ${names} to skills.lock.json`,
     [lockFile(), ignoreFile()]
@@ -1502,7 +1553,10 @@ app.post("/api/external/install", async (c) => {
     return jsonResponse(
       globalPayload(
         loadLock(),
-        `外部skillsをglobalに追加しました: ${names}${unignoredMessage}${commitNote}`,
+        [
+          notice("api.installedGlobal", { names, commitNote }),
+          ...importMessages,
+        ],
         {
           showCatalog: true,
         }
@@ -1523,7 +1577,13 @@ app.post("/api/external/install", async (c) => {
     projectDeckPayload(
       loadLock(),
       deckName,
-      `外部skillsを取り込みました: ${names}${unignoredMessage}${commitNote}${deckCommitNote}`,
+      [
+        notice("api.installedExternal", {
+          names,
+          commitNote: commitNote + deckCommitNote,
+        }),
+        ...importMessages,
+      ],
       { showCatalog: true }
     ),
     200
@@ -1554,7 +1614,7 @@ app.post("/api/external/add-to-deck", async (c) => {
   }
   if (selected.size === 0) {
     return errorResponse(
-      "deckに追加するskillを選択してください",
+      notice("api.pickDeckImport"),
       400,
       catalogPayload(deckName)
     );
@@ -1578,7 +1638,7 @@ app.post("/api/external/add-to-deck", async (c) => {
     savedCount = addSkillsToProjectDeck(deckName, deploySelected);
   } catch (error) {
     return errorResponse(
-      `deck追加に失敗: ${errorText(error)}`,
+      notice("api.deckImportFailed", { detail: errorText(error) }),
       500,
       catalogPayload(deckName)
     );
@@ -1595,7 +1655,7 @@ app.post("/api/external/add-to-deck", async (c) => {
     projectDeckPayload(
       loadLock(),
       deckName,
-      `deckに追加しました: ${names} (${savedCount} skills)${commitNote}`,
+      notice("api.addedToDeck", { names, count: savedCount, commitNote }),
       {
         showCatalog: true,
       }

@@ -975,23 +975,3 @@ export function applyRestoreAllPlan(
   if (backup) backupActiveToLast(lock);
   applyDeck(plan.extra, plan.restore, plan.install, lock);
 }
-
-/** planRestoreAll の結果を CLI/UI 共通のサマリ文字列にする。 */
-export function formatRestoreAllPreview(plan: RestoreAllPlan): string {
-  const parts: string[] = [];
-  const { extra, restore, install } = plan;
-  if (extra.size > 0)
-    // fallow-ignore-next-line code-duplication
-    parts.push(
-      `archive になる (${extra.size}): ${sortNames(extra).join(", ")}`
-    );
-  if (restore.size > 0)
-    parts.push(
-      `restore される (${restore.size}): ${sortNames(restore).join(", ")}`
-    );
-  if (install.size > 0)
-    parts.push(
-      `install される (${install.size}): ${sortNames(install).join(", ")}`
-    );
-  return parts.length > 0 ? parts.join("\n") : "変更はありません";
-}

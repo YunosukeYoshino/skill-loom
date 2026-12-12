@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { SkillRow, Tristate } from "@shared/api-types";
 import { skillWorkspaceApi } from "@/api/skill-workspace";
-import { useUiSettings } from "@/settings/react";
+import { useT, useUiSettings } from "@/settings/react";
 import { useLoomFilter } from "./lists";
 import { Button, Message } from "./ui";
 import { useConfirm } from "./dialog";
@@ -26,6 +26,7 @@ export function NordicSkills({
   hasManagedActive,
   busy,
 }: Props) {
+  const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const confirm = useConfirm();
@@ -48,13 +49,7 @@ export function NordicSkills({
   const [filter] = useLoomFilter();
   const [tab, setTab] = useState<"all" | Tristate>("all");
   const [selectedName, setSelectedName] = useState<string>();
-  const filtered = all.filter(
-    (row) =>
-      (tab === "all" || states[row.name] === tab) &&
-      `${row.name} ${row.category} ${row.description} ${row.source}`
-        .toLowerCase()
-        .includes(filter.toLowerCase())
-  );
+  const filtered = filterProjectionRows(all, states, tab, filter);
   const selected = all.find((row) => row.name === selectedName) ?? filtered[0];
   const dirty = Object.keys(changes).some(
     (name) => changes[name] !== initial[name]
@@ -101,13 +96,7 @@ export function NordicSkills({
                     }))
                   }
                 />
-                {
-                  {
-                    active: "Active",
-                    archive: "Archive",
-                    off: "Off",
-                  }[value]
-                }
+                {t(`tristate.${value}`)}
               </label>
             ))}
           </div>
@@ -127,6 +116,8 @@ export function NordicSkills({
     if (states[row.name] === "off") return "None";
     return linkedTargets(row) || "—";
   }
+
+  const tabCounts = projectionTabCounts(all, states);
 
   function renderBulkOff() {
     return onBulkOff ? (
@@ -170,7 +161,7 @@ export function NordicSkills({
           <div className="nordic-global-tools" role="status">
             <span>{l("未反映の変更あり", "Unsynced changes")}</span>
             <Button type="submit" variant="primary" disabled={busy}>
-              Sync
+              {t("global.sync")}
             </Button>
             <Button disabled={busy} onClick={() => setChanges({})}>
               {l("リセット", "Reset")}
@@ -194,17 +185,10 @@ export function NordicSkills({
             aria-pressed={tab === value}
             onClick={() => setTab(value)}
           >
-            {value === "all"
-              ? l("すべて", "All")
-              : { active: "Active", archive: "Archive", off: "Off" }[
-                  value
-                ]}{" "}
-            {value === "all"
-              ? all.length
-              : all.filter((row) => states[row.name] === value).length}
+            {t(`tristate.${value}`)} {tabCounts[value]}
           </button>
         ))}
-        <small>{l("変更は Sync で反映", "Changes apply on Sync")}</small>
+        <small>{t("global.syncHelp")}</small>
       </div>
       <form
         id="global-projection"
@@ -228,7 +212,7 @@ export function NordicSkills({
                 <tr>
                   <th>{l("スキル", "Skill")}</th>
                   <th className="target-column">{l("投影先", "Targets")}</th>
-                  <th>{l("Projection 状態", "Projection state")}</th>
+                  <th>{t("sources.status")}</th>
                 </tr>
               </thead>
               <tbody>{filtered.map(renderSkillRow)}</tbody>
@@ -236,21 +220,53 @@ export function NordicSkills({
             {renderTableFooter()}
           </div>
           <aside className="nordic-skill-inspector">
-            {selected ? (
-              <SkillInspector
-                key={selected.name}
-                row={selected}
-                state={states[selected.name]}
-                l={l}
-              />
-            ) : (
-              <p>{l("スキルを選択", "Select a skill")}</p>
-            )}
+            {renderInspector(selected, states, l)}
           </aside>
         </div>
       </form>
     </>
   );
+}
+
+function renderInspector(
+  selected: SkillRow | undefined,
+  states: Record<string, Tristate>,
+  l: (ja: string, en: string) => string
+) {
+  if (!selected) return <p>{l("スキルを選択", "Select a skill")}</p>;
+  return (
+    <SkillInspector
+      key={selected.name}
+      row={selected}
+      state={states[selected.name]}
+      l={l}
+    />
+  );
+}
+
+function filterProjectionRows(
+  rows: SkillRow[],
+  states: Record<string, Tristate>,
+  tab: "all" | Tristate,
+  filter: string
+) {
+  const query = filter.toLowerCase();
+  return rows.filter(
+    (row) =>
+      (tab === "all" || states[row.name] === tab) &&
+      `${row.name} ${row.category} ${row.description} ${row.source}`
+        .toLowerCase()
+        .includes(query)
+  );
+}
+
+function projectionTabCounts(
+  rows: SkillRow[],
+  states: Record<string, Tristate>
+) {
+  const counts = { all: rows.length, active: 0, off: 0, archive: 0 };
+  for (const row of rows) counts[states[row.name]] += 1;
+  return counts;
 }
 
 function SkillInspector({
@@ -262,6 +278,7 @@ function SkillInspector({
   state: Tristate;
   l: (ja: string, en: string) => string;
 }) {
+  const t = useT();
   const view = useQuery({
     queryKey: ["skill-inspector", row.name],
     queryFn: ({ signal }) =>
@@ -327,10 +344,7 @@ function SkillInspector({
           </label>
         ))}
         <small>
-          {l(
-            `${state}。実際のリンク状態。投影先は共有され、状態変更を Sync すると反映されます。`,
-            `${state}. Actual links. Targets are shared; change the skill state and Sync to project.`
-          )}
+          {t("global.projectionStateHelp", { state: t(`tristate.${state}`) })}
         </small>
       </section>
     );
@@ -339,13 +353,11 @@ function SkillInspector({
   function renderFrontmatter() {
     return (
       <section>
-        <h3>Frontmatter</h3>
+        <h3>{t("workspace.frontmatter")}</h3>
         {view.isPending ? (
           <p>{l("読み込み中…", "Loading…")}</p>
         ) : (
-          <pre>
-            {frontmatter || l("Frontmatter がありません", "No frontmatter")}
-          </pre>
+          <pre>{frontmatter || t("workspace.noFrontmatter")}</pre>
         )}
       </section>
     );
@@ -377,7 +389,7 @@ function SkillInspector({
             ),
           }}
         >
-          Ask Codex
+          {t("workspace.askCodex")}
         </Link>
       </section>
     );

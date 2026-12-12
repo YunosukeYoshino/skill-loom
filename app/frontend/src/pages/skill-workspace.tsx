@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import type { Translator } from "@/api/messages";
 import { codeLanguage } from "@/components/code-language";
 import type { SkillRef, SkillView } from "@shared/skill-workspace-types";
 import { Message, WorkbenchShell, Button } from "@/components/ui";
-import { useUiSettings } from "@/settings/react";
+import { useT, useUiSettings } from "@/settings/react";
 import {
   FileList,
   ContentViewer,
@@ -33,6 +34,7 @@ export function SkillWorkspacePage({
   skillPath,
   prompt: initialPrompt = "",
 }: SkillRef & { prompt?: string }) {
+  const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const ref = { name, source, skillPath };
@@ -65,8 +67,8 @@ export function SkillWorkspacePage({
   const data = view.data;
   const leaveEditor = useUnsavedEditor(unsaved, () => setEditor(null), l);
 
-  const heading = workspaceHeading(data, source, l);
-  const navigation = workspaceNavigation(source);
+  const heading = workspaceHeading(data, source, l, t);
+  const navigation = workspaceNavigation(t, source);
   function renderSidebar() {
     return (
       <>
@@ -156,7 +158,7 @@ export function SkillWorkspacePage({
           beginEditor();
         }}
       >
-        Editor
+        {t("workspace.editor")}
       </Button>
     );
   }
@@ -170,7 +172,7 @@ export function SkillWorkspacePage({
           if (await leaveEditor()) setMode("diff");
         }}
       >
-        Diff
+        {t("workspace.diff")}
       </Button>
     );
   }
@@ -191,7 +193,7 @@ export function SkillWorkspacePage({
           if (await leaveEditor()) setMode("markdown");
         }}
       >
-        Preview
+        {t("workspace.preview")}
       </Button>
     );
   }
@@ -260,8 +262,8 @@ export function SkillWorkspacePage({
       <div className="workspace-sidebar-footer">
         {data ? (
           <>
-            <p>{data.files.length} files</p>
-            <p>{conflictCount()} conflicts</p>
+            <p>{t("workspace.files", { count: data.files.length })}</p>
+            <p>{t("workspace.conflicts", { count: conflictCount() })}</p>
             <p>{saveStatus()}</p>
           </>
         ) : null}
@@ -329,14 +331,14 @@ export function SkillWorkspacePage({
 function workspaceTitle(name: string, data?: SkillView) {
   return `${name}/${data?.selectedFile ?? "SKILL.md"}`;
 }
-function workspaceNavigation(source?: string) {
+function workspaceNavigation(t: Translator, source?: string) {
   return source
     ? {
         to: "/external-sources" as const,
         current: "external-sources",
-        label: "External sources",
+        label: t("sources.title"),
       }
-    : { to: "/global" as const, current: "global", label: "Global skills" };
+    : { to: "/global" as const, current: "global", label: t("global.title") };
 }
 
 function WorkspaceBody({
@@ -489,13 +491,16 @@ function WorkspaceBody({
 function workspaceHeading(
   data: SkillView | undefined,
   source: string | undefined,
-  l: Localize
+  l: Localize,
+  t: Translator
 ) {
-  if (!data) return { overline: "Skill · …", sub: undefined };
+  if (!data)
+    return { overline: t("workspace.overline", { kind: "…" }), sub: undefined };
   const versions = skillVersionLabels(l);
+  const kind = t(`workspace.kind.${data.kind}`);
   return {
-    overline: `Skill · ${data.kind}`,
-    sub: `${versions[data.version]} · ${source ?? data.kind}`,
+    overline: t("workspace.overline", { kind }),
+    sub: `${versions[data.version]} · ${source ?? kind}`,
   };
 }
 

@@ -13,12 +13,15 @@ import { ConfirmProvider } from "@/components/dialog";
 import { UiSettingsProvider } from "@/settings/react";
 import { ExternalSourcesPage } from "./index";
 
-async function renderSources(totalUpdatable: number) {
+async function renderSources(
+  totalUpdatable: number,
+  message: ExternalSourcesPayload["message"] = ""
+) {
   const queryClient = new QueryClient();
   queryClient.setQueryData<ExternalSourcesPayload>(["external-sources"], {
     page: "external-sources",
     title: "External sources",
-    message: "",
+    message,
     decks: [],
     sources: ["alpha", "beta"].map((name) => ({
       source: `owner/${name}`,
@@ -26,7 +29,9 @@ async function renderSources(totalUpdatable: number) {
       repo: name,
       sourceUrl: `https://github.com/owner/${name}.git`,
       skills: [name],
-      statusLabel: totalUpdatable ? "更新あり 1" : "最新",
+      statusLabel: totalUpdatable
+        ? { code: "api.sourceUpdates", params: { count: 1 } }
+        : { code: "api.sourceUpToDate" },
       updatable: totalUpdatable ? [name] : [],
       checked: true,
       error: null,
@@ -65,6 +70,24 @@ test("External sources offers a bulk update only when skills have updates", asyn
   try {
     expect(await renderSources(2)).toContain("Update all with updates (2)");
     expect(await renderSources(0)).not.toContain("Update all with updates");
+  } finally {
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("English mode translates the external update check result", async () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => '{"locale":"en"}' },
+  });
+  try {
+    const markup = await renderSources(2, {
+      code: "api.updatesFound",
+      params: { count: 2 },
+    });
+    expect(markup).toContain("Update check complete: 2 skills have updates");
   } finally {
     if (storage) Object.defineProperty(globalThis, "localStorage", storage);
     else Reflect.deleteProperty(globalThis, "localStorage");

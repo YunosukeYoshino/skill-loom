@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import type { ApiNotice } from "../../shared/api-types";
 import { loadLockPins } from "./lock-pins";
 import {
   activeDir,
@@ -132,15 +133,19 @@ export function externalSourcePins(lock: Lock): Record<string, string[]> {
   );
 }
 
-/** 一覧に出すバッジ。確認していない source は空文字（バッジ自体を出さない）。 */
-export function externalSourceStatusLabel(
+export function externalSourceStatusNotice(
   status: SourceUpdateStatus | undefined
-): string {
-  if (!status || Object.keys(status).length === 0) return "";
-  if (status.error || !status.checked) return "確認失敗";
-  const updatable = status.updatable ?? [];
-  if (updatable.length > 0) return `更新あり ${updatable.length}`;
-  return "最新";
+): ApiNotice | null {
+  if (!status || Object.keys(status).length === 0) return null;
+  if (status.error || !status.checked) {
+    return status.error
+      ? { code: "api.updateCheckErrors", params: { detail: status.error } }
+      : { code: "api.sourceCheckFailed" };
+  }
+  const count = status.updatable?.length ?? 0;
+  return count
+    ? { code: "api.sourceUpdates", params: { count } }
+    : { code: "api.sourceUpToDate" };
 }
 
 // ---- 外部 CLI のコマンド ----
@@ -543,20 +548,31 @@ export async function externalSkillStillUpdatable(
   return Boolean(error) || hasUpdate;
 }
 
-export function formatExternalUpdateMessage(
+export function externalUpdateNotices(
   updated: string[],
   unchanged: string[],
   failed: string[],
   fetchErrors: string[] = []
-): string {
-  const parts: string[] = [];
-  if (updated.length > 0) parts.push(`updated: ${updated.join(", ")}`);
-  if (unchanged.length > 0)
-    parts.push(`未反映(CLI最新扱い): ${unchanged.join(", ")}`);
-  if (failed.length > 0) parts.push(`failed: ${failed.join(", ")}`);
-  if (fetchErrors.length > 0)
-    parts.push(`確認失敗: ${fetchErrors.slice(0, 3).join("; ")}`);
-  return parts.length > 0 ? parts.join(" / ") : "update完了";
+): ApiNotice[] {
+  const parts: ApiNotice[] = [];
+  if (updated.length)
+    parts.push({ code: "api.updated", params: { names: updated.join(", ") } });
+  if (unchanged.length)
+    parts.push({
+      code: "api.updateUnchanged",
+      params: { names: unchanged.join(", ") },
+    });
+  if (failed.length)
+    parts.push({
+      code: "api.updateFailedNames",
+      params: { names: failed.join(", ") },
+    });
+  if (fetchErrors.length)
+    parts.push({
+      code: "api.updateCheckErrors",
+      params: { detail: fetchErrors.slice(0, 3).join("; ") },
+    });
+  return parts.length ? parts : [{ code: "api.updateComplete" }];
 }
 
 // ---- 管理から外す ----

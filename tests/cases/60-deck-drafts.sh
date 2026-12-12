@@ -608,7 +608,7 @@ fs.writeFileSync(lockFile, JSON.stringify(lock,null,2));
       && pass "test_drafts_action_rejects_bad_requests: empty selection is 400" \
       || fail "test_drafts_action_rejects_bad_requests: empty selection got HTTP $http_code"
 
-    assert_contains "$(deck_body "$tmp_dir")" "draftを選択してください" \
+    assert_contains "$(deck_body "$tmp_dir")" '"message":{"code":"api.pickDrafts"}' \
       && pass "test_drafts_action_rejects_bad_requests: asks for a selection" \
       || fail "test_drafts_action_rejects_bad_requests: selection message missing"
 

@@ -320,7 +320,7 @@ test_preset_apply_requires_confirm() {
       && pass "test_preset_apply_requires_confirm: HTTP 200" \
       || fail "test_preset_apply_requires_confirm: got HTTP $http_code"
 
-    assert_contains "$json" "確認してください" \
+    assert_contains "$json" '"message":{"code":"api.confirm"}' \
       && pass "test_preset_apply_requires_confirm: asks for confirmation" \
       || fail "test_preset_apply_requires_confirm: confirmation prompt missing"
 
@@ -537,7 +537,7 @@ test_preset_restore_previous_returns_to_prior_state() {
       && pass "test_preset_restore_previous_returns_to_prior_state: preview HTTP 200" \
       || fail "test_preset_restore_previous_returns_to_prior_state: preview got HTTP $http_code"
 
-    assert_contains "$json" "確認してください" \
+    assert_contains "$json" '"message":{"code":"api.confirm"}' \
       && pass "test_preset_restore_previous_returns_to_prior_state: asks for confirmation" \
       || fail "test_preset_restore_previous_returns_to_prior_state: confirmation prompt missing"
 

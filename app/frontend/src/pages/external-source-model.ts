@@ -1,3 +1,4 @@
+import { isApiMessage } from "@/api/messages";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   ExternalSourceDetailPayload,
@@ -77,7 +78,7 @@ export function updatedSourcesFromError(
     list.page !== "external-sources" ||
     !Array.isArray(list.sources) ||
     typeof list.totalUpdatable !== "number" ||
-    typeof list.message !== "string" ||
+    !isApiMessage(list.message) ||
     !list.updateStatusBySource ||
     typeof list.updateStatusBySource !== "object" ||
     Object.keys(list.updateStatusBySource).length === 0

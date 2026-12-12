@@ -222,11 +222,11 @@ JSON
         || fail "test_global_apply_single_off_leaves_other_active_skills: $skill removed unexpectedly"
     done
 
-    assert_contains "$(cat "$tmp_dir/response.json")" "off(除去) 1: codex" \
+    assert_contains "$(cat "$tmp_dir/response.json")" '"code":"api.projectionRemoved","params":{"count":1,"names":"codex"}' \
       && pass "test_global_apply_single_off_leaves_other_active_skills: summary only codex" \
       || fail "test_global_apply_single_off_leaves_other_active_skills: summary wrong"
 
-    if grep -q "有効化\|新規追加\|復帰" "$tmp_dir/response.json"; then
+    if grep -Eq '"code":"api\.projection(Installed|Restored)"' "$tmp_dir/response.json"; then
       fail "test_global_apply_single_off_leaves_other_active_skills: spurious activate in summary"
     else
       pass "test_global_apply_single_off_leaves_other_active_skills: no spurious activate in summary"
@@ -278,7 +278,7 @@ JSON
       && pass "test_global_apply_empty_submission_returns_400: HTTP 400" \
       || fail "test_global_apply_empty_submission_returns_400: got HTTP $http_code"
 
-    assert_contains "$(cat "$tmp_dir/response.json")" "変更がありません" \
+    assert_contains "$(cat "$tmp_dir/response.json")" '"message":{"code":"api.noChanges"}' \
       && pass "test_global_apply_empty_submission_returns_400: message shown" \
       || fail "test_global_apply_empty_submission_returns_400: message missing"
   else

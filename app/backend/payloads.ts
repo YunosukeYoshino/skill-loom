@@ -7,6 +7,8 @@
 
 import type {
   Counts,
+  ApiMessage,
+  ApiNotice,
   DraftsPayload,
   ExternalPreviewPayload,
   ExternalSourceDetailPayload,
@@ -26,7 +28,7 @@ import { draftRows } from "./domain/drafts";
 import {
   activeExternalSkillNames,
   externalSourceRemovalPlan,
-  externalSourceStatusLabel,
+  externalSourceStatusNotice,
   externalSourceSummary,
   externalSkillUpdateCommand,
   projectDeckCount,
@@ -87,7 +89,7 @@ type GlobalPayloadOptions = {
 
 export function globalPayload(
   lock: Lock,
-  message = "",
+  message: ApiMessage = "",
   options: GlobalPayloadOptions = {}
 ): GlobalPayload {
   const decks = deckNames();
@@ -132,13 +134,31 @@ export function globalPayload(
 // ---- 外部 source（#70 で移植）----
 
 /** 置き換えられない衝突だけをメッセージにする。置き換えられるものは行として別に出す。 */
-function blockedConflictMessage(mapping: ResolvedExternalCandidate[]): string {
+function withBlockedConflicts(
+  message: ApiMessage,
+  mapping: ResolvedExternalCandidate[]
+): ApiMessage {
+  const conflicts = blockedConflictMessage(mapping);
+  if (!conflicts.length) return message;
+  if (!message) return conflicts;
+  const existing =
+    typeof message === "string"
+      ? [{ code: "api.diagnostic" as const, params: { detail: message } }]
+      : Array.isArray(message)
+        ? message
+        : [message];
+  return [...existing, ...conflicts];
+}
+
+function blockedConflictMessage(
+  mapping: ResolvedExternalCandidate[]
+): ApiNotice[] {
   const blocked = mapping.flatMap((row) =>
     row.conflict && !row.replaces ? [row.conflict] : []
   );
   return blocked.length
-    ? `同名の skill が既にあるため取り込めません（vendor-fork するか既存を外してください）: ${blocked.join(", ")}`
-    : "";
+    ? [{ code: "api.externalConflict", params: { names: blocked.join(", ") } }]
+    : [];
 }
 
 /**
@@ -177,14 +197,14 @@ function replaceableRows(
  */
 export function externalSourcesPayload(
   lock: Lock,
-  message = "",
+  message: ApiMessage = "",
   updateStatusBySource: Record<string, SourceUpdateStatus> = {}
 ): ExternalSourcesPayload {
   const rows = externalSourceSummary(lock).map((row) => {
     const status = updateStatusBySource[row.source];
     return {
       ...row,
-      statusLabel: externalSourceStatusLabel(status),
+      statusLabel: externalSourceStatusNotice(status),
       updatable: [...(status?.updatable ?? [])],
       checked: Boolean(status?.checked),
       error: status?.error ?? null,
@@ -214,7 +234,7 @@ export async function externalSourceDetailPayload(
   lock: Lock,
   source: string,
   candidates: ExternalCandidate[],
-  message = ""
+  message: ApiMessage = ""
 ): Promise<ExternalSourceDetailPayload> {
   const ownerRepo = normalizeGithubSource(source);
   const installed = Object.fromEntries(
@@ -288,9 +308,7 @@ export async function externalSourceDetailPayload(
   return {
     page: "external-source-detail",
     title: ownerRepo,
-    message: [message, blockedConflictMessage(availableMapping)]
-      .filter(Boolean)
-      .join(" / "),
+    message: withBlockedConflicts(message, availableMapping),
     decks: deckNames(),
     source: ownerRepo,
     installed: installedSkills,
@@ -309,7 +327,7 @@ export async function externalSourceDetailPayload(
  */
 export function draftsPayload(
   lock: Lock,
-  message = "",
+  message: ApiMessage = "",
   confirmSelected: string[] = []
 ): DraftsPayload {
   const rows = draftRows(lock);
@@ -336,7 +354,7 @@ export function draftsPayload(
 export function projectDeckPayload(
   lock: Lock,
   deckName: string,
-  message = "",
+  message: ApiMessage = "",
   options: { showCatalog?: boolean } = {}
 ): ProjectDeckPayload {
   const showCatalog = options.showCatalog ?? false;
@@ -377,7 +395,7 @@ export function externalPreviewPayload(
   deckName: string,
   source: string,
   candidates: ExternalCandidate[],
-  message = ""
+  message: ApiMessage = ""
 ): ExternalPreviewPayload {
   const ownerRepo = normalizeGithubSource(source);
   const active = visibleInstalledNames(lock, activeDir());
@@ -390,10 +408,8 @@ export function externalPreviewPayload(
 
   return {
     page: "external-preview",
-    title: `外部skillsを取り込む - ${ownerRepo}`,
-    message: [message, blockedConflictMessage(resolved)]
-      .filter(Boolean)
-      .join(" / "),
+    title: ownerRepo,
+    message: withBlockedConflicts(message, resolved),
     decks: deckNames(),
     deckName,
     source: ownerRepo,
