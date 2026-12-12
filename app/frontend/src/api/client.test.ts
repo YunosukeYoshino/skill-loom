@@ -66,6 +66,15 @@ describe("api.externalSources", () => {
 });
 
 describe("project API", () => {
+  test("folder selection posts to the picker and preserves cancellation", async () => {
+    globalThis.fetch = mock(async (path, init) => {
+      expect(String(path)).toBe("/api/projects/pick-folder");
+      expect(init?.method).toBe("POST");
+      return Response.json({ path: null });
+    }) as unknown as typeof fetch;
+    await expect(api.pickProjectFolder()).resolves.toEqual({ path: null });
+  });
+
   test("Draft import submits the category, preserves its result and propagates conflicts", async () => {
     const fetcher = mock(async (path: unknown, init?: RequestInit) => {
       expect(String(path)).toBe("/api/projects/my%20repo/skills/local/import");

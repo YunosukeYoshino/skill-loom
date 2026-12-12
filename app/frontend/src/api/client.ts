@@ -112,6 +112,10 @@ export const api = {
       { method: "POST", body: JSON.stringify({ category }) }
     ),
   projects: () => request<ProjectList>("/api/projects"),
+  pickProjectFolder: () =>
+    request<{ path: string | null }>("/api/projects/pick-folder", {
+      method: "POST",
+    }),
   registerProject: (name: string, path: string, deck?: string) =>
     request<Project>("/api/projects", {
       method: "POST",

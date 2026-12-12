@@ -14,6 +14,9 @@ const projectReasonKeys = {
   unchanged: "project.reason.unchanged",
 } as const;
 
+const registrationField =
+  "min-h-10 w-full rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 text-sm";
+
 function projectChangeReason(
   t: Translator,
   reason?: string
@@ -49,6 +52,14 @@ export function ProjectsPage() {
       setName("");
       setPath("");
       qc.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+  const folderPicker = useMutation({
+    mutationFn: api.pickProjectFolder,
+    onSuccess: ({ path: pickedPath }) => {
+      if (pickedPath === null) return;
+      setPath(pickedPath);
+      setName((current) => current || (pickedPath.split("/").at(-1) ?? ""));
     },
   });
   const change = useMutation({
@@ -125,45 +136,92 @@ export function ProjectsPage() {
       <Message text={error instanceof Error ? error.message : ""} />
       <Message text={imported} />
       <form
-        className="mb-5 flex flex-wrap gap-2"
+        aria-labelledby="register-project-heading"
+        className="mb-4 grid max-w-2xl gap-4 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)] sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
+          if (folderPicker.isPending) return;
           registration.mutate();
         }}
       >
-        <input
-          aria-label={l("名前", "Name")}
-          placeholder={l("名前", "Name")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-          pattern="[a-z0-9][a-z0-9-]*"
-          className="rounded border p-2"
-        />
-        <input
-          aria-label={l("絶対パス", "Absolute path")}
-          placeholder="/path/to/repository"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          required
-          className="min-w-64 rounded border p-2"
-        />
-        <select
-          aria-label={l("任意のデッキ", "Optional deck")}
-          value={deck}
-          onChange={(e) => setDeck(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="">{l("デッキなし", "No deck")}</option>
-          {list.data?.decks.map((d) => (
-            <option key={d}>{d}</option>
-          ))}
-        </select>
-        <Button type="submit" disabled={busy}>
-          {l("登録", "Register")}
-        </Button>
+        <h2 id="register-project-heading" className="text-base font-semibold">
+          {l("プロジェクトを追加", "Add a project")}
+        </h2>
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor="project-folder-path" className="text-sm font-medium">
+            {l("フォルダの絶対パス", "Absolute folder path")}
+          </label>
+          <div className="flex min-h-10 min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] focus-within:border-[var(--color-rule-strong)]">
+            <input
+              id="project-folder-path"
+              placeholder="/path/to/repository"
+              value={path}
+              title={path || undefined}
+              onChange={(e) => setPath(e.target.value)}
+              required
+              className="min-w-0 flex-1 px-3 font-[family-name:var(--font-mono)]! text-sm placeholder:text-[var(--color-ink-2)]"
+            />
+            <button
+              type="button"
+              className="inline-flex min-w-28 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-r-[var(--radius-sm)] border-l border-[var(--color-rule)] bg-[var(--surface)] px-3 text-sm font-medium hover:bg-[var(--color-paper-3)] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={folderPicker.isPending || registration.isPending}
+              onClick={() => folderPicker.mutate()}
+            >
+              <svg
+                aria-hidden="true"
+                className="size-4 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" />
+              </svg>
+              {folderPicker.isPending
+                ? l("選択中…", "Choosing…")
+                : l("参照…", "Browse…")}
+            </button>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid gap-1.5 text-sm font-medium">
+            {l("プロジェクト名", "Project name")}
+            <input
+              placeholder="my-project"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              pattern="[a-z0-9][a-z0-9-]*"
+              className={registrationField}
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium">
+            {l("デッキ（任意）", "Deck (optional)")}
+            <select
+              value={deck}
+              onChange={(e) => setDeck(e.target.value)}
+              className={registrationField}
+            >
+              <option value="">{l("デッキなし", "No deck")}</option>
+              {list.data?.decks.map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="submit"
+            variant="primary"
+            className="h-10 min-w-24 justify-center"
+            disabled={busy || folderPicker.isPending}
+          >
+            {l("登録", "Register")}
+          </Button>
+        </div>
+        <Message text={folderPicker.error?.message} />
       </form>
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="mb-5 flex flex-wrap gap-2 empty:hidden">
         {list.data?.projects.map((p) => (
           <Button
             key={p.name}
@@ -182,7 +240,9 @@ export function ProjectsPage() {
       {list.isPending ? (
         <p>{l("読み込み中…", "Loading…")}</p>
       ) : !list.data?.projects.length ? (
-        <p>{l("プロジェクトは未登録です。", "No projects registered.")}</p>
+        <p className="max-w-2xl rounded-[var(--radius-lg)] border border-dashed border-[var(--color-rule)] bg-[var(--color-paper-2)] px-4 py-5 text-center text-sm text-[var(--color-ink-2)]">
+          {l("プロジェクトはまだありません。", "No projects yet.")}
+        </p>
       ) : null}
       {selected && status.isPending ? (
         <p>{l("読み込み中…", "Loading…")}</p>

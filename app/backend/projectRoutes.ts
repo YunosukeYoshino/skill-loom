@@ -12,8 +12,9 @@ import {
   syncProject,
   unregisterProject,
 } from "./domain/projects";
+import { pickProjectFolder } from "./infrastructure/project-folder-picker";
 
-export function createProjectRoutes() {
+export function createProjectRoutes(pickFolder = pickProjectFolder) {
   const app = new Hono();
   app.onError((error, c) => {
     if (error instanceof AlreadyExistsError)
@@ -40,6 +41,22 @@ export function createProjectRoutes() {
     return c.json(
       registerProject(body.name, body.path, body.deck as string | undefined),
       201
+    );
+  });
+  app.post("/pick-folder", async (c) => {
+    const result = await pickFolder();
+    if ("path" in result) return c.json(result);
+    if (result.error === "unsupported")
+      return c.json(
+        {
+          message:
+            "Folder selection is only available on macOS. Enter the path manually.",
+        },
+        501
+      );
+    return c.json(
+      { message: "Could not open the folder picker. Enter the path manually." },
+      500
     );
   });
   app.get("/:name", (c) =>
