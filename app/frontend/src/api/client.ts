@@ -78,7 +78,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   workbench: () => request<WorkbenchMetadata>("/api/workbench"),
   installHermesSkill: (name: string, profile: string) =>
-    request<void>(
+    request<{ installed: string; profile: string }>(
       `/api/hermes/profiles/${encodeURIComponent(profile)}/skills/${encodeURIComponent(name)}`,
       { method: "POST" }
     ),

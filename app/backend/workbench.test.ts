@@ -159,7 +159,10 @@ test("Hermes profile discovery and installation use only the selected profile", 
     expect((await install("work", "untracked")).status).toBe(400);
     expect(existsSync(join(hermes, "profiles/work/skills"))).toBe(false);
 
-    expect((await install("work")).status).toBe(204);
+    const work = await install("work");
+    expect(work.status).toBe(201);
+    expect(work.headers.get("content-type")).toContain("application/json");
+    expect(await work.json()).toEqual({ installed: "demo", profile: "work" });
     const installed = join(hermes, "profiles/work/skills/demo");
     expect(readFileSync(join(installed, "SKILL.md"), "utf8")).toBe(skill);
     expect(readFileSync(join(installed, "scripts/helper.sh"), "utf8")).toBe(
@@ -176,7 +179,12 @@ test("Hermes profile discovery and installation use only the selected profile", 
       "local edit"
     );
 
-    expect((await install("default")).status).toBe(204);
+    const defaultInstall = await install("default");
+    expect(defaultInstall.status).toBe(201);
+    expect(await defaultInstall.json()).toEqual({
+      installed: "demo",
+      profile: "default",
+    });
     expect(readFileSync(join(hermes, "skills/demo/SKILL.md"), "utf8")).toBe(
       skill
     );

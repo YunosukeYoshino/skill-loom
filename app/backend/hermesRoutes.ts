@@ -15,8 +15,9 @@ export function createHermesRoutes() {
     )
   );
   app.post("/profiles/:profile/skills/:name", async (c) => {
-    await installHermesSkill(c.req.param("name"), c.req.param("profile"));
-    return c.body(null, 204);
+    const { name, profile } = c.req.param();
+    await installHermesSkill(name, profile);
+    return c.json({ installed: name, profile }, 201);
   });
   return app;
 }
