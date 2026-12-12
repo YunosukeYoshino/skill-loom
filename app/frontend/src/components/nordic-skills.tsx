@@ -9,7 +9,11 @@ import { Button, Message } from "./ui";
 import { useConfirm } from "./dialog";
 import { HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
-import { matchesNordicSkill, NordicSkillList } from "./nordic-skill-list";
+import {
+  matchesNordicSkill,
+  NordicSkillList,
+  useNordicSkillInspector,
+} from "./nordic-skill-list";
 import { NordicSkillState } from "./nordic-skill-state";
 
 type Props = {
@@ -51,7 +55,7 @@ export function NordicSkills({
   const states = { ...initial, ...changes };
   const [filter] = useLoomFilter();
   const [tab, setTab] = useState<"all" | Tristate>("all");
-  const [selectedName, setSelectedName] = useState<string>();
+  const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
   const filtered = filterProjectionRows(all, states, tab, filter);
   const selected = all.find((row) => row.name === selectedName) ?? filtered[0];
   const dirty = Object.keys(changes).some(
@@ -171,7 +175,7 @@ export function NordicSkills({
               label={l("Global スキル", "Global skills")}
               skillLabel={l("スキル", "Skill")}
               selected={selected?.name}
-              onSelect={setSelectedName}
+              onSelect={selectSkill}
               state={(row) => states[row.name]}
               columns={[
                 {
@@ -190,7 +194,12 @@ export function NordicSkills({
             />
             {renderTableFooter()}
           </div>
-          <aside className="nordic-skill-inspector">
+          <aside
+            ref={inspectorRef}
+            className="nordic-skill-inspector"
+            tabIndex={-1}
+            aria-label={l("スキル詳細", "Skill details")}
+          >
             {renderInspector(selected, states, l)}
           </aside>
         </div>
@@ -391,6 +400,9 @@ function SkillInspector({
           {l("Workspace を開く", "Open workspace")}
         </Link>
       </header>
+      {row.description ? (
+        <p className="nordic-skill-full-description">{row.description}</p>
+      ) : null}
       <Message text={view.error?.message} />
       {renderUpdate()}
       {renderTargets()}

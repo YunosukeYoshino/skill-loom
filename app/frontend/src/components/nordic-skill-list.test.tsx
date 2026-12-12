@@ -35,3 +35,20 @@ test("Nordic skill list keeps the selected row and renders caller controls", () 
   expect(html).toContain("Review a patch");
   expect(html).toContain('type="radio"');
 });
+
+test("the list summary can ellipsize without shortening the searchable text", () => {
+  const long = {
+    ...row,
+    description: `${"Review project changes. ".repeat(20)}Last searchable phrase.`,
+  };
+  const html = renderToStaticMarkup(
+    <NordicSkillList
+      rows={[long]}
+      label="Skills"
+      skillLabel="Skill"
+      columns={[]}
+    />
+  );
+  expect(html).toContain(`class="nordic-skill-summary">${long.description}`);
+  expect(matchesNordicSkill(long, "last searchable phrase")).toBe(true);
+});

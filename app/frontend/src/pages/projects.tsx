@@ -461,120 +461,20 @@ export function ProjectsPage() {
                 inventory={list.data?.inventory ?? []}
                 busy={busy}
                 onApply={skillSelection.mutateAsync}
+                onPreview={(skill) => preview.mutate(skill)}
+                onImport={(skill) => importSkill.mutate(skill)}
+                onRemove={(skill) => {
+                  if (
+                    window.confirm(
+                      l(
+                        `${skill} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
+                        `Remove ${skill}? Once committed, this removes the skill for everyone using this repository.`
+                      )
+                    )
+                  )
+                    change.mutate({ action: "remove", skill });
+                }}
               />
-              {status.data.skills.length ? (
-                <details className="mb-4 rounded-[var(--radius-lg)] border border-[var(--color-rule)] p-3">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    {l(
-                      "インストール済みスキルの詳細・管理",
-                      "Manage installed skill details"
-                    )}
-                  </summary>
-                  <div className="mt-2 overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead>
-                        <tr>
-                          {[
-                            l("スキル", "Skill"),
-                            l("説明", "Description"),
-                            l("状態", "Status"),
-                            l("グローバル Active", "Global Active"),
-                            l("操作", "Actions"),
-                          ].map((h) => (
-                            <th className="p-2" key={h}>
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {status.data.skills.map(
-                          // fallow-ignore-next-line complexity
-                          (s) => (
-                            <tr key={s.name} className="border-t">
-                              <td className="p-2">
-                                {s.displayName}
-                                <div className="text-xs">{s.name}</div>
-                                <div className="text-xs">
-                                  {s.locations.join(", ")}
-                                </div>
-                                {s.importError ? (
-                                  <p className="text-xs text-red-600">
-                                    {s.importError}
-                                  </p>
-                                ) : null}
-                              </td>
-                              <td className="p-2">{s.description}</td>
-                              <td className="p-2">
-                                {t(`project.state.${s.state}`)}
-                                <div className="max-w-40 break-all text-xs">
-                                  {s.sourceVersion}
-                                </div>
-                              </td>
-                              <td className="p-2">
-                                {s.globalActive ? (
-                                  <span>
-                                    {l(
-                                      "グローバルとプロジェクトの両方に存在。Claude Code は personal が優先。Codex は両方を表示する場合があります。",
-                                      "Both global and project. Claude Code: personal wins. Codex may list both."
-                                    )}
-                                  </span>
-                                ) : (
-                                  "—"
-                                )}
-                              </td>
-                              <td className="p-2">
-                                <div className="flex gap-2">
-                                  <Button
-                                    disabled={
-                                      busy ||
-                                      !s.available ||
-                                      !s.locations.length
-                                    }
-                                    onClick={() => preview.mutate(s.name)}
-                                  >
-                                    {l(
-                                      "更新差分・管理に追加",
-                                      "Review update / adopt"
-                                    )}
-                                  </Button>
-                                  {!s.inventory ? (
-                                    <Button
-                                      disabled={busy || !s.importable}
-                                      onClick={() => importSkill.mutate(s.name)}
-                                    >
-                                      {l("Draft に取り込む", "Import as Draft")}
-                                    </Button>
-                                  ) : null}
-                                  <Button
-                                    disabled={busy || !s.locations.length}
-                                    onClick={() => {
-                                      if (
-                                        window.confirm(
-                                          l(
-                                            `${s.name} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
-                                            `Remove ${s.name}? Once committed, this removes the skill for everyone using this repository.`
-                                          )
-                                        )
-                                      )
-                                        change.mutate({
-                                          action: "remove",
-                                          skill: s.name,
-                                        });
-                                    }}
-                                  >
-                                    {l("削除", "Remove")}
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>
-                          )
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </details>
-              ) : null}
               {review ? (
                 <section
                   className="my-4 rounded border p-3"

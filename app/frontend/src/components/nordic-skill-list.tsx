@@ -1,4 +1,15 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+
+export function useNordicSkillInspector() {
+  const [selectedName, setSelectedName] = useState<string>();
+  const inspectorRef = useRef<HTMLElement>(null);
+  function selectSkill(name: string) {
+    setSelectedName(name);
+    if (window.matchMedia("(max-width: 900px)").matches)
+      inspectorRef.current?.focus();
+  }
+  return { selectedName, inspectorRef, selectSkill };
+}
 
 type Row = {
   name: string;
@@ -6,6 +17,7 @@ type Row = {
   displayName?: string;
   category?: string;
   source?: string;
+  subtitle?: string;
 };
 
 export function matchesNordicSkill(row: Row, filter: string) {
@@ -82,7 +94,12 @@ export function NordicSkillList<T extends Row>({
                   {row.displayName || row.name}
                 </strong>
               )}
-              <p>{row.description}</p>
+              {row.subtitle ? (
+                <small className="nordic-skill-subtitle">{row.subtitle}</small>
+              ) : null}
+              {row.description ? (
+                <p className="nordic-skill-summary">{row.description}</p>
+              ) : null}
             </td>
             {columns.map((column) => (
               <td

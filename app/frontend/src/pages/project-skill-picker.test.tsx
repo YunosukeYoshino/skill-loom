@@ -38,11 +38,24 @@ test("picker lists inventory and checks installed skills without selecting other
         description: "Project description",
         state: "managed",
         managed: true,
-        globalActive: false,
+        globalActive: true,
         inventory: true,
         available: true,
         importable: false,
         locations: [".agents/skills/installed"],
+        sourceVersion: null,
+      },
+      {
+        name: "unmanaged",
+        displayName: "Unmanaged skill",
+        description: "Locally discovered skill",
+        state: "unmanaged",
+        managed: false,
+        globalActive: false,
+        inventory: false,
+        available: false,
+        importable: true,
+        locations: [".agents/skills/unmanaged"],
         sourceVersion: null,
       },
     ],
@@ -66,6 +79,9 @@ test("picker lists inventory and checks installed skills without selecting other
             inventory={["installed", "candidate"]}
             busy={false}
             onApply={async () => new Map()}
+            onPreview={() => undefined}
+            onImport={() => undefined}
+            onRemove={() => undefined}
           />
         </UiSettingsProvider>
       </QueryClientProvider>
@@ -77,8 +93,16 @@ test("picker lists inventory and checks installed skills without selecting other
   expect(html).toContain('type="search"');
   expect(html).toContain("Project description");
   expect(html).toContain("Catalog description");
-  expect(html.match(/<input[^>]*checked=""/g)).toHaveLength(1);
+  expect(html.match(/<input[^>]*checked=""/g)).toHaveLength(2);
   expect(html).toMatch(
     /<input[^>]*aria-label="[^"]*installed[^"]*"[^>]*checked=""/
   );
+  expect(html).toContain('aria-label="Import as Draft unmanaged"');
+  expect(html).toContain('aria-label="Remove unmanaged"');
+  expect(html).toContain('aria-label="Review update / adopt installed"');
+  expect(html).toContain('aria-label="Skill details"');
+  expect(html).toContain(
+    'class="nordic-skill-full-description">Project description'
+  );
+  expect(html).toContain('title="Active globally"');
 });
