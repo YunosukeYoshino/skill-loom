@@ -201,21 +201,6 @@ h3 {
   );
 }
 
-/* 未反映 (dirty) 行の左端を走る「経糸」 */
-.warp-row {
-  position: relative;
-}
-.warp-row::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2.5px;
-  border-radius: 3px;
-  background: var(--color-accent);
-}
-
 /* 長いリストの描画コスト抑止 — 画面外の行はレイアウトだけ計算し描画を省く。
  * contain-intrinsic-size で行の高さをヒントとして与えスクロールジッタを防ぐ。 */
 .loom-row {
@@ -263,13 +248,6 @@ h3 {
   from {
     opacity: 0;
     transform: translateY(8px);
-  }
-}
-
-/* Changes バー表示中 (md 未満) はトーストをバーの上へ逃がす */
-@media (max-width: 767.98px) {
-  body:has([data-changes-bar]) .toast-region {
-    bottom: calc(8.5rem + env(safe-area-inset-bottom));
   }
 }
 

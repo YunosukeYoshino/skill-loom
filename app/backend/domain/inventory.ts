@@ -200,7 +200,7 @@ export function removeIgnoredSkills(names: Set<string>): number {
 // ---- 非表示判定 ----
 
 /** リポジトリ運用専用の skill（`.agents/skills/`）。global 一覧には出さない。 */
-export function repoLocalSkillNames(): Set<string> {
+function repoLocalSkillNames(): Set<string> {
   if (!isDir(REPO_LOCAL_SKILLS_DIR)) return new Set();
   const names = new Set<string>();
   for (const entry of readdirSync(REPO_LOCAL_SKILLS_DIR)) {
@@ -433,7 +433,7 @@ function tristateSkillRow(ctx: RowContext, name: string): TristateRow {
   };
 }
 
-export function splitTristateRows(
+function splitTristateRows(
   lock: Lock,
   skillNames: Iterable<string>
 ): [TristateRow[], TristateRow[]] {

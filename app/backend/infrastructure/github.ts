@@ -95,7 +95,7 @@ function splitOwnerRepo(ownerRepo: string): [string, string] {
  */
 let cachedToken: string | null = null;
 
-export function githubAuthHeaders(): Record<string, string> {
+function githubAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     "User-Agent": "skill-loom",
     Accept: "application/vnd.github+json",

@@ -54,7 +54,7 @@ function LoomMark({ size = 19 }: { size?: number }) {
 
 /**
  * トップバーのグローバル検索。リスト側へ "loom:filter" CustomEvent を流し、
- * 表示中ページの TristateList / CheckboxList / SelectableSkills の絞り込みに接続する。
+ * 表示中ページの NordicSkills / CheckboxList / SelectableSkills の絞り込みに接続する。
  * useListViewSearch 経由で URL (?q=) にも反映され、リロードで復元される。
  */
 function TopSearch({ repositories = false }: { repositories?: boolean }) {

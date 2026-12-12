@@ -322,24 +322,6 @@ const en = {
   "deckForm.label": "New deck name",
   "deckForm.placeholder": "e.g. frontend deck name…",
 
-  // sort headers / status toggle
-  "sort.name": "Name",
-  "sort.category": "Category",
-  "sort.source": "Source",
-  "sort.status": "Status",
-  "statusToggle.aria": "{name} status",
-
-  // tristate / checkbox lists
-  "tristate.apply": "Apply",
-  "tristate.applying": "Applying…",
-  "tristate.bulkOff": "Turn all off",
-  "tristate.bulkOffConfirm":
-    "Turn off all active skills managed by this repository (unmanaged skills stay as they are). You can restore the previous configuration with “Restore previous”. Continue?",
-  "tristate.bulkOffTitle": "Turn off all active skills?",
-  "tristate.changes": "{count} unapplied changes",
-  "tristate.reset": "Reset",
-  "tristate.archived": "Archived skills ({count})",
-
   // external import form
   "import.aria": "Source for external skills",
   "import.placeholder": "owner/repo or GitHub URL…",
@@ -699,22 +681,6 @@ const ja: MessageCatalog = {
 
   "deckForm.label": "新しいデッキの名前",
   "deckForm.placeholder": "例: frontend",
-
-  "sort.name": "名前",
-  "sort.category": "カテゴリ",
-  "sort.source": "ソース",
-  "sort.status": "状態",
-  "statusToggle.aria": "{name} の状態",
-
-  "tristate.apply": "反映",
-  "tristate.applying": "反映中…",
-  "tristate.bulkOff": "すべてオフ",
-  "tristate.bulkOffConfirm":
-    "このリポジトリ管理下のアクティブなスキルをすべてオフにします（未管理のスキルはそのまま）。直前の構成は「直前に戻す」で復元できます。よろしいですか？",
-  "tristate.bulkOffTitle": "アクティブなスキルをすべてオフにしますか？",
-  "tristate.changes": "未反映の変更 {count} 件",
-  "tristate.reset": "リセット",
-  "tristate.archived": "アーカイブ済みのスキル（{count} 件）",
 
   "import.aria": "外部スキルの追加元",
   "import.placeholder": "owner/repo または GitHub URL…",
