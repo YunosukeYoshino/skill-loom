@@ -5,6 +5,11 @@ import type { Translator } from "@/api/messages";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import type { ProjectPreview } from "@shared/project-types";
+import {
+  applyProjectSkillSelection,
+  ProjectSkillPicker,
+  type ProjectSkillSelection,
+} from "./project-skill-picker";
 
 const projectReasonKeys = {
   "unsafe project skill": "project.reason.unsafe",
@@ -36,7 +41,6 @@ export function ProjectsPage() {
   const [path, setPath] = useState("");
   const [deck, setDeck] = useState("");
   const [manualPath, setManualPath] = useState(false);
-  const [skill, setSkill] = useState("");
   const [force, setForce] = useState(false);
   const [review, setReview] = useState<ProjectPreview | null>(null);
   const [imported, setImported] = useState("");
@@ -49,7 +53,7 @@ export function ProjectsPage() {
   const registration = useMutation({
     mutationFn: () => api.registerProject(name, path, deck || undefined),
     onSuccess: (p) => {
-      setSelected(p.name);
+      selectProject(p.name);
       setName("");
       setPath("");
       setManualPath(false);
@@ -88,6 +92,20 @@ export function ProjectsPage() {
       qc.setQueryData(["project", selected], data);
     },
   });
+  const skillSelection = useMutation({
+    mutationFn: (selection: ProjectSkillSelection) =>
+      applyProjectSkillSelection(selection, async (project, skill, action) => {
+        const data = await api.projectSkill(project, skill, action);
+        qc.setQueryData(["project", project], data);
+      }),
+    onMutate: () => setReview(null),
+    onSuccess: (failures, selection) => {
+      if (failures.size)
+        return qc.invalidateQueries({
+          queryKey: ["project", selection.project],
+        });
+    },
+  });
   const preview = useMutation({
     mutationFn: (skill: string) => api.projectSkillPreview(selected, skill),
     onSuccess: setReview,
@@ -95,8 +113,7 @@ export function ProjectsPage() {
   const unregister = useMutation({
     mutationFn: () => api.unregisterProject(selected),
     onSuccess: () => {
-      setSelected("");
-      setReview(null);
+      selectProject("");
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
@@ -110,6 +127,16 @@ export function ProjectsPage() {
       qc.invalidateQueries({ queryKey: ["drafts"] });
     },
   });
+  function selectProject(project: string) {
+    setSelected(project);
+    setForce(false);
+    setReview(null);
+    setImported("");
+    change.reset();
+    preview.reset();
+    importSkill.reset();
+    unregister.reset();
+  }
   const error =
     change.error ||
     preview.error ||
@@ -119,6 +146,8 @@ export function ProjectsPage() {
     status.error;
   const busy =
     change.isPending ||
+    skillSelection.isPending ||
+    unregister.isPending ||
     registration.isPending ||
     preview.isPending ||
     importSkill.isPending;
@@ -279,31 +308,22 @@ export function ProjectsPage() {
             )}
           </p>
         ) : (
-          <ul className="divide-y divide-[var(--color-rule)] border-y border-[var(--color-rule)]">
+          <select
+            aria-labelledby="project-list-heading"
+            className={registrationField}
+            value={selected}
+            disabled={busy}
+            onChange={(event) => selectProject(event.target.value)}
+          >
+            <option value="">
+              {l("プロジェクトを選択", "Select a project")}
+            </option>
             {list.data.projects.map((p) => (
-              <li key={p.name}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(p.name);
-                    setReview(null);
-                    setImported("");
-                    change.reset();
-                  }}
-                  aria-pressed={selected === p.name}
-                  className="grid w-full min-w-0 cursor-pointer gap-0.5 px-2 py-2 text-left hover:bg-[var(--color-paper-2)] aria-pressed:bg-[var(--color-accent-soft)]"
-                >
-                  <span className="font-semibold break-all">{p.name}</span>
-                  <span
-                    title={p.path}
-                    className="truncate font-mono text-xs text-[var(--color-ink-2)]"
-                  >
-                    {p.path}
-                  </span>
-                </button>
-              </li>
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
             ))}
-          </ul>
+          </select>
         )}
       </section>
       {selected && status.isPending ? (
@@ -353,134 +373,125 @@ export function ProjectsPage() {
                   "Overwrite local drift (force)"
                 )}
               </label>
-              <form
-                className="mb-4 flex flex-wrap gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  change.mutate({ action: "install", skill });
-                }}
-              >
-                <select
-                  aria-label={l("Inventory スキル", "Inventory skill")}
-                  value={skill}
-                  onChange={(e) => setSkill(e.target.value)}
-                  required
-                  className="rounded border p-2"
-                >
-                  <option value="">
-                    {l("スキルを選択", "Select a skill")}
-                  </option>
-                  {list.data?.inventory.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-                <Button type="submit" disabled={busy || !skill}>
-                  {l("インストール", "Install")}
-                </Button>
-              </form>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr>
-                      {[
-                        l("スキル", "Skill"),
-                        l("説明", "Description"),
-                        l("状態", "Status"),
-                        l("グローバル Active", "Global Active"),
-                        l("操作", "Actions"),
-                      ].map((h) => (
-                        <th className="p-2" key={h}>
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {status.data.skills.map(
-                      // fallow-ignore-next-line complexity
-                      (s) => (
-                        <tr key={s.name} className="border-t">
-                          <td className="p-2">
-                            {s.displayName}
-                            <div className="text-xs">{s.name}</div>
-                            <div className="text-xs">
-                              {s.locations.join(", ")}
-                            </div>
-                            {s.importError ? (
-                              <p className="text-xs text-red-600">
-                                {s.importError}
-                              </p>
-                            ) : null}
-                          </td>
-                          <td className="p-2">{s.description}</td>
-                          <td className="p-2">
-                            {t(`project.state.${s.state}`)}
-                            <div className="max-w-40 break-all text-xs">
-                              {s.sourceVersion}
-                            </div>
-                          </td>
-                          <td className="p-2">
-                            {s.globalActive ? (
-                              <span>
-                                {l(
-                                  "グローバルとプロジェクトの両方に存在。Claude Code は personal が優先。Codex は両方を表示する場合があります。",
-                                  "Both global and project. Claude Code: personal wins. Codex may list both."
-                                )}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td className="p-2">
-                            <div className="flex gap-2">
-                              <Button
-                                disabled={
-                                  busy || !s.available || !s.locations.length
-                                }
-                                onClick={() => preview.mutate(s.name)}
-                              >
-                                {l(
-                                  "更新差分・管理に追加",
-                                  "Review update / adopt"
-                                )}
-                              </Button>
-                              {!s.inventory ? (
-                                <Button
-                                  disabled={busy || !s.importable}
-                                  onClick={() => importSkill.mutate(s.name)}
-                                >
-                                  {l("Draft に取り込む", "Import as Draft")}
-                                </Button>
-                              ) : null}
-                              <Button
-                                disabled={busy || !s.locations.length}
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      l(
-                                        `${s.name} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
-                                        `Remove ${s.name}? Once committed, this removes the skill for everyone using this repository.`
-                                      )
-                                    )
-                                  )
-                                    change.mutate({
-                                      action: "remove",
-                                      skill: s.name,
-                                    });
-                                }}
-                              >
-                                {l("削除", "Remove")}
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
+              <ProjectSkillPicker
+                key={status.data.project.name}
+                status={status.data}
+                inventory={list.data?.inventory ?? []}
+                busy={busy}
+                onApply={skillSelection.mutateAsync}
+              />
+              {status.data.skills.length ? (
+                <details className="mb-4 rounded-[var(--radius-lg)] border border-[var(--color-rule)] p-3">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {l(
+                      "インストール済みスキルの詳細・管理",
+                      "Manage installed skill details"
                     )}
-                  </tbody>
-                </table>
-              </div>
-              {!status.data.skills.length ? (
-                <p>{l("スキルはありません。", "No project skills.")}</p>
+                  </summary>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr>
+                          {[
+                            l("スキル", "Skill"),
+                            l("説明", "Description"),
+                            l("状態", "Status"),
+                            l("グローバル Active", "Global Active"),
+                            l("操作", "Actions"),
+                          ].map((h) => (
+                            <th className="p-2" key={h}>
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {status.data.skills.map(
+                          // fallow-ignore-next-line complexity
+                          (s) => (
+                            <tr key={s.name} className="border-t">
+                              <td className="p-2">
+                                {s.displayName}
+                                <div className="text-xs">{s.name}</div>
+                                <div className="text-xs">
+                                  {s.locations.join(", ")}
+                                </div>
+                                {s.importError ? (
+                                  <p className="text-xs text-red-600">
+                                    {s.importError}
+                                  </p>
+                                ) : null}
+                              </td>
+                              <td className="p-2">{s.description}</td>
+                              <td className="p-2">
+                                {t(`project.state.${s.state}`)}
+                                <div className="max-w-40 break-all text-xs">
+                                  {s.sourceVersion}
+                                </div>
+                              </td>
+                              <td className="p-2">
+                                {s.globalActive ? (
+                                  <span>
+                                    {l(
+                                      "グローバルとプロジェクトの両方に存在。Claude Code は personal が優先。Codex は両方を表示する場合があります。",
+                                      "Both global and project. Claude Code: personal wins. Codex may list both."
+                                    )}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="p-2">
+                                <div className="flex gap-2">
+                                  <Button
+                                    disabled={
+                                      busy ||
+                                      !s.available ||
+                                      !s.locations.length
+                                    }
+                                    onClick={() => preview.mutate(s.name)}
+                                  >
+                                    {l(
+                                      "更新差分・管理に追加",
+                                      "Review update / adopt"
+                                    )}
+                                  </Button>
+                                  {!s.inventory ? (
+                                    <Button
+                                      disabled={busy || !s.importable}
+                                      onClick={() => importSkill.mutate(s.name)}
+                                    >
+                                      {l("Draft に取り込む", "Import as Draft")}
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    disabled={busy || !s.locations.length}
+                                    onClick={() => {
+                                      if (
+                                        window.confirm(
+                                          l(
+                                            `${s.name} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
+                                            `Remove ${s.name}? Once committed, this removes the skill for everyone using this repository.`
+                                          )
+                                        )
+                                      )
+                                        change.mutate({
+                                          action: "remove",
+                                          skill: s.name,
+                                        });
+                                    }}
+                                  >
+                                    {l("削除", "Remove")}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
               ) : null}
               {review ? (
                 <section

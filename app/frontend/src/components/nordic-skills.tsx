@@ -9,6 +9,7 @@ import { Button, Message } from "./ui";
 import { useConfirm } from "./dialog";
 import { HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
+import { matchesNordicSkill, NordicSkillList } from "./nordic-skill-list";
 
 type Props = {
   rows: SkillRow[];
@@ -55,54 +56,34 @@ export function NordicSkills({
   const dirty = Object.keys(changes).some(
     (name) => changes[name] !== initial[name]
   );
-  function renderSkillRow(row: SkillRow) {
+  function renderState(row: SkillRow) {
     return (
-      <tr
-        key={row.name}
-        data-selected={selected?.name === row.name}
-        data-state={states[row.name]}
+      <div
+        className="nordic-state"
+        role="group"
+        aria-label={`${row.name} ${l("状態", "state")}`}
       >
-        <td>
-          <button
-            type="button"
-            className="skill-select"
-            aria-pressed={selected?.name === row.name}
-            onClick={() => setSelectedName(row.name)}
-          >
-            {row.name}
-          </button>
-          <p>{row.description}</p>
-        </td>
-        <td className="target-column mono">{targetSummary(row)}</td>
-        <td>
-          <div
-            className="nordic-state"
-            role="group"
-            aria-label={`${row.name} ${l("状態", "state")}`}
-          >
-            {(["active", "archive", "off"] as const).map((value) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name={`state:${row.name}`}
-                  value={value}
-                  checked={states[row.name] === value}
-                  disabled={
-                    busy || (value === "active" && row.can_activate === false)
-                  }
-                  onChange={() =>
-                    setChanges((current) => ({
-                      ...current,
-                      [row.name]: value,
-                    }))
-                  }
-                />
-                {t(`tristate.${value}`)}
-              </label>
-            ))}
-          </div>
-        </td>
-      </tr>
+        {(["active", "archive", "off"] as const).map((value) => (
+          <label key={value}>
+            <input
+              type="radio"
+              name={`state:${row.name}`}
+              value={value}
+              checked={states[row.name] === value}
+              disabled={
+                busy || (value === "active" && row.can_activate === false)
+              }
+              onChange={() =>
+                setChanges((current) => ({
+                  ...current,
+                  [row.name]: value,
+                }))
+              }
+            />
+            {t(`tristate.${value}`)}
+          </label>
+        ))}
+      </div>
     );
   }
 
@@ -200,24 +181,28 @@ export function NordicSkills({
       >
         <div className="nordic-skill-body">
           <div>
-            <table
-              className="nordic-table"
-              aria-label={l("Global スキル", "Global skills")}
-            >
-              <colgroup>
-                <col />
-                <col className="target-column" style={{ width: "27%" }} />
-                <col style={{ width: 188 }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>{l("スキル", "Skill")}</th>
-                  <th className="target-column">{l("投影先", "Targets")}</th>
-                  <th>{t("sources.status")}</th>
-                </tr>
-              </thead>
-              <tbody>{filtered.map(renderSkillRow)}</tbody>
-            </table>
+            <NordicSkillList
+              rows={filtered}
+              label={l("Global スキル", "Global skills")}
+              skillLabel={l("スキル", "Skill")}
+              selected={selected?.name}
+              onSelect={setSelectedName}
+              state={(row) => states[row.name]}
+              columns={[
+                {
+                  label: l("投影先", "Targets"),
+                  width: "27%",
+                  className: "target-column",
+                  cellClassName: "target-column mono",
+                  render: (row) => targetSummary(row),
+                },
+                {
+                  label: t("sources.status"),
+                  width: 188,
+                  render: renderState,
+                },
+              ]}
+            />
             {renderTableFooter()}
           </div>
           <aside className="nordic-skill-inspector">
@@ -251,13 +236,10 @@ function filterProjectionRows(
   tab: "all" | Tristate,
   filter: string
 ) {
-  const query = filter.toLowerCase();
   return rows.filter(
     (row) =>
       (tab === "all" || states[row.name] === tab) &&
-      `${row.name} ${row.category} ${row.description} ${row.source}`
-        .toLowerCase()
-        .includes(query)
+      matchesNordicSkill(row, filter)
   );
 }
 
