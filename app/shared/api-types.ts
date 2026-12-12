@@ -34,6 +34,7 @@ export type Counts = {
 
 export type WorkbenchMetadata = {
   targets: { label: string; path: string; skills: string[] }[];
+  hermesProfiles: { name: string; path: string; skills: string[] }[];
   globalCount: number;
   sourceCount: number;
   draftCount: number;

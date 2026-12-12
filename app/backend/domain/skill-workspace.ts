@@ -26,7 +26,7 @@ import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
 import { draftSkillMap } from "./drafts";
 import { ValueError } from "./errors";
-import { loadLock, type Lock } from "./inventory";
+import { loadLock, visibleGlobalSkillNames, type Lock } from "./inventory";
 import { checkedSkillRef as checkedRef } from "./skill-reference";
 import { trashPath } from "./projection";
 import {
@@ -447,6 +447,23 @@ async function resolveSkill(ref: SkillRef): Promise<ResolvedSkill> {
   });
   recordFetchedBaseline(fetched.ref, fetched.version);
   return { ...local, ref: fetched.ref, root };
+}
+
+export async function resolveGlobalSkillSource(name: string): Promise<string> {
+  assertSkillName(name);
+  if (!visibleGlobalSkillNames(loadLock()).has(name))
+    throw new ValueError(`Unknown global skill: ${name}`);
+  const { kind, root } = await resolveSkill({ name });
+  const candidates = [root];
+  if (kind === "external")
+    candidates.push(join(activeDir(), name), join(archiveDir(), name));
+  const source = candidates.find(
+    (path) =>
+      path &&
+      lstatSync(join(path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()
+  );
+  if (!source) throw new ValueError(`No installable files for skill: ${name}`);
+  return source;
 }
 
 function retainedBaselineRoot(

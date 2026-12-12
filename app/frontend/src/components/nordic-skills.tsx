@@ -7,6 +7,7 @@ import { useT, useUiSettings } from "@/settings/react";
 import { useLoomFilter } from "./lists";
 import { Button, Message } from "./ui";
 import { useConfirm } from "./dialog";
+import { HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 
 type Props = {
@@ -346,6 +347,13 @@ function SkillInspector({
         <small>
           {t("global.projectionStateHelp", { state: t(`tristate.${state}`) })}
         </small>
+        {metadata && (
+          <HermesInstallTarget
+            name={row.name}
+            profiles={metadata.hermesProfiles}
+            l={l}
+          />
+        )}
       </section>
     );
   }

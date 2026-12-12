@@ -35,6 +35,8 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 
 State-changing commands print their targets and require confirmation. Use `--yes` only after reviewing the selected Catalog and target names.
 
+To install a skill in Hermes Agent, select it in **Global skills**, choose a Hermes Agent profile in the right sidebar, and click **Install to Hermes Agent**. Skill Loom copies the skill to the selected profile without changing its Global Projection state or overwriting existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`.
+
 ## Why should I use it?
 
 - Keep private Skills, Decks, Agent definitions, and Inventory data outside the reusable Engine repository.

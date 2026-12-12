@@ -6,11 +6,20 @@ import { activeDir, claudeSkillsDir, geminiSkillsDir } from "./domain/config";
 import { loadDeck, listProjectDecks } from "./domain/decks";
 import { draftRows } from "./domain/drafts";
 import { externalSourceSummary } from "./domain/external";
+import { hermesProfileDirs } from "./domain/hermes";
 import { globalTristateRows, type Lock } from "./domain/inventory";
 
 export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
   const rows = globalTristateRows(lock).flat();
   const sources = externalSourceSummary(lock);
+  const targetStatus = (path: string) => ({
+    path: path.startsWith(`${homedir()}/`)
+      ? `~/${path.slice(homedir().length + 1)}`
+      : path,
+    skills: rows
+      .filter((row) => existsSync(join(path, row.name, "SKILL.md")))
+      .map((row) => row.name),
+  });
   return {
     targets: [
       { label: "Claude Code", path: claudeSkillsDir() },
@@ -18,12 +27,11 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
       { label: "Antigravity", path: geminiSkillsDir() },
     ].map((target) => ({
       ...target,
-      path: target.path.startsWith(`${homedir()}/`)
-        ? `~/${target.path.slice(homedir().length + 1)}`
-        : target.path,
-      skills: rows
-        .filter((row) => existsSync(join(target.path, row.name, "SKILL.md")))
-        .map((row) => row.name),
+      ...targetStatus(target.path),
+    })),
+    hermesProfiles: hermesProfileDirs().map(({ name, path }) => ({
+      name,
+      ...targetStatus(path),
     })),
     globalCount: rows.length,
     sourceCount: sources.length,

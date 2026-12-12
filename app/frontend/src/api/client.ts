@@ -100,6 +100,11 @@ function parseJsonResponse(res: Response, text: string): unknown {
 
 export const api = {
   workbench: () => request<WorkbenchMetadata>("/api/workbench"),
+  installHermesSkill: (name: string, profile: string) =>
+    request<{ installed: string; profile: string }>(
+      `/api/hermes/profiles/${encodeURIComponent(profile)}/skills/${encodeURIComponent(name)}`,
+      { method: "POST" }
+    ),
   sourcePins: () => request<SourcePins>("/api/source-pins"),
   importProjectSkill: (name: string, skill: string, category = "imported") =>
     request<ProjectImportResult>(
