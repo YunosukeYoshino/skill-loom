@@ -107,7 +107,9 @@ const sourcesBody = {
   decks: [],
   sources: [],
   totalUpdatable: 1,
-  updateStatusBySource: { "owner/beta": { checked: true, updatable: ["beta"] } },
+  updateStatusBySource: {
+    "owner/beta": { checked: true, updatable: ["beta"] },
+  },
 };
 
 test("updatedSourcesFromError returns the list a partial failure sends back", () => {

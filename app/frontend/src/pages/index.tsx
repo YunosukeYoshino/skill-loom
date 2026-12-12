@@ -2135,7 +2135,9 @@ export function ExternalSourcesPage() {
   const checkAll = useMutation({
     mutationFn: () => api.checkAllUpdates(),
     // 前回の Update all の失敗表示が、新しい結果より前に出続けないようにする
-    onMutate: () => updateAll.reset(),
+    onMutate: (): void => {
+      updateAll.reset();
+    },
     onSuccess: (data) => {
       qc.setQueryData(["external-sources"], data);
       const at = Date.now();
@@ -2175,7 +2177,9 @@ export function ExternalSourcesPage() {
         ].slice(0, 12)
       );
     },
-    onMutate: () => checkAll.reset(),
+    onMutate: (): void => {
+      checkAll.reset();
+    },
     onError: (error, source) => {
       if (!(error instanceof ApiError)) return;
       const updated = updatedSourcesFromError(error.body);
