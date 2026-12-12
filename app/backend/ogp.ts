@@ -18,11 +18,6 @@ export type OgpData = {
 
 const cache = new Map<string, { at: number; data: OgpData }>();
 
-/** テスト用。TTL 内のキャッシュが残っていると別 fixture の結果を拾ってしまう。 */
-export function clearOgpCache(): void {
-  cache.clear();
-}
-
 const META_TAG = /<meta\b[^>]*>/gi;
 const ATTRIBUTE = /([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
 

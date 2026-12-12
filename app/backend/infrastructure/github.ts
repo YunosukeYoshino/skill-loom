@@ -88,7 +88,7 @@ function splitOwnerRepo(ownerRepo: string): [string, string] {
  */
 let cachedToken: string | null = null;
 
-export function githubAuthHeaders(): Record<string, string> {
+function githubAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     "User-Agent": "skill-loom",
     Accept: "application/vnd.github+json",
@@ -134,7 +134,7 @@ async function fetchJson(
 }
 
 /** owner/repo@ref 単位でキャッシュする。1 回の更新確認で同じ repo を何度も引くため。 */
-export async function fetchGithubRepoTree(
+async function fetchGithubRepoTree(
   ownerRepo: string,
   ref = "HEAD"
 ): Promise<TreeEntry[]> {

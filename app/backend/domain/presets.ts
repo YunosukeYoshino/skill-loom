@@ -101,7 +101,7 @@ function exists(path: string): boolean {
   }
 }
 
-export function presetFilePath(name: string): string {
+function presetFilePath(name: string): string {
   return join(presetsDir(), `${name}.json`);
 }
 
@@ -196,7 +196,7 @@ export function listUserPresets(): PresetSummary[] {
  * Python の `datetime.now().astimezone().isoformat(timespec="seconds")`。
  * UTC の `Z` ではなくローカルのオフセット付きで書く（保存済みファイルと同じ形）。
  */
-export function presetNowIso(): string {
+function presetNowIso(): string {
   const now = new Date();
   const pad = (value: number, width = 2): string =>
     String(Math.abs(value)).padStart(width, "0");
