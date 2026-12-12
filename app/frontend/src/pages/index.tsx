@@ -1052,7 +1052,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
   const [presetPreview, setPresetPreview] = useState<PresetPreview | null>(
     null
   );
-  const [pendingPresetName, setPendingPresetName] = useState("");
+  const pendingPresetName = useRef("");
   const [toast, setToast] = useState<{
     id: number;
     text: string;
@@ -1136,7 +1136,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     onSuccess: (data) => {
       if (data.presetPreview) {
         setPresetPreview(data.presetPreview);
-        setPendingPresetName(data.presetPreview.name);
+        pendingPresetName.current = data.presetPreview.name;
       }
     },
     onError: (err) =>
@@ -1154,7 +1154,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     mutationFn: (name: string) => api.applyPreset(name, true),
     onSuccess: (data) => {
       setPresetPreview(null);
-      setPendingPresetName("");
+      pendingPresetName.current = "";
       settle(data, true);
     },
     onError: onGlobalError,
@@ -1298,8 +1298,8 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               preview={presetPreview}
               onApplyRequest={(name) => presetApplyPreview.mutate(name)}
               onApplyConfirm={() =>
-                pendingPresetName &&
-                presetApplyConfirm.mutate(pendingPresetName)
+                pendingPresetName.current &&
+                presetApplyConfirm.mutate(pendingPresetName.current)
               }
               onRestoreRequest={() => presetRestorePreview.mutate()}
               onRestoreConfirm={() => presetRestoreConfirm.mutate()}
@@ -1312,7 +1312,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               onDelete={(name) => presetDelete.mutate(name)}
               onCancelPreview={() => {
                 setPresetPreview(null);
-                setPendingPresetName("");
+                pendingPresetName.current = "";
               }}
             />
           </>

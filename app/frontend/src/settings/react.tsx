@@ -39,12 +39,12 @@ export function UiSettingsProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = settings.locale;
   }, [settings.locale]);
 
+  useEffect(() => {
+    saveSettings(localStorage, settings);
+  }, [settings]);
+
   const update = useCallback((patch: Partial<UiSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveSettings(localStorage, next);
-      return next;
-    });
+    setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const value = useMemo(() => ({ settings, update }), [settings, update]);

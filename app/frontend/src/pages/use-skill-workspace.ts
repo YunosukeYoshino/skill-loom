@@ -39,7 +39,10 @@ function useWorkspaceRequests(
 ) {
   const qc = useQueryClient();
   const { name, source, skillPath } = ref;
-  const keys = useMemo(() => skillQueryKeys(ref), [name, source, skillPath]);
+  const keys = useMemo(
+    () => skillQueryKeys({ name, source, skillPath }),
+    [name, source, skillPath]
+  );
   const key = keys.view;
   const codexKey = keys.codex;
 
