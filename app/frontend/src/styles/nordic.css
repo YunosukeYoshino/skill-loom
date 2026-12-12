@@ -120,6 +120,20 @@ textarea {
   font-weight: 600;
   box-shadow: 0 1px 2px #0f172a0a;
 }
+.workbench-project-row,
+.workbench-sidebar nav .workbench-project-row {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.workbench-project-add,
+.workbench-sidebar nav .workbench-project-add {
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+}
+.workbench-sidebar nav .workbench-project-row svg {
+  display: block;
+}
 .workbench-sidebar nav svg,
 .workbench-sidebar nav a > i,
 .workbench-sidebar nav a > span > span {
@@ -427,17 +441,17 @@ textarea {
 }
 .nordic-state {
   display: flex;
-  width: 148px;
+  width: max-content;
   padding: 2px;
   border-radius: 6px;
   background: #edf1f7;
 }
 .nordic-state label {
-  flex: 1;
-  text-align: center;
-  padding: 3px 5px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
   border-radius: 4px;
-  font-size: 10.5px;
   color: #64748b;
   cursor: pointer;
 }
@@ -445,7 +459,10 @@ textarea {
   background: white;
   color: var(--ink);
   box-shadow: 0 1px 2px #0f172a14;
-  font-weight: 500;
+}
+.nordic-state label:hover:not(:has(:disabled, :checked)) {
+  background: var(--surface);
+  color: var(--ink);
 }
 .nordic-state input {
   position: absolute;
@@ -975,9 +992,6 @@ textarea {
   }
   .nordic-sources .nordic-table th:last-child {
     width: 30%;
-  }
-  .nordic-state {
-    width: 135px;
   }
   .nordic-source-summary > div {
     grid-template-columns: minmax(0, 1fr) auto;

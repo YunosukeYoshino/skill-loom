@@ -10,6 +10,7 @@ import { useConfirm } from "./dialog";
 import { HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 import { matchesNordicSkill, NordicSkillList } from "./nordic-skill-list";
+import { NordicSkillState } from "./nordic-skill-state";
 
 type Props = {
   rows: SkillRow[];
@@ -58,32 +59,16 @@ export function NordicSkills({
   );
   function renderState(row: SkillRow) {
     return (
-      <div
-        className="nordic-state"
-        role="group"
-        aria-label={`${row.name} ${l("状態", "state")}`}
-      >
-        {(["active", "archive", "off"] as const).map((value) => (
-          <label key={value}>
-            <input
-              type="radio"
-              name={`state:${row.name}`}
-              value={value}
-              checked={states[row.name] === value}
-              disabled={
-                busy || (value === "active" && row.can_activate === false)
-              }
-              onChange={() =>
-                setChanges((current) => ({
-                  ...current,
-                  [row.name]: value,
-                }))
-              }
-            />
-            {t(`tristate.${value}`)}
-          </label>
-        ))}
-      </div>
+      <NordicSkillState
+        name={row.name}
+        groupLabel={`${row.name} ${l("状態", "state")}`}
+        state={states[row.name]}
+        busy={busy}
+        canActivate={row.can_activate}
+        onChange={(value) =>
+          setChanges((current) => ({ ...current, [row.name]: value }))
+        }
+      />
     );
   }
 
@@ -198,7 +183,7 @@ export function NordicSkills({
                 },
                 {
                   label: t("sources.status"),
-                  width: 188,
+                  width: 122,
                   render: renderState,
                 },
               ]}

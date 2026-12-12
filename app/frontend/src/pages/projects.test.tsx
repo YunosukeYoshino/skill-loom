@@ -56,7 +56,9 @@ test("Projects starts with folder selection and keeps manual path entry availabl
     const registered = await renderProjects([
       { name: "studio", path: "/repos/studio" },
     ]);
-    expect(registered).toContain('value="studio">studio</option>');
+    expect(registered).toContain('title="/repos/studio"');
+    expect(registered).toContain(">studio</span>");
+    expect(registered).toContain('aria-label="Add a project"');
     expect(registered).toContain("Select a project");
     expect(registered).not.toContain("Search project skills");
     expect(registered).not.toContain("No projects registered.");
