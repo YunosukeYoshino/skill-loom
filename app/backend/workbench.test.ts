@@ -202,7 +202,7 @@ test("Hermes profile discovery and installation use only the selected profile", 
     mkdirSync(support, { recursive: true });
     writeFileSync(
       join(hermes, "skills/other/SKILL.md"),
-      "---\nname: other\n---\n"
+      "---\nmetadata:\n  name: demo\nname: other\n---\n"
     );
     writeFileSync(join(support, "SKILL.md"), skill);
     const defaultInstall = await install("default");

@@ -2,13 +2,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { frontmatterName } from "../infrastructure/github";
 import { AlreadyExistsError, ValueError } from "./errors";
 import { assertSkillName, copySkillTree } from "./skill-files";
 import { resolveGlobalSkillSource } from "./skill-workspace";
@@ -114,6 +114,25 @@ function isIndexedSkillPath(skillsDir: string, relative: string): boolean {
   );
 }
 
+function hasDeclaredSkillName(path: string, name: string): boolean {
+  try {
+    const content = readFileSync(path, "utf8");
+    const yaml = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
+      content
+    )?.[1];
+    if (yaml === undefined) return false;
+    const metadata: unknown = Bun.YAML.parse(yaml);
+    return (
+      metadata !== null &&
+      typeof metadata === "object" &&
+      "name" in metadata &&
+      metadata.name === name
+    );
+  } catch {
+    return false;
+  }
+}
+
 function existingHermesSkill(
   skillsDir: string,
   name: string
@@ -127,7 +146,7 @@ function existingHermesSkill(
     if (!isIndexedSkillPath(skillsDir, file)) continue;
     if (
       basename(dirname(file)) === name ||
-      frontmatterName(join(skillsDir, file)) === name
+      hasDeclaredSkillName(join(skillsDir, file), name)
     )
       return file;
   }
