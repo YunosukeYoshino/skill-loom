@@ -51,6 +51,14 @@ export function ProjectsPage() {
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
+  const folderPicker = useMutation({
+    mutationFn: api.pickProjectFolder,
+    onSuccess: ({ path: pickedPath }) => {
+      if (pickedPath === null) return;
+      setPath(pickedPath);
+      setName((current) => current || (pickedPath.split("/").at(-1) ?? ""));
+    },
+  });
   const change = useMutation({
     mutationFn: ({
       action,
@@ -128,6 +136,7 @@ export function ProjectsPage() {
         className="mb-5 flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          if (folderPicker.isPending) return;
           registration.mutate();
         }}
       >
@@ -148,6 +157,14 @@ export function ProjectsPage() {
           required
           className="min-w-64 rounded border p-2"
         />
+        <Button
+          disabled={folderPicker.isPending || registration.isPending}
+          onClick={() => folderPicker.mutate()}
+        >
+          {folderPicker.isPending
+            ? l("選択中…", "Choosing…")
+            : l("参照…", "Browse…")}
+        </Button>
         <select
           aria-label={l("任意のデッキ", "Optional deck")}
           value={deck}
@@ -159,10 +176,11 @@ export function ProjectsPage() {
             <option key={d}>{d}</option>
           ))}
         </select>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || folderPicker.isPending}>
           {l("登録", "Register")}
         </Button>
       </form>
+      <Message text={folderPicker.error?.message} />
       <div className="mb-5 flex flex-wrap gap-2">
         {list.data?.projects.map((p) => (
           <Button
