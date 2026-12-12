@@ -1,0 +1,106 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { AlreadyExistsError, ValueError } from "./errors";
+import { assertSkillName, copySkillTree } from "./skill-files";
+import { resolveGlobalSkillSource } from "./skill-workspace";
+import { syncSkillMdName } from "./skillMd";
+
+const PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const PROFILE_MARKERS = [
+  "config.yaml",
+  ".env",
+  "SOUL.md",
+  "profile.yaml",
+  "auth.json",
+  "state.db",
+];
+
+function hermesRoot(): string {
+  const native = join(
+    homedir(),
+    ".hermes" + (process.env.HERMES_DATA_DIR_SUFFIX || "")
+  );
+  const configured = process.env.HERMES_HOME?.trim();
+  if (!configured) return native;
+  const home = resolve(configured.replace(/^~(?=\/|$)/, homedir()));
+  if (home === native || home.startsWith(native + "/")) return native;
+  const parent = dirname(home);
+  return basename(parent) === "profiles" ? dirname(parent) : home;
+}
+
+function isNamedProfile(root: string, name: string): boolean {
+  if (name === "default" || !PROFILE_ID.test(name)) return false;
+  const home = join(root, name);
+  if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) return false;
+  if (existsSync(join(root, ".deleted", name))) return false;
+  return PROFILE_MARKERS.some((marker) => {
+    const stat = lstatSync(join(home, marker), { throwIfNoEntry: false });
+    return stat?.isFile() || stat?.isSymbolicLink();
+  });
+}
+
+export function hermesProfileDirs(): { name: string; path: string }[] {
+  const root = hermesRoot();
+  const profiles = join(root, "profiles");
+  const names = statSync(profiles, { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(profiles).sort()
+    : [];
+  return [
+    { name: "default", path: join(root, "skills") },
+    ...names
+      .filter((name) => isNamedProfile(profiles, name))
+      .map((name) => ({
+        name,
+        path: join(profiles, name, "skills"),
+      })),
+  ];
+}
+
+function profileSkillsDir(profile: string): string {
+  const root = hermesRoot();
+  if (profile === "default") return join(root, "skills");
+  const profiles = join(root, "profiles");
+  if (!isNamedProfile(profiles, profile))
+    throw new ValueError(`Unknown Hermes profile: ${profile}`);
+  return join(profiles, profile, "skills");
+}
+
+function reserveDestination(skillsDir: string, name: string): string {
+  const target = join(skillsDir, name);
+  mkdirSync(skillsDir, { recursive: true });
+  try {
+    mkdirSync(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw new AlreadyExistsError(`Hermes skill already exists: ${name}`);
+    throw error;
+  }
+  return target;
+}
+
+export async function installHermesSkill(
+  name: string,
+  profile: string
+): Promise<void> {
+  assertSkillName(name);
+  const destination = profileSkillsDir(profile);
+  if (lstatSync(join(destination, name), { throwIfNoEntry: false }))
+    throw new AlreadyExistsError(`Hermes skill already exists: ${name}`);
+  const source = await resolveGlobalSkillSource(name);
+  const target = reserveDestination(profileSkillsDir(profile), name);
+  try {
+    copySkillTree(source, target);
+    syncSkillMdName(join(target, "SKILL.md"), name);
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true });
+    throw error;
+  }
+}

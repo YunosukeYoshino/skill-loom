@@ -16,6 +16,7 @@ import type { ServerWebSocket, Subprocess } from "bun";
 import { Hono } from "hono";
 import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
+import { createHermesRoutes } from "./hermesRoutes";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
 import { ignoreFile, lockFile, projectDecksDir } from "./domain/config";
 import {
@@ -402,6 +403,7 @@ const app = new Hono();
 app.use("/api/*", localRequestGuard);
 app.route("/api/skill", createSkillRoutes());
 app.route("/api/projects", createProjectRoutes());
+app.route("/api/hermes", createHermesRoutes());
 
 // ---- 移植済みルート ----
 

@@ -1,15 +1,18 @@
 import { expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHermesRoutes } from "./hermesRoutes";
 import { workbenchMetadata } from "./workbench";
-import type { Lock } from "./domain/inventory";
+import { loadLock, type Lock } from "./domain/inventory";
 
 test("workbench reports real sandbox links, inherited deck counts without remote requests", () => {
   const root = mkdtempSync(join(tmpdir(), "loom-workbench-"));
@@ -20,6 +23,7 @@ test("workbench reports real sandbox links, inherited deck counts without remote
     MY_SKILLS_ARCHIVE_DIR: join(root, "archive"),
     MY_SKILLS_CLAUDE_SKILLS_DIR: join(root, "claude"),
     MY_SKILLS_GEMINI_SKILLS_DIR: join(root, "gemini"),
+    HERMES_HOME: join(root, "hermes"),
   };
   const previous = Object.fromEntries(
     Object.keys(overrides).map((name) => [name, process.env[name]])
@@ -80,6 +84,104 @@ test("workbench reports real sandbox links, inherited deck counts without remote
       [],
     ]);
     expect(result.targets[0]?.path).toBe(join(root, "claude"));
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Hermes profile discovery and installation use only the selected profile", async () => {
+  const root = mkdtempSync(join(tmpdir(), "loom-hermes-"));
+  const hermes = join(root, "hermes");
+  const overrides = {
+    MY_SKILLS_CATALOG_DIR: root,
+    MY_SKILLS_CATALOG_EXPLICIT: "1",
+    MY_SKILLS_ACTIVE_DIR: join(root, "active"),
+    MY_SKILLS_ARCHIVE_DIR: join(root, "archive"),
+    MY_SKILLS_CLAUDE_SKILLS_DIR: join(root, "claude"),
+    MY_SKILLS_GEMINI_SKILLS_DIR: join(root, "gemini"),
+    HERMES_HOME: join(hermes, "profiles", "work"),
+  };
+  const previous = Object.fromEntries(
+    Object.keys(overrides).map((name) => [name, process.env[name]])
+  );
+  Object.assign(process.env, overrides);
+  try {
+    for (const path of [
+      "skills/demo/scripts",
+      "hermes/profiles/work",
+      "hermes/profiles/personal",
+      "hermes/profiles/stray",
+      "hermes/profiles/deleted",
+      "hermes/profiles/.deleted",
+    ])
+      mkdirSync(join(root, path), { recursive: true });
+    for (const name of ["work", "personal", "deleted"])
+      writeFileSync(join(hermes, "profiles", name, "config.yaml"), "{}");
+    writeFileSync(join(hermes, "profiles/.deleted/deleted"), "deleted");
+    writeFileSync(join(hermes, "profiles/not-a-directory"), "");
+    const skill = "---\nname: demo\ndescription: test\n---\n";
+    writeFileSync(join(root, "skills/demo/SKILL.md"), skill);
+    writeFileSync(join(root, "skills/demo/scripts/helper.sh"), "echo demo");
+    writeFileSync(
+      join(root, "skills.lock.json"),
+      JSON.stringify({
+        version: 1,
+        custom: {
+          repo: "test/catalog",
+          skills: { demo: { repoPath: "skills/demo", category: "test" } },
+        },
+        external: {},
+        vendor: {},
+      })
+    );
+
+    function profileStatus() {
+      return workbenchMetadata(loadLock()).hermesProfiles.map(
+        ({ name, skills }) => [name, skills]
+      );
+    }
+    expect(profileStatus()).toEqual([
+      ["default", []],
+      ["personal", []],
+      ["work", []],
+    ]);
+
+    const routes = createHermesRoutes();
+    const install = (profile: string, name = "demo") =>
+      routes.request(`/profiles/${profile}/skills/${name}`, { method: "POST" });
+    expect((await install("missing")).status).toBe(400);
+    expect((await install("deleted")).status).toBe(400);
+    expect((await install("..%2Fescape")).status).toBe(400);
+    expect((await install("work", "untracked")).status).toBe(400);
+    expect(existsSync(join(hermes, "profiles/work/skills"))).toBe(false);
+
+    expect((await install("work")).status).toBe(204);
+    const installed = join(hermes, "profiles/work/skills/demo");
+    expect(readFileSync(join(installed, "SKILL.md"), "utf8")).toBe(skill);
+    expect(readFileSync(join(installed, "scripts/helper.sh"), "utf8")).toBe(
+      "echo demo"
+    );
+    expect(profileStatus()).toEqual([
+      ["default", []],
+      ["personal", []],
+      ["work", ["demo"]],
+    ]);
+    writeFileSync(join(installed, "SKILL.md"), "local edit");
+    expect((await install("work")).status).toBe(409);
+    expect(readFileSync(join(installed, "SKILL.md"), "utf8")).toBe(
+      "local edit"
+    );
+
+    expect((await install("default")).status).toBe(204);
+    expect(readFileSync(join(hermes, "skills/demo/SKILL.md"), "utf8")).toBe(
+      skill
+    );
+    expect(existsSync(join(root, "active"))).toBe(false);
+    expect(existsSync(join(root, "archive"))).toBe(false);
   } finally {
     for (const [name, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[name];
