@@ -2,10 +2,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
+  rmdirSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -154,9 +157,9 @@ function existingHermesSkill(
   }
 }
 
-function reserveDestination(skillsDir: string, name: string): string {
+function reserveDestination(skillsDir: string, name: string) {
   const target = join(skillsDir, name);
-  mkdirSync(skillsDir, { recursive: true });
+  const firstCreated = mkdirSync(skillsDir, { recursive: true });
   try {
     mkdirSync(target);
   } catch (error) {
@@ -164,7 +167,18 @@ function reserveDestination(skillsDir: string, name: string): string {
       throw new AlreadyExistsError(`Hermes skill already exists: ${name}`);
     throw error;
   }
-  return target;
+  return {
+    target,
+    rollback() {
+      rmSync(target, { recursive: true, force: true });
+      if (!firstCreated) return;
+      for (let path = skillsDir; ; path = dirname(path)) {
+        if (readdirSync(path).length > 0) return;
+        rmdirSync(path);
+        if (path === firstCreated) return;
+      }
+    },
+  };
 }
 
 export function hasHermesSkill(destination: string, name: string): boolean {
@@ -179,10 +193,7 @@ function isCanonicalHermesPath(path: string): boolean {
   return realpathSync(path) === join(realpathSync(root), relative(root, path));
 }
 
-export async function installHermesSkill(
-  name: string,
-  profile: string
-): Promise<void> {
+export async function installHermesSkill(name: string, profile: string) {
   assertSkillName(name);
   const destination = profileSkillsDir(profile);
   if (lstatSync(join(destination, name), { throwIfNoEntry: false }))
@@ -199,12 +210,13 @@ export async function installHermesSkill(
     )
       throw new AlreadyExistsError(`Not safe to install Hermes skill: ${name}`);
   }
-  const target = reserveDestination(skillsDir, name);
+  const install = reserveDestination(skillsDir, name);
   try {
-    copySkillTree(source, target);
-    syncSkillMdName(join(target, "SKILL.md"), name);
+    copySkillTree(source, install.target);
+    syncSkillMdName(join(install.target, "SKILL.md"), name);
+    return install;
   } catch (error) {
-    rmSync(target, { recursive: true, force: true });
+    install.rollback();
     throw error;
   }
 }
@@ -241,7 +253,7 @@ export function hasNestedHermesSkill(target: string): boolean {
   return false;
 }
 
-export function uninstallHermesSkill(name: string, profile: string): void {
+export function stageHermesRemoval(name: string, profile: string) {
   assertSkillName(name);
   const target = join(profileSkillsDir(profile), name);
   if (!lstatSync(target, { throwIfNoEntry: false })) return;
@@ -251,5 +263,21 @@ export function uninstallHermesSkill(name: string, profile: string): void {
     throw new AlreadyExistsError(
       `Hermes skill contains another skill: ${name}`
     );
-  rmSync(target, { recursive: true });
+  const backup = mkdtempSync(join(dirname(target), ".loom-removal-"));
+  const staged = join(backup, name);
+  try {
+    renameSync(target, staged);
+  } catch (error) {
+    rmdirSync(backup);
+    throw error;
+  }
+  return {
+    rollback() {
+      renameSync(staged, target);
+      rmdirSync(backup);
+    },
+    commit() {
+      rmSync(backup, { recursive: true });
+    },
+  };
 }

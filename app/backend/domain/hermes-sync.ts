@@ -10,7 +10,7 @@ import {
   hermesSkillIdentity,
   installHermesSkill,
   profileSkillsDir,
-  uninstallHermesSkill,
+  stageHermesRemoval,
 } from "./hermes";
 import {
   loadLock,
@@ -25,6 +25,44 @@ interface ProfileState {
 }
 
 type HermesState = Record<string, ProfileState>;
+
+interface HermesChange {
+  rollback: () => void;
+  commit?: () => void;
+}
+
+async function withFileChanges<T>(
+  run: (changes: HermesChange[]) => Promise<T>
+): Promise<T> {
+  const changes: HermesChange[] = [];
+  let result: T;
+  try {
+    result = await run(changes);
+  } catch (error) {
+    const failures: unknown[] = [];
+    for (const change of changes.reverse()) {
+      try {
+        change.rollback();
+      } catch (failure) {
+        failures.push(failure);
+      }
+    }
+    if (failures.length > 0)
+      throw new AggregateError(
+        [error, ...failures],
+        "Could not roll back Hermes changes"
+      );
+    throw error;
+  }
+  for (const change of changes) {
+    try {
+      change.commit?.();
+    } catch (error) {
+      console.error("Could not clean up staged Hermes removal", error);
+    }
+  }
+  return result;
+}
 
 function readState(): HermesState {
   const path = hermesStateFile();
@@ -90,14 +128,29 @@ export function setHermesExclusion(
 async function installOwned(
   profile: string,
   name: string,
-  state: ProfileState
+  state: ProfileState,
+  changes: HermesChange[]
 ) {
-  await installHermesSkill(name, profile);
-  const identity = hermesSkillIdentity(
-    join(profileSkillsDir(profile), name),
-    name
-  );
-  if (identity) state.installed[name] = identity;
+  const install = await installHermesSkill(name, profile);
+  try {
+    const identity = hermesSkillIdentity(install.target, name);
+    if (identity) state.installed[name] = identity;
+  } catch (error) {
+    install.rollback();
+    throw error;
+  }
+  changes.push(install);
+}
+
+function stageRemoval(
+  profile: string,
+  name: string,
+  state: ProfileState,
+  changes: HermesChange[]
+) {
+  const removal = stageHermesRemoval(name, profile);
+  if (removal) changes.push(removal);
+  delete state.installed[name];
 }
 
 export function setHermesInstallation(
@@ -105,15 +158,14 @@ export function setHermesInstallation(
   name: string,
   installed: boolean
 ) {
-  return withProfileWrite(profile, async (state, save) => {
-    if (installed) await installOwned(profile, name, state);
-    else {
-      uninstallHermesSkill(name, profile);
-      delete state.installed[name];
-    }
-    updateExclusion(state, name, !installed);
-    save();
-  });
+  return withProfileWrite(profile, (state, save) =>
+    withFileChanges(async (changes) => {
+      if (installed) await installOwned(profile, name, state, changes);
+      else stageRemoval(profile, name, state, changes);
+      updateExclusion(state, name, !installed);
+      save();
+    })
+  );
 }
 
 function removable(path: string, name: string, state: ProfileState): boolean {
@@ -160,34 +212,34 @@ export function applyHermesSync(
   profile: string,
   token: string
 ): Promise<HermesSyncResult> {
-  return withProfileWrite(profile, async (state, save) => {
-    const plan = preview(profile, state);
-    if (plan.token !== token)
-      throw new AlreadyExistsError(
-        "Hermes preview changed. Preview the changes again."
-      );
-    const result: HermesSyncResult = { added: [], removed: [], errors: [] };
-    for (const name of plan.add) {
-      try {
-        await installOwned(profile, name, state);
-        save();
-        result.added.push(name);
-      } catch (error) {
-        result.errors.push({ name, message: String(error) });
+  return withProfileWrite(profile, (state, save) =>
+    withFileChanges(async (changes) => {
+      const plan = preview(profile, state);
+      if (plan.token !== token)
+        throw new AlreadyExistsError(
+          "Hermes preview changed. Preview the changes again."
+        );
+      const result: HermesSyncResult = { added: [], removed: [], errors: [] };
+      for (const name of plan.add) {
+        try {
+          await installOwned(profile, name, state, changes);
+          result.added.push(name);
+        } catch (error) {
+          result.errors.push({ name, message: String(error) });
+        }
       }
-    }
-    for (const name of plan.remove) {
-      try {
-        if (!removable(profileSkillsDir(profile), name, state))
-          throw new AlreadyExistsError("Hermes skill changed after preview");
-        uninstallHermesSkill(name, profile);
-        delete state.installed[name];
-        save();
-        result.removed.push(name);
-      } catch (error) {
-        result.errors.push({ name, message: String(error) });
+      for (const name of plan.remove) {
+        try {
+          if (!removable(profileSkillsDir(profile), name, state))
+            throw new AlreadyExistsError("Hermes skill changed after preview");
+          stageRemoval(profile, name, state, changes);
+          result.removed.push(name);
+        } catch (error) {
+          result.errors.push({ name, message: String(error) });
+        }
       }
-    }
-    return result;
-  });
+      if (changes.length > 0) save();
+      return result;
+    })
+  );
 }
