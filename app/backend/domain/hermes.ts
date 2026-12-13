@@ -71,6 +71,10 @@ function hermesRoot(): string {
   return basename(parent) === "profiles" ? dirname(parent) : home;
 }
 
+export function resolvedHermesHome(path = hermesRoot()): string {
+  return existsSync(path) ? realpathSync(path) : path;
+}
+
 function isNamedProfile(root: string, name: string): boolean {
   if (name === "default" || !PROFILE_ID.test(name)) return false;
   const home = join(root, name);
@@ -83,7 +87,7 @@ function isNamedProfile(root: string, name: string): boolean {
 }
 
 export function hermesProfileDirs(): { name: string; path: string }[] {
-  const root = hermesRoot();
+  const root = resolvedHermesHome();
   const profiles = join(root, "profiles");
   const names = statSync(profiles, { throwIfNoEntry: false })?.isDirectory()
     ? readdirSync(profiles).sort()
@@ -100,7 +104,7 @@ export function hermesProfileDirs(): { name: string; path: string }[] {
 }
 
 export function profileSkillsDir(profile: string): string {
-  const root = hermesRoot();
+  const root = resolvedHermesHome();
   if (profile === "default") return join(root, "skills");
   const profiles = join(root, "profiles");
   if (!isNamedProfile(profiles, profile))
@@ -189,7 +193,7 @@ export function hasHermesSkill(destination: string, name: string): boolean {
 }
 
 function isCanonicalHermesPath(path: string): boolean {
-  const root = hermesRoot();
+  const root = resolvedHermesHome();
   return realpathSync(path) === join(realpathSync(root), relative(root, path));
 }
 
@@ -203,7 +207,8 @@ export async function installHermesSkill(name: string, profile: string) {
     throw new AlreadyExistsError(`Hermes skill already exists: ${existing}`);
   const source = await resolveGlobalSkillSource(name);
   const skillsDir = profileSkillsDir(profile);
-  for (let path = skillsDir; path !== hermesRoot(); path = dirname(path)) {
+  const home = resolvedHermesHome();
+  for (let path = skillsDir; path !== home; path = dirname(path)) {
     if (
       lstatSync(path, { throwIfNoEntry: false }) &&
       !isCanonicalHermesPath(path)
