@@ -492,6 +492,7 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
     );
   }
   const ownerRepo = normalizeGithubSource(source);
+  const cloneUrl = `https://github.com/${ownerRepo}.git`;
   const tmp = mkdtempSync(join(tmpdir(), "my-skills-import-"));
   const repoDir = join(tmp, "repo");
   try {
@@ -504,6 +505,9 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
         "core.fsmonitor=false",
         "-c",
         "core.symlinks=false",
+        // ユーザーの url.insteadOf より長い一致にして、HTTPS と credential helper を残す。
+        "-c",
+        `url.${cloneUrl}.insteadOf=${cloneUrl}`,
         "-c",
         "protocol.allow=never",
         "-c",
@@ -515,7 +519,7 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
         "1",
         "--no-recurse-submodules",
         "--",
-        `https://github.com/${ownerRepo}.git`,
+        cloneUrl,
         repoDir,
       ],
       {
