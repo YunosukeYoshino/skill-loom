@@ -7,7 +7,6 @@
  */
 
 import {
-  cpSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -22,6 +21,7 @@ import { splitLines, unifiedDiff } from "./diff";
 import { skillFileHash } from "../infrastructure/github";
 import { type Lock, type SkillState, sortNames } from "./inventory";
 import { linkAgentSkillDirs } from "./projection";
+import { copySkillTree, listSkillFiles } from "./skill-files";
 
 function exists(path: string): boolean {
   try {
@@ -174,6 +174,7 @@ export function updateCustomFromRepo(names: Set<string>, lock: Lock): string[] {
       throw new Error(`custom skill source not found: ${name}`);
     if (installedDir === null)
       throw new Error(`custom skill is not installed: ${name}`);
+    listSkillFiles(repoDir);
 
     const parent = state === "active" ? activeDir() : archiveDir();
     mkdirSync(parent, { recursive: true });
@@ -181,8 +182,7 @@ export function updateCustomFromRepo(names: Set<string>, lock: Lock): string[] {
     // ここだけはゴミ箱ではなく直接消す（移行前も rmtree）。捨てるのはリポジトリから
     // 作り直せる複製なので、update のたびにゴミ箱へ積むほうが害になる。
     if (exists(dst)) rmSync(dst, { recursive: true, force: true });
-    // dereference は Python の copytree(symlinks=False) 相当。
-    cpSync(repoDir, dst, { recursive: true, dereference: true });
+    copySkillTree(repoDir, dst);
     if (state === "active") linkAgentSkillDirs(name);
     updated.push(name);
   }

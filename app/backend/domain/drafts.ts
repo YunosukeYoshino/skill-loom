@@ -7,7 +7,6 @@
  */
 
 import {
-  cpSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -30,7 +29,12 @@ import {
   sortNames,
 } from "./inventory";
 import { trashPath } from "./projection";
-import { assertSkillName, copySkillTree, skillFilePath } from "./skill-files";
+import {
+  assertSkillName,
+  copySkillTree,
+  listSkillFiles,
+  skillFilePath,
+} from "./skill-files";
 
 export type DraftCandidate = {
   name: string;
@@ -247,13 +251,13 @@ export function promoteDrafts(
     const src = resolveCatalogPath(draft.repoPath);
     const dst = resolveCatalogPath(`skills/${category}/${name}`);
     if (!exists(src)) throw new Error(`draft source not found: ${src}`);
+    listSkillFiles(src);
     mkdirSync(join(dst, ".."), { recursive: true });
     if (exists(dst) || isSymlink(dst)) {
       if (!force) throw new DraftConflictError([name]);
       trashPath(dst);
     }
-    // dereference は Python の copytree(symlinks=False) 相当。
-    cpSync(src, dst, { recursive: true, dereference: true });
+    copySkillTree(src, dst);
     custom[name] = { repoPath: `skills/${category}/${name}`, category };
     promoted.push(name);
     commitPaths.push(dst, src);

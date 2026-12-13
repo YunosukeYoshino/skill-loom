@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -300,5 +301,36 @@ describe("promoteDrafts", () => {
         "utf8"
       )
     ).toContain("上書きする");
+  });
+
+  test("symlink を含む draft は昇格を拒否し、既存の配置先や draft を壊さない", () => {
+    placeDraft(CATEGORY_A, "zz-unit-link", "zz-unit-link", "symlink 含む");
+    const outside = join(sandbox, "outside.txt");
+    writeFileSync(outside, "secret\n");
+    symlinkSync(
+      outside,
+      join(draftRoot(), CATEGORY_A, "zz-unit-link", "leaked.txt")
+    );
+    created.push(catalogPath("skills", CATEGORY_A));
+    mkdirSync(catalogPath("skills", CATEGORY_A, "zz-unit-link"), {
+      recursive: true,
+    });
+    writeFileSync(
+      catalogPath("skills", CATEGORY_A, "zz-unit-link", "SKILL.md"),
+      "既存\n"
+    );
+
+    expect(() => promoteDrafts(new Set(["zz-unit-link"]), true)).toThrow(
+      "Symlinks are not supported inside skills"
+    );
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-link"))).toBe(
+      true
+    );
+    expect(
+      readFileSync(
+        catalogPath("skills", CATEGORY_A, "zz-unit-link", "SKILL.md"),
+        "utf8"
+      )
+    ).toBe("既存\n");
   });
 });

@@ -256,4 +256,20 @@ describe("updateCustomFromRepo", () => {
       updateCustomFromRepo(new Set(["ghost"]), lockFor("ghost"))
     ).toThrow("source not found");
   });
+
+  test("repo 内に symlink がある場合は拒否し、既存の展開先を残す", () => {
+    place("alpha", "repo alpha\n", "installed alpha\n");
+    writeFile(dir("outside", "secret.txt"), "secret\n");
+    symlinkSync(
+      dir("outside", "secret.txt"),
+      join(repoFixture, "alpha", "leaked.txt")
+    );
+
+    expect(() =>
+      updateCustomFromRepo(new Set(["alpha"]), lockFor("alpha"))
+    ).toThrow("Symlinks are not supported inside skills");
+    expect(readFileSync(dir("active", "alpha", "SKILL.md"), "utf-8")).toBe(
+      "installed alpha\n"
+    );
+  });
 });

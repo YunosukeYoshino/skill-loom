@@ -1012,6 +1012,37 @@ describe("installCustomFromRepo", () => {
     );
     expect(linked("gamma")).toBe(true);
   });
+
+  test("Custom Skill source with symlinks is rejected", () => {
+    const catalog = dir("catalog");
+    setEnv("MY_SKILLS_CATALOG_DIR", catalog);
+    mkdirSync(dir("catalog", "skills", "engineering", "gamma"), {
+      recursive: true,
+    });
+    writeFileSync(
+      dir("catalog", "skills", "engineering", "gamma", "SKILL.md"),
+      "---\nname: gamma\ndescription: Catalog source\n---\n"
+    );
+    writeFileSync(dir("outside.txt"), "secret\n");
+    symlinkSync(
+      dir("outside.txt"),
+      dir("catalog", "skills", "engineering", "gamma", "leaked.txt")
+    );
+
+    expect(() =>
+      installCustomFromRepo(new Set(["gamma"]), {
+        custom: {
+          skills: {
+            gamma: {
+              repoPath: "skills/engineering/gamma",
+              category: "engineering",
+            },
+          },
+        },
+      })
+    ).toThrow(ProjectionInstallError);
+    expect(existsSync(dir("active", "gamma"))).toBe(false);
+  });
 });
 
 describe("installProjectDeck", () => {

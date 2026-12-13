@@ -44,6 +44,7 @@ import {
 import { resolveCatalogPath } from "./catalogPaths";
 import { loadDeck } from "./decks";
 import { ValueError } from "./errors";
+import { copySkillTree } from "./skill-files";
 import {
   type GlobalLockEntry,
   type Lock,
@@ -419,10 +420,8 @@ export function installCustomFromRepo(names: Set<string>, lock: Lock): void {
     const dst = join(activeDir(), name);
     if (!exists(src))
       throw new ProjectionInstallError(`custom skill source not found: ${src}`);
-    // dereference は Python の copytree(symlinks=False) 相当。
     try {
-      if (!exists(dst))
-        cpSync(src, dst, { recursive: true, dereference: true });
+      if (!exists(dst)) copySkillTree(src, dst);
     } catch (error) {
       throw new ProjectionInstallError(
         error instanceof Error ? error.message : String(error)
