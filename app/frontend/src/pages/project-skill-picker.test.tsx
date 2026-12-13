@@ -58,6 +58,19 @@ test("picker lists inventory and checks installed skills without selecting other
         locations: [".agents/skills/unmanaged"],
         sourceVersion: null,
       },
+      {
+        name: "repairable",
+        displayName: "Repairable skill",
+        description: "",
+        state: "missing",
+        managed: true,
+        globalActive: false,
+        inventory: true,
+        available: true,
+        importable: false,
+        locations: [".claude/skills/repairable"],
+        sourceVersion: null,
+      },
     ],
   };
   const client = new QueryClient();
@@ -76,7 +89,7 @@ test("picker lists inventory and checks installed skills without selecting other
         <UiSettingsProvider>
           <ProjectSkillPicker
             status={status}
-            inventory={["installed", "candidate"]}
+            inventory={["installed", "candidate", "repairable"]}
             busy={false}
             onApply={async () => new Map()}
             onPreview={() => undefined}
@@ -93,6 +106,11 @@ test("picker lists inventory and checks installed skills without selecting other
   expect(html).toContain('type="search"');
   expect(html).toContain("Project description");
   expect(html).toContain("Catalog description");
+  const repairCheckbox = html.match(
+    /<input[^>]*aria-label="Include repairable in this project"[^>]*>/
+  )?.[0];
+  expect(repairCheckbox).toBeDefined();
+  expect(repairCheckbox).not.toMatch(/\b(?:checked|disabled)=/);
   expect(html.match(/<input[^>]*checked=""/g)).toHaveLength(2);
   expect(html).toMatch(
     /<input[^>]*aria-label="[^"]*installed[^"]*"[^>]*checked=""/

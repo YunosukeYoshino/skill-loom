@@ -199,7 +199,9 @@ export function ProjectSkillPicker({
     .map((name) => {
       const skill = projectSkills.get(name);
       const catalogRow = metadata.get(name);
-      const installed = Boolean(skill?.locations.length);
+      const installed = Boolean(
+        skill?.locations.length && skill.state !== "missing"
+      );
       return {
         ...catalogRow,
         name,
