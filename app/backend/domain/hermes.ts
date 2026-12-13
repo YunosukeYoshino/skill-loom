@@ -230,11 +230,26 @@ export function hermesSkillIdentity(
   ]);
 }
 
+export function hasNestedHermesSkill(target: string): boolean {
+  for (const file of SKILL_DOCS.scanSync({
+    cwd: target,
+    dot: true,
+    onlyFiles: false,
+  })) {
+    if (file !== "SKILL.md") return true;
+  }
+  return false;
+}
+
 export function uninstallHermesSkill(name: string, profile: string): void {
   assertSkillName(name);
   const target = join(profileSkillsDir(profile), name);
   if (!lstatSync(target, { throwIfNoEntry: false })) return;
   if (!hermesSkillIdentity(target, name))
     throw new AlreadyExistsError(`Not safe to remove Hermes skill: ${name}`);
+  if (hasNestedHermesSkill(target))
+    throw new AlreadyExistsError(
+      `Hermes skill contains another skill: ${name}`
+    );
   rmSync(target, { recursive: true });
 }

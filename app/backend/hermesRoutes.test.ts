@@ -144,6 +144,29 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
       "manually replaced"
     );
     expect(existsSync(join(work, "alpha/SKILL.md"))).toBe(true);
+    const nested = join(work, "alpha/references/manual");
+    writeSkill(nested, "manual", "manually installed");
+    const directRemoval = await request("work", "skills/alpha", "DELETE");
+    expect(directRemoval.status).toBe(409);
+    expect((await directRemoval.json()).message).toContain(
+      "contains another skill"
+    );
+    expect((await preview("work")).excluded).toEqual([]);
+    expect((await exclude("work", "alpha")).status).toBe(200);
+    const blocked = await preview("work");
+    expect(blocked).toMatchObject({
+      remove: [],
+      skipped: ["alpha", "beta", "gamma"],
+    });
+    expect(await (await apply("work", blocked.token)).json()).toEqual({
+      added: [],
+      removed: [],
+      errors: [],
+    });
+    expect(existsSync(join(work, "alpha/SKILL.md"))).toBe(true);
+    expect(readFileSync(join(nested, "SKILL.md"), "utf8")).toContain(
+      "manually installed"
+    );
     expect(
       JSON.parse(readFileSync(join(root, ".hermes-skills.json"), "utf8"))
         .personal.excluded

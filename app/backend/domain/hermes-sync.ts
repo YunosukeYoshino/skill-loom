@@ -6,6 +6,7 @@ import { activeDir, hermesStateFile } from "./config";
 import { AlreadyExistsError, ValueError } from "./errors";
 import {
   hasHermesSkill,
+  hasNestedHermesSkill,
   hermesSkillIdentity,
   installHermesSkill,
   profileSkillsDir,
@@ -128,10 +129,15 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   const excludedSet = new Set(excluded);
   const active = [...visibleInstalledNames(loadLock(), activeDir())].sort();
   const eligible = active.filter((name) => !excludedSet.has(name));
-  const skipped = eligible.filter((name) => hasHermesSkill(path, name));
-  const skippedSet = new Set(skipped);
+  const existing = eligible.filter((name) => hasHermesSkill(path, name));
+  const skippedSet = new Set(existing);
   const add = eligible.filter((name) => !skippedSet.has(name));
-  const remove = excluded.filter((name) => removable(path, name, state));
+  const ownedExcluded = excluded.filter((name) => removable(path, name, state));
+  const blocked = ownedExcluded.filter((name) =>
+    hasNestedHermesSkill(join(path, name))
+  );
+  const remove = ownedExcluded.filter((name) => !blocked.includes(name));
+  const skipped = [...existing, ...blocked].sort();
   const plan = { add, excluded, remove, skipped };
   const token = createHash("sha256")
     .update(
