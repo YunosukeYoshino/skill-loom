@@ -17,7 +17,7 @@ import {
   visibleGlobalSkillNames,
   visibleInstalledNames,
 } from "./inventory";
-import { assertSkillName, writeSkillJson } from "./skill-files";
+import { assertSkillName, skillTreeHash, writeSkillJson } from "./skill-files";
 
 interface ProfileState {
   excluded: string[];
@@ -133,7 +133,7 @@ async function installOwned(
 ) {
   const install = await installHermesSkill(name, profile);
   try {
-    const identity = hermesSkillIdentity(install.target, name);
+    const identity = installedFingerprint(install.target, name);
     if (identity) state.installed[name] = identity;
   } catch (error) {
     install.rollback();
@@ -170,9 +170,17 @@ export function setHermesInstallation(
 
 function removable(path: string, name: string, state: ProfileState): boolean {
   const identity = state.installed[name];
-  return Boolean(
-    identity && identity === hermesSkillIdentity(join(path, name), name)
-  );
+  if (!identity) return false;
+  try {
+    return identity === installedFingerprint(join(path, name), name);
+  } catch {
+    return false;
+  }
+}
+
+function installedFingerprint(target: string, name: string): string | null {
+  const identity = hermesSkillIdentity(target, name);
+  return identity && JSON.stringify([identity, skillTreeHash(target)]);
 }
 
 function preview(profile: string, state: ProfileState): HermesSyncPreview {
@@ -184,11 +192,15 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   const existing = eligible.filter((name) => hasHermesSkill(path, name));
   const skippedSet = new Set(existing);
   const add = eligible.filter((name) => !skippedSet.has(name));
-  const ownedExcluded = excluded.filter((name) => removable(path, name, state));
-  const blocked = ownedExcluded.filter((name) =>
-    hasNestedHermesSkill(join(path, name))
+  const recorded = excluded.filter(
+    (name) =>
+      Object.hasOwn(state.installed, name) && existsSync(join(path, name))
   );
-  const remove = ownedExcluded.filter((name) => !blocked.includes(name));
+  const remove = recorded.filter(
+    (name) =>
+      removable(path, name, state) && !hasNestedHermesSkill(join(path, name))
+  );
+  const blocked = recorded.filter((name) => !remove.includes(name));
   const skipped = [...existing, ...blocked].sort();
   const plan = { add, excluded, remove, skipped };
   const token = createHash("sha256")
