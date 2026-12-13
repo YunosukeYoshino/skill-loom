@@ -8,6 +8,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +39,14 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
       mkdirSync(path, { recursive: true });
       writeFileSync(join(path, "SKILL.md"), `---\nname: ${name}\n---\n${body}`);
     }
-    const tracked = ["alpha", "beta", "gamma", "offline"];
+    const tracked = [
+      "alpha",
+      "beta",
+      "gamma",
+      "offline",
+      "too-large",
+      "too-many",
+    ];
     for (const name of tracked) writeSkill(join(root, "skills", name), name);
     for (const name of ["alpha", "beta", "gamma"])
       writeSkill(join(root, "active", name), name);
@@ -248,6 +256,24 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
         errors: [],
       });
     }
+
+    const tooLarge = join(root, "skills/too-large/resource");
+    writeFileSync(tooLarge, "");
+    truncateSync(tooLarge, 50 * 1024 * 1024 + 1);
+    for (let index = 0; index < 2000; index++)
+      writeFileSync(join(root, "skills/too-many", `file-${index}`), "");
+    for (const name of ["too-large", "too-many"])
+      writeSkill(join(root, "active", name), name);
+    const limits = await preview("default");
+    expect(limits).toMatchObject({
+      add: ["alpha", "beta", "gamma"],
+      notInstallable: ["too-large", "too-many"],
+    });
+    expect(await (await apply("default", limits.token)).json()).toEqual({
+      added: ["alpha", "beta", "gamma"],
+      removed: [],
+      errors: [],
+    });
   } finally {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];

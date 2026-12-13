@@ -17,7 +17,13 @@ import {
   visibleGlobalSkillNames,
   visibleInstalledNames,
 } from "./inventory";
-import { assertSkillName, skillTreeHash, writeSkillJson } from "./skill-files";
+import {
+  assertSkillName,
+  listSkillFiles,
+  skillTreeHash,
+  writeSkillJson,
+} from "./skill-files";
+import { resolveGlobalSkillSource } from "./skill-workspace";
 
 interface ProfileState {
   excluded: string[];
@@ -220,7 +226,24 @@ function installedFingerprint(target: string, name: string): string | null {
   return identity && JSON.stringify([identity, skillTreeHash(target)]);
 }
 
-function preview(profile: string, state: ProfileState): HermesSyncPreview {
+async function inspectAdditions(candidates: string[]) {
+  const add: string[] = [];
+  const notInstallable: string[] = [];
+  for (const name of candidates) {
+    try {
+      listSkillFiles(await resolveGlobalSkillSource(name));
+      add.push(name);
+    } catch {
+      notInstallable.push(name);
+    }
+  }
+  return { add, notInstallable };
+}
+
+async function preview(
+  profile: string,
+  state: ProfileState
+): Promise<HermesSyncPreview> {
   const path = profileSkillsDir(profile);
   const excluded = state.excluded;
   const excludedSet = new Set(excluded);
@@ -228,7 +251,9 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   const eligible = active.filter((name) => !excludedSet.has(name));
   const existing = eligible.filter((name) => hasHermesSkill(path, name));
   const skippedSet = new Set(existing);
-  const add = eligible.filter((name) => !skippedSet.has(name));
+  const additions = await inspectAdditions(
+    eligible.filter((name) => !skippedSet.has(name))
+  );
   const recorded = excluded.filter(
     (name) =>
       Object.hasOwn(state.installed, name) && existsSync(join(path, name))
@@ -239,7 +264,7 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   );
   const blocked = recorded.filter((name) => !remove.includes(name));
   const skipped = [...existing, ...blocked].sort();
-  const plan = { add, excluded, remove, skipped };
+  const plan = { ...additions, excluded, remove, skipped };
   const token = createHash("sha256")
     .update(
       JSON.stringify([
@@ -253,7 +278,7 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   return { ...plan, token };
 }
 
-export function previewHermesSync(profile: string): HermesSyncPreview {
+export function previewHermesSync(profile: string): Promise<HermesSyncPreview> {
   return preview(profile, profileState(readState(), profile));
 }
 
@@ -263,7 +288,7 @@ export function applyHermesSync(
 ): Promise<HermesSyncResult> {
   return withProfileWrite(profile, (state, save) =>
     withFileChanges(async (changes) => {
-      const plan = preview(profile, state);
+      const plan = await preview(profile, state);
       if (plan.token !== token)
         throw new AlreadyExistsError(
           "Hermes preview changed. Preview the changes again."

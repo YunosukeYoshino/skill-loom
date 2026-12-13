@@ -48,6 +48,10 @@ function HermesBulkProfile({ profile, l }: { profile: Profile; l: Localize }) {
       const preview = await api.previewHermesSync(profile.name);
       const details = [
         { label: l("追加", "To add"), names: preview.add },
+        {
+          label: l("インストール不可", "Not installable"),
+          names: preview.notInstallable,
+        },
         { label: l("除外", "Excluded"), names: preview.excluded },
         { label: l("削除", "To remove"), names: preview.remove },
         {
