@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { HermesSyncPreview, HermesSyncResult } from "@shared/api-types";
 import { activeDir, hermesStateFile } from "./config";
 import { AlreadyExistsError, ValueError } from "./errors";
@@ -64,8 +64,7 @@ async function withFileChanges<T>(
   return result;
 }
 
-function readState(): HermesState {
-  const path = hermesStateFile();
+function readState(path = hermesStateFile()): HermesState {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 }
 
@@ -85,6 +84,35 @@ export function hermesExclusions(): Record<string, string[]> {
 
 let writing = false;
 
+function saveProfile(
+  path: string,
+  profile: string,
+  expected: string,
+  current: ProfileState
+): void {
+  const lock = `${path}.lock`;
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw new AlreadyExistsError("Another Hermes change is being saved");
+    throw error;
+  }
+  try {
+    const latest = readState(path);
+    if (JSON.stringify(profileState(latest, profile)) !== expected)
+      throw new AlreadyExistsError("Hermes profile changed. Try again.");
+    writeSkillJson(path, { ...latest, [profile]: current });
+  } finally {
+    try {
+      rmdirSync(lock);
+    } catch (error) {
+      console.error("Could not release Hermes state lock", error);
+    }
+  }
+}
+
 async function withProfileWrite<T>(
   profile: string,
   run: (state: ProfileState, save: () => void) => T | Promise<T>
@@ -94,10 +122,11 @@ async function withProfileWrite<T>(
   writing = true;
   try {
     profileSkillsDir(profile);
-    const state = readState();
-    const current = profileState(state, profile);
+    const path = hermesStateFile();
+    const current = profileState(readState(path), profile);
+    const expected = JSON.stringify(current);
     return await run(current, () =>
-      writeSkillJson(hermesStateFile(), { ...state, [profile]: current })
+      saveProfile(path, profile, expected, current)
     );
   } finally {
     writing = false;

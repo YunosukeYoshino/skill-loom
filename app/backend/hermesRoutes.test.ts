@@ -188,6 +188,21 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
         .personal.excluded
     ).toEqual(["alpha", "beta", "gamma"]);
 
+    const installInFlight = request("work", "skills/offline", "POST");
+    const otherWriter = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "-e",
+        'import { setHermesExclusion } from "./domain/hermes-sync"; await setHermesExclusion("personal", "offline", true);',
+      ],
+      cwd: import.meta.dir,
+      env: process.env,
+    });
+    expect(otherWriter.stderr.toString()).toBe("");
+    expect(otherWriter.exitCode).toBe(0);
+    expect((await installInFlight).status).toBe(201);
+    expect((await preview("personal")).excluded).toContain("offline");
+
     if (process.getuid?.() !== 0) {
       expect((await request("personal", "skills/alpha", "POST")).status).toBe(
         201
