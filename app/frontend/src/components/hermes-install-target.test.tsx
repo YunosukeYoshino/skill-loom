@@ -9,16 +9,23 @@ test("renders independent Hermes profile switches from installed skill status", 
       <HermesInstallTarget
         name="demo"
         profiles={[
-          { name: "default", path: "~/.hermes/skills", skills: [] },
+          {
+            name: "default",
+            path: "~/.hermes/skills",
+            skills: [],
+            excluded: [],
+          },
           {
             name: "personal",
             path: "~/.hermes/profiles/personal/skills",
             skills: ["demo"],
+            excluded: [],
           },
           {
             name: "work",
             path: "~/.hermes/profiles/work/skills",
             skills: ["other"],
+            excluded: ["demo"],
           },
         ]}
         l={(_ja, en) => en}
@@ -34,4 +41,7 @@ test("renders independent Hermes profile switches from installed skill status", 
   expect(switches[2]).toContain('aria-label="Hermes Agent: work"');
   expect(switches[2]).not.toContain('checked=""');
   expect(markup).toContain("~/.hermes/profiles/personal/skills/demo");
+  expect(markup).toMatch(
+    /aria-label="Exclude from bulk sync: work"[^>]*checked=""/
+  );
 });

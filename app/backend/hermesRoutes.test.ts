@@ -1,0 +1,158 @@
+import { expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HermesSyncPreview } from "@shared/api-types";
+import { createHermesRoutes } from "./hermesRoutes";
+
+test("Hermes bulk sync previews persisted profile exclusions and only removes recorded installs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "loom-hermes-sync-"));
+  const settings = {
+    HERMES_HOME: join(root, "hermes"),
+    MY_SKILLS_CATALOG_DIR: root,
+    MY_SKILLS_CATALOG_EXPLICIT: "1",
+    MY_SKILLS_ACTIVE_DIR: join(root, "active"),
+    MY_SKILLS_ARCHIVE_DIR: join(root, "archive"),
+  };
+  const previous = Object.entries(settings).map(
+    ([key]) => [key, process.env[key]] as const
+  );
+  Object.assign(process.env, settings);
+  try {
+    const profiles = join(settings.HERMES_HOME, "profiles");
+    for (const profile of ["work", "personal"]) {
+      mkdirSync(join(profiles, profile), { recursive: true });
+      writeFileSync(join(profiles, profile, "config.yaml"), "{}");
+    }
+    function writeSkill(path: string, name: string, body = "") {
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "SKILL.md"), `---\nname: ${name}\n---\n${body}`);
+    }
+    const tracked = ["alpha", "beta", "gamma", "offline"];
+    for (const name of tracked) writeSkill(join(root, "skills", name), name);
+    for (const name of ["alpha", "beta", "gamma"])
+      writeSkill(join(root, "active", name), name);
+    writeFileSync(
+      join(root, "skills.lock.json"),
+      JSON.stringify({
+        version: 1,
+        custom: {
+          repo: "test/catalog",
+          skills: Object.fromEntries(
+            tracked.map((name) => [
+              name,
+              { repoPath: `skills/${name}`, category: "test" },
+            ])
+          ),
+        },
+        external: {},
+        vendor: {},
+      })
+    );
+    const personal = join(profiles, "personal", "skills");
+    const work = join(profiles, "work", "skills");
+    writeSkill(join(personal, "gamma"), "gamma", "manually installed");
+
+    const routes = createHermesRoutes();
+    async function request(
+      profile: string,
+      path: string,
+      method = "GET",
+      body?: object
+    ) {
+      return routes.request(`/profiles/${profile}/${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+    }
+    const preview = async (profile: string): Promise<HermesSyncPreview> =>
+      (await request(profile, "sync")).json();
+    const apply = (profile: string, token: string) =>
+      request(profile, "sync", "POST", { token });
+    const exclude = (profile: string, name: string) =>
+      request(profile, `exclusions/${name}`, "PUT", { excluded: true });
+
+    const initial = await preview("personal");
+    expect(initial).toMatchObject({
+      add: ["alpha", "beta"],
+      excluded: [],
+      skipped: ["gamma"],
+      remove: [],
+    });
+    expect(existsSync(join(personal, "alpha"))).toBe(false);
+    expect((await request("personal", "skills/beta", "DELETE")).status).toBe(
+      200
+    );
+    expect((await exclude("personal", "gamma")).status).toBe(200);
+    expect((await apply("personal", initial.token)).status).toBe(409);
+    const plan = await preview("personal");
+    expect(plan).toMatchObject({
+      add: ["alpha"],
+      excluded: ["beta", "gamma"],
+      remove: [],
+    });
+    expect(await (await apply("personal", plan.token)).json()).toEqual({
+      added: ["alpha"],
+      removed: [],
+      errors: [],
+    });
+    const workPlan = await preview("work");
+    expect(workPlan).toMatchObject({
+      add: ["alpha", "beta", "gamma"],
+      excluded: [],
+      remove: [],
+    });
+    expect(await (await apply("work", workPlan.token)).json()).toEqual({
+      added: ["alpha", "beta", "gamma"],
+      removed: [],
+      errors: [],
+    });
+    expect(readFileSync(join(personal, "gamma/SKILL.md"), "utf8")).toContain(
+      "manually installed"
+    );
+    expect(existsSync(join(personal, "beta"))).toBe(false);
+    expect(existsSync(join(work, "offline"))).toBe(false);
+
+    expect((await request("personal", "skills/beta", "POST")).status).toBe(201);
+    expect((await preview("personal")).excluded).toEqual(["gamma"]);
+    for (const name of ["alpha", "beta"])
+      expect((await exclude("personal", name)).status).toBe(200);
+    renameSync(join(personal, "beta"), join(root, "original-beta"));
+    writeSkill(join(personal, "beta"), "beta", "manually replaced");
+    const removal = await preview("personal");
+    expect(removal).toMatchObject({
+      add: [],
+      excluded: ["alpha", "beta", "gamma"],
+      remove: ["alpha"],
+    });
+    expect(await (await apply("personal", removal.token)).json()).toEqual({
+      added: [],
+      removed: ["alpha"],
+      errors: [],
+    });
+    expect(existsSync(join(personal, "alpha"))).toBe(false);
+    expect(readFileSync(join(personal, "beta/SKILL.md"), "utf8")).toContain(
+      "manually replaced"
+    );
+    expect(existsSync(join(work, "alpha/SKILL.md"))).toBe(true);
+    expect(
+      JSON.parse(readFileSync(join(root, ".hermes-skills.json"), "utf8"))
+        .personal.excluded
+    ).toEqual(["alpha", "beta", "gamma"]);
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

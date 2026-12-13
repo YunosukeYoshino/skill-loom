@@ -49,6 +49,10 @@ export function ignoreFile(): string {
   return catalogFile("MY_SKILLS_IGNORE_FILE", ".skills-ignore.json");
 }
 
+export function hermesStateFile(): string {
+  return catalogFile("MY_SKILLS_HERMES_STATE_FILE", ".hermes-skills.json");
+}
+
 /** skills CLI 側の lock。my-skills の inventory lock とは別物なので取り違えない。 */
 export function globalLockFile(): string {
   return envPath(

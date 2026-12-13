@@ -96,7 +96,7 @@ export function hermesProfileDirs(): { name: string; path: string }[] {
   ];
 }
 
-function profileSkillsDir(profile: string): string {
+export function profileSkillsDir(profile: string): string {
   const root = hermesRoot();
   if (profile === "default") return join(root, "skills");
   const profiles = join(root, "profiles");
@@ -167,6 +167,18 @@ function reserveDestination(skillsDir: string, name: string): string {
   return target;
 }
 
+export function hasHermesSkill(destination: string, name: string): boolean {
+  return (
+    !!lstatSync(join(destination, name), { throwIfNoEntry: false }) ||
+    !!existingHermesSkill(destination, name)
+  );
+}
+
+function isCanonicalHermesPath(path: string): boolean {
+  const root = hermesRoot();
+  return realpathSync(path) === join(realpathSync(root), relative(root, path));
+}
+
 export async function installHermesSkill(
   name: string,
   profile: string
@@ -179,7 +191,15 @@ export async function installHermesSkill(
   if (existing)
     throw new AlreadyExistsError(`Hermes skill already exists: ${existing}`);
   const source = await resolveGlobalSkillSource(name);
-  const target = reserveDestination(profileSkillsDir(profile), name);
+  const skillsDir = profileSkillsDir(profile);
+  for (let path = skillsDir; path !== hermesRoot(); path = dirname(path)) {
+    if (
+      lstatSync(path, { throwIfNoEntry: false }) &&
+      !isCanonicalHermesPath(path)
+    )
+      throw new AlreadyExistsError(`Not safe to install Hermes skill: ${name}`);
+  }
+  const target = reserveDestination(skillsDir, name);
   try {
     copySkillTree(source, target);
     syncSkillMdName(join(target, "SKILL.md"), name);
@@ -189,19 +209,32 @@ export async function installHermesSkill(
   }
 }
 
-export function uninstallHermesSkill(name: string, profile: string): void {
-  assertSkillName(name);
-  const root = hermesRoot();
-  const target = join(profileSkillsDir(profile), name);
+export function hermesSkillIdentity(
+  target: string,
+  name: string
+): string | null {
   const directory = lstatSync(target, { throwIfNoEntry: false });
-  if (!directory) return;
   const doc = join(target, "SKILL.md");
   if (
-    !directory.isDirectory() ||
-    realpathSync(target) !== join(realpathSync(root), relative(root, target)) ||
+    !directory?.isDirectory() ||
+    !isCanonicalHermesPath(target) ||
     !lstatSync(doc, { throwIfNoEntry: false })?.isFile() ||
     !hasDeclaredSkillName(doc, name)
   )
+    return null;
+  return JSON.stringify([
+    target,
+    directory.dev,
+    directory.ino,
+    directory.birthtimeMs,
+  ]);
+}
+
+export function uninstallHermesSkill(name: string, profile: string): void {
+  assertSkillName(name);
+  const target = join(profileSkillsDir(profile), name);
+  if (!lstatSync(target, { throwIfNoEntry: false })) return;
+  if (!hermesSkillIdentity(target, name))
     throw new AlreadyExistsError(`Not safe to remove Hermes skill: ${name}`);
   rmSync(target, { recursive: true });
 }

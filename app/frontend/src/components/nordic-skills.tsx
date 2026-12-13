@@ -7,7 +7,7 @@ import { useT, useUiSettings } from "@/settings/react";
 import { useLoomFilter } from "./lists";
 import { Button, Message } from "./ui";
 import { useConfirm } from "./dialog";
-import { HermesInstallTarget } from "./hermes-install-target";
+import { HermesBulkSync, HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 
 type Props = {
@@ -191,6 +191,7 @@ export function NordicSkills({
         ))}
         <small>{t("global.syncHelp")}</small>
       </div>
+      <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
       <form
         id="global-projection"
         onSubmit={(event) => {
