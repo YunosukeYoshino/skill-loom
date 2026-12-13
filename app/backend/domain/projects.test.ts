@@ -121,6 +121,11 @@ test("a managed skill with its expected dangling link can be restored", () => {
   registerProject("work", project, "work");
   syncProject("work", lock);
   rmSync(join(project, ".agents/skills/alpha"), { recursive: true });
+  expect(projectStatus("work", lock).skills[0]).toMatchObject({
+    state: "missing",
+    available: true,
+    locations: [".claude/skills/alpha"],
+  });
   expect(projectStatus("work", lock).plan[0]?.reason).not.toBe(
     "unsafe project skill"
   );

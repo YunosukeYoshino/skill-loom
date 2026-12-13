@@ -120,6 +120,20 @@ textarea {
   font-weight: 600;
   box-shadow: 0 1px 2px #0f172a0a;
 }
+.workbench-project-row,
+.workbench-sidebar nav .workbench-project-row {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.workbench-project-add,
+.workbench-sidebar nav .workbench-project-add {
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+}
+.workbench-sidebar nav .workbench-project-row svg {
+  display: block;
+}
 .workbench-sidebar nav svg,
 .workbench-sidebar nav a > i,
 .workbench-sidebar nav a > span > span {
@@ -389,6 +403,21 @@ textarea {
   line-height: 17px;
   color: #5b6778;
 }
+.nordic-table .nordic-skill-summary,
+.nordic-table .nordic-skill-subtitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nordic-skill-subtitle {
+  color: var(--muted);
+  font: 11px var(--font-mono);
+}
+.nordic-skill-full-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .nordic-table .mono {
   font: 11px var(--font-mono);
 }
@@ -427,17 +456,17 @@ textarea {
 }
 .nordic-state {
   display: flex;
-  width: 148px;
+  width: max-content;
   padding: 2px;
   border-radius: 6px;
   background: #edf1f7;
 }
 .nordic-state label {
-  flex: 1;
-  text-align: center;
-  padding: 3px 5px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
   border-radius: 4px;
-  font-size: 10.5px;
   color: #64748b;
   cursor: pointer;
 }
@@ -445,7 +474,10 @@ textarea {
   background: white;
   color: var(--ink);
   box-shadow: 0 1px 2px #0f172a14;
-  font-weight: 500;
+}
+.nordic-state label:hover:not(:has(:disabled, :checked)) {
+  background: var(--surface);
+  color: var(--ink);
 }
 .nordic-state input {
   position: absolute;
@@ -470,6 +502,46 @@ textarea {
   padding: 20px;
   border-left: 1px solid var(--border);
   background: #f7f9fb;
+}
+.nordic-project-skill-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 32%);
+}
+.nordic-project-skill-inspector {
+  min-width: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.nordic-table .nordic-project-skill-included,
+.nordic-table .nordic-project-skill-operations {
+  padding-inline: 6px;
+}
+.nordic-project-skill-badge {
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #edf1f7;
+  color: #475569;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.nordic-project-skill-action {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 32px;
+  border-radius: 4px;
+  color: #475569;
+}
+.nordic-project-skill-action:not(:disabled) {
+  cursor: pointer;
+}
+.nordic-project-skill-action:hover:not(:disabled) {
+  background: #edf1f7;
+  color: var(--ink);
+}
+.nordic-project-skill-action:disabled {
+  opacity: 0.38;
 }
 .nordic-skill-inspector header {
   display: flex;
@@ -907,6 +979,7 @@ textarea {
 }
 @media (max-width: 900px) {
   .nordic-skill-body,
+  .nordic-project-skill-body,
   .workbench-body.has-drawer {
     display: block;
   }
@@ -914,6 +987,9 @@ textarea {
   .workbench-inspector {
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+  .nordic-project-skill-inspector {
+    max-height: none;
   }
   .workbench-actions > label {
     width: 160px;
@@ -975,9 +1051,6 @@ textarea {
   }
   .nordic-sources .nordic-table th:last-child {
     width: 30%;
-  }
-  .nordic-state {
-    width: 135px;
   }
   .nordic-source-summary > div {
     grid-template-columns: minmax(0, 1fr) auto;
