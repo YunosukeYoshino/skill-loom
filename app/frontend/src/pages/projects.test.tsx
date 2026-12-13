@@ -12,6 +12,30 @@ import type { Project } from "@shared/project-types";
 import { UiSettingsProvider } from "@/settings/react";
 import { ProjectsPage } from "./projects";
 
+test("project name input patterns use valid Unicode Sets syntax", async () => {
+  const source = await Bun.file(
+    new URL("./projects.tsx", import.meta.url)
+  ).text();
+  const patterns = [...source.matchAll(/\bpattern="([^"]+)"/g)];
+  expect(patterns.length).toBeGreaterThan(0);
+  for (const [, pattern] of patterns) {
+    const projectName = new RegExp(`^(?:${pattern})$`, "v");
+    for (const valid of ["a", "0", "my-project", "a" + "-".repeat(62) + "z"]) {
+      expect(projectName.test(valid)).toBe(true);
+    }
+    for (const invalid of [
+      "",
+      "-project",
+      "project-",
+      "My-project",
+      "a_b",
+      "a".repeat(65),
+    ]) {
+      expect(projectName.test(invalid)).toBe(false);
+    }
+  }
+});
+
 async function renderProjects(projects: Project[]) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(["projects"], {

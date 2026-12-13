@@ -348,7 +348,7 @@ export function ProjectsPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
-                  pattern="[a-z0-9][a-z0-9-]*"
+                  pattern="[a-z0-9](?:[a-z0-9\-]{0,62}[a-z0-9])?"
                   className={registrationField}
                 />
               </label>
