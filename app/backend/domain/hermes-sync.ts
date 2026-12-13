@@ -73,13 +73,19 @@ function profileState(state: HermesState, profile: string): ProfileState {
   return state[profile];
 }
 
-export function hermesExclusions(): Record<string, string[]> {
-  return Object.fromEntries(
-    Object.entries(readState()).map(([profile, state]) => [
-      profile,
-      state.excluded,
-    ])
-  );
+export function hermesProfileState() {
+  const state = readState();
+  return (profile: string, path: string, skills: string[]) => {
+    const current = profileState(state, profile);
+    return {
+      excluded: current.excluded,
+      managed: skills.filter(
+        (name) =>
+          removable(path, name, current) &&
+          !hasNestedHermesSkill(join(path, name))
+      ),
+    };
+  };
 }
 
 let writing = false;
@@ -177,7 +183,9 @@ function stageRemoval(
   state: ProfileState,
   changes: HermesChange[]
 ) {
-  const removal = stageHermesRemoval(name, profile);
+  const removal = stageHermesRemoval(name, profile, () =>
+    removable(profileSkillsDir(profile), name, state)
+  );
   if (removal) changes.push(removal);
   delete state.installed[name];
 }

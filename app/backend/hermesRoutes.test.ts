@@ -83,6 +83,14 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
     const exclude = (profile: string, name: string, excluded = true) =>
       request(profile, `exclusions/${name}`, "PUT", { excluded });
 
+    expect((await request("personal", "skills/gamma", "DELETE")).status).toBe(
+      409
+    );
+    expect(readFileSync(join(personal, "gamma/SKILL.md"), "utf8")).toContain(
+      "manually installed"
+    );
+    expect((await preview("personal")).excluded).toEqual([]);
+
     const initial = await preview("personal");
     expect(initial).toMatchObject({
       add: ["alpha", "beta"],
@@ -171,6 +179,7 @@ test("Hermes bulk sync previews persisted profile exclusions and only removes re
     );
     const edited = join(work, "beta/SKILL.md");
     writeFileSync(edited, readFileSync(edited, "utf8") + "\nlocal edits\n");
+    expect((await request("work", "skills/beta", "DELETE")).status).toBe(409);
     expect((await exclude("work", "beta")).status).toBe(200);
     const editedPlan = await preview("work");
     expect(editedPlan).toMatchObject({

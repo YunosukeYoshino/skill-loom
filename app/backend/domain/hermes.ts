@@ -253,7 +253,11 @@ export function hasNestedHermesSkill(target: string): boolean {
   return false;
 }
 
-export function stageHermesRemoval(name: string, profile: string) {
+export function stageHermesRemoval(
+  name: string,
+  profile: string,
+  isOwned: () => boolean
+) {
   assertSkillName(name);
   const target = join(profileSkillsDir(profile), name);
   if (!lstatSync(target, { throwIfNoEntry: false })) return;
@@ -262,6 +266,10 @@ export function stageHermesRemoval(name: string, profile: string) {
   if (hasNestedHermesSkill(target))
     throw new AlreadyExistsError(
       `Hermes skill contains another skill: ${name}`
+    );
+  if (!isOwned())
+    throw new AlreadyExistsError(
+      `Hermes skill was not installed by Skill Loom or has changed: ${name}`
     );
   const backup = mkdtempSync(join(dirname(target), ".loom-removal-"));
   const staged = join(backup, name);

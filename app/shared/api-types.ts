@@ -39,6 +39,7 @@ export type WorkbenchMetadata = {
     path: string;
     skills: string[];
     excluded: string[];
+    managed: string[];
   }[];
   globalCount: number;
   sourceCount: number;
