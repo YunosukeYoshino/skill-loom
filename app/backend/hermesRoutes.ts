@@ -37,8 +37,8 @@ export function createHermesRoutes() {
     await setHermesExclusion(profile, name, body.excluded);
     return c.json({ excluded: body.excluded });
   });
-  app.get("/profiles/:profile/sync", (c) =>
-    c.json(previewHermesSync(c.req.param("profile")))
+  app.get("/profiles/:profile/sync", async (c) =>
+    c.json(await previewHermesSync(c.req.param("profile")))
   );
   app.post("/profiles/:profile/sync", async (c) => {
     const body = await c.req.json().catch(() => null);

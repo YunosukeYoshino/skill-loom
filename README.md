@@ -35,7 +35,7 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 
 State-changing commands print their targets and require confirmation. Use `--yes` only after reviewing the selected Catalog and target names.
 
-To install a skill in Hermes Agent, select it in **Global skills** and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove that profile's copy. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`.
+To install a skill in Hermes Agent, select it in **Global skills** and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove that profile's copy. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`. Hermes controls appear only when the home directory already exists.
 
 Under **Hermes Agent bulk sync**, preview and apply the saved Global Active skills to one profile at a time. Each profile has its own **Exclude from bulk sync** settings, stored in the Catalog's `.hermes-skills.json`. Turning a skill's install switch off also excludes it; turning it on clears the exclusion. Bulk sync skips existing skills and removes excluded copies only when the same installation was recorded by Skill Loom. Copies made before this feature are left alone by bulk sync.
 

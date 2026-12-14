@@ -49,6 +49,7 @@ export type WorkbenchMetadata = {
 
 export interface HermesSyncPreview {
   add: string[];
+  notInstallable: string[];
   excluded: string[];
   remove: string[];
   skipped: string[];

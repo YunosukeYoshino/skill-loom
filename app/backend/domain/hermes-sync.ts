@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import type { HermesSyncPreview, HermesSyncResult } from "@shared/api-types";
 import { activeDir, hermesStateFile } from "./config";
 import { AlreadyExistsError, ValueError } from "./errors";
@@ -10,6 +11,7 @@ import {
   hermesSkillIdentity,
   installHermesSkill,
   profileSkillsDir,
+  resolvedHermesHome,
   stageHermesRemoval,
 } from "./hermes";
 import {
@@ -17,7 +19,15 @@ import {
   visibleGlobalSkillNames,
   visibleInstalledNames,
 } from "./inventory";
-import { assertSkillName, skillTreeHash, writeSkillJson } from "./skill-files";
+import {
+  assertSkillFileLimits,
+  assertSkillName,
+  listSkillFiles,
+  skillTreeHash,
+  writeSkillJson,
+} from "./skill-files";
+import { resolveGlobalSkillSource } from "./skill-workspace";
+import { rewriteSkillMdName } from "./skillMd";
 
 interface ProfileState {
   excluded: string[];
@@ -64,8 +74,100 @@ async function withFileChanges<T>(
   return result;
 }
 
+function profileKey(profile: string, home = resolvedHermesHome()): string {
+  return JSON.stringify([home, profile]);
+}
+
+function canonicalLegacyTarget(profile: string, name: string, target: string) {
+  if (!isAbsolute(target)) return null;
+  const skills = dirname(target);
+  const home =
+    profile === "default" ? dirname(skills) : dirname(dirname(dirname(skills)));
+  const relativeSkills =
+    profile === "default" ? ["skills"] : ["profiles", profile, "skills"];
+  if (target !== join(home, ...relativeSkills, name)) return null;
+  const resolved = resolvedHermesHome(home);
+  return { home: resolved, target: join(resolved, ...relativeSkills, name) };
+}
+
+function legacyInstallation(
+  profile: string,
+  name: string,
+  fingerprint: string
+) {
+  try {
+    const value: unknown = JSON.parse(fingerprint);
+    if (!Array.isArray(value)) return null;
+    const hasHash = value.length === 2 && typeof value[0] === "string";
+    const identity: unknown = hasHash ? JSON.parse(value[0]) : value;
+    if (!Array.isArray(identity) || typeof identity[0] !== "string")
+      return null;
+    const canonical = canonicalLegacyTarget(profile, name, identity[0]);
+    if (!canonical) return null;
+    const canonicalIdentity = [canonical.target, ...identity.slice(1)];
+    return {
+      home: canonical.home,
+      fingerprint: JSON.stringify(
+        hasHash
+          ? [JSON.stringify(canonicalIdentity), value[1]]
+          : canonicalIdentity
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function legacyInstallsByHome(
+  profile: string,
+  legacy: ProfileState,
+  defaultHome: string
+) {
+  const installs = new Map<string, [string, string][]>();
+  for (const [name, fingerprint] of Object.entries(legacy.installed)) {
+    const install = legacyInstallation(profile, name, fingerprint);
+    const home = install?.home ?? defaultHome;
+    const entries = installs.get(home) ?? [];
+    entries.push([name, install?.fingerprint ?? fingerprint]);
+    installs.set(home, entries);
+  }
+  return installs;
+}
+
+function migrateProfile(
+  state: HermesState,
+  profile: string,
+  legacy: ProfileState
+): void {
+  const defaultHome = resolvedHermesHome(join(homedir(), ".hermes"));
+  const installs = legacyInstallsByHome(profile, legacy, defaultHome);
+  const exclusionHome =
+    (installs.size === 1 ? installs.keys().next().value : undefined) ??
+    defaultHome;
+  if (!installs.has(exclusionHome)) installs.set(exclusionHome, []);
+  for (const [home, entries] of installs) {
+    const key = profileKey(profile, home);
+    const scoped = state[key];
+    state[key] = {
+      excluded:
+        scoped?.excluded ?? (home === exclusionHome ? legacy.excluded : []),
+      installed: { ...Object.fromEntries(entries), ...scoped?.installed },
+    };
+  }
+}
+
 function readState(path = hermesStateFile()): HermesState {
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  if (!existsSync(path)) return {};
+  const entries = Object.entries<HermesState[string]>(
+    JSON.parse(readFileSync(path, "utf8"))
+  );
+  const scoped = Object.fromEntries(
+    entries.filter(([key]) => key.startsWith("["))
+  );
+  for (const [key, legacy] of entries) {
+    if (!key.startsWith("[")) migrateProfile(scoped, key, legacy);
+  }
+  return scoped;
 }
 
 function profileState(state: HermesState, profile: string): ProfileState {
@@ -76,7 +178,7 @@ function profileState(state: HermesState, profile: string): ProfileState {
 export function hermesProfileState() {
   const state = readState();
   return (profile: string, path: string, skills: string[]) => {
-    const current = profileState(state, profile);
+    const current = profileState(state, profileKey(profile));
     return {
       excluded: current.excluded,
       managed: skills.filter(
@@ -129,11 +231,10 @@ async function withProfileWrite<T>(
   try {
     profileSkillsDir(profile);
     const path = hermesStateFile();
-    const current = profileState(readState(path), profile);
+    const key = profileKey(profile);
+    const current = profileState(readState(path), key);
     const expected = JSON.stringify(current);
-    return await run(current, () =>
-      saveProfile(path, profile, expected, current)
-    );
+    return await run(current, () => saveProfile(path, key, expected, current));
   } finally {
     writing = false;
   }
@@ -220,7 +321,38 @@ function installedFingerprint(target: string, name: string): string | null {
   return identity && JSON.stringify([identity, skillTreeHash(target)]);
 }
 
-function preview(profile: string, state: ProfileState): HermesSyncPreview {
+async function inspectAdditions(candidates: string[]) {
+  const add: string[] = [];
+  const notInstallable: string[] = [];
+  for (const name of candidates) {
+    try {
+      const source = await resolveGlobalSkillSource(name);
+      const files = listSkillFiles(source);
+      const rewritten = rewriteSkillMdName(
+        readFileSync(join(source, "SKILL.md"), "utf8"),
+        name
+      );
+      if (rewritten !== null) {
+        const rewrittenSize = Buffer.byteLength(rewritten);
+        const bytes = files.reduce(
+          (sum, file) =>
+            sum + (file.path === "SKILL.md" ? rewrittenSize : file.size),
+          0
+        );
+        assertSkillFileLimits(files.length, bytes);
+      }
+      add.push(name);
+    } catch {
+      notInstallable.push(name);
+    }
+  }
+  return { add, notInstallable };
+}
+
+async function preview(
+  profile: string,
+  state: ProfileState
+): Promise<HermesSyncPreview> {
   const path = profileSkillsDir(profile);
   const excluded = state.excluded;
   const excludedSet = new Set(excluded);
@@ -228,7 +360,9 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   const eligible = active.filter((name) => !excludedSet.has(name));
   const existing = eligible.filter((name) => hasHermesSkill(path, name));
   const skippedSet = new Set(existing);
-  const add = eligible.filter((name) => !skippedSet.has(name));
+  const additions = await inspectAdditions(
+    eligible.filter((name) => !skippedSet.has(name))
+  );
   const recorded = excluded.filter(
     (name) =>
       Object.hasOwn(state.installed, name) && existsSync(join(path, name))
@@ -239,7 +373,7 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   );
   const blocked = recorded.filter((name) => !remove.includes(name));
   const skipped = [...existing, ...blocked].sort();
-  const plan = { add, excluded, remove, skipped };
+  const plan = { ...additions, excluded, remove, skipped };
   const token = createHash("sha256")
     .update(
       JSON.stringify([
@@ -253,8 +387,8 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   return { ...plan, token };
 }
 
-export function previewHermesSync(profile: string): HermesSyncPreview {
-  return preview(profile, profileState(readState(), profile));
+export function previewHermesSync(profile: string): Promise<HermesSyncPreview> {
+  return preview(profile, profileState(readState(), profileKey(profile)));
 }
 
 export function applyHermesSync(
@@ -263,7 +397,7 @@ export function applyHermesSync(
 ): Promise<HermesSyncResult> {
   return withProfileWrite(profile, (state, save) =>
     withFileChanges(async (changes) => {
-      const plan = preview(profile, state);
+      const plan = await preview(profile, state);
       if (plan.token !== token)
         throw new AlreadyExistsError(
           "Hermes preview changed. Preview the changes again."

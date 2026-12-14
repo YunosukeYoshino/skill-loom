@@ -115,7 +115,7 @@ test_ui_rebuilds_frontend_with_old_api_version() {
   cp -R app/frontend/{src,public,index.html,package.json,tsconfig.json,vite.config.ts} "$frontend/"
   ln -s "$REPO_ROOT/node_modules" "$engine/node_modules"
   ln -s "$REPO_ROOT/app/frontend/node_modules" "$frontend/node_modules"
-  printf '%s\n' '<!doctype html><meta name="skill-loom-api-version" content="2" /><title>Old Skill Loom UI</title>' >"$frontend/dist/index.html"
+  printf '%s\n' '<!doctype html><meta name="skill-loom-api-version" content="3" /><title>Old Skill Loom UI</title>' >"$frontend/dist/index.html"
 
   (
     unset MY_SKILLS_VITE
@@ -133,7 +133,7 @@ test_ui_rebuilds_frontend_with_old_api_version() {
 
   local html
   html=$(curl -fsS "http://localhost:${port}/external-sources") || html=""
-  assert_contains "$html" 'name="skill-loom-api-version" content="3"' \
+  assert_contains "$html" 'name="skill-loom-api-version" content="4"' \
     && assert_contains "$html" 'src="/assets/' \
     && pass "test_ui_rebuilds_frontend_with_old_api_version: launcher serves the rebuilt static UI" \
     || fail "test_ui_rebuilds_frontend_with_old_api_version: launcher served outdated or unbuilt HTML"

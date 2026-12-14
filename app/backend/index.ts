@@ -109,7 +109,7 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 const FRONTEND_DIR = join(REPO_ROOT, "app", "frontend");
 const DIST_DIR = join(FRONTEND_DIR, "dist");
 const PUBLIC_DIR = join(FRONTEND_DIR, "public");
-const FRONTEND_API_MARKER = 'name="skill-loom-api-version" content="3"';
+const FRONTEND_API_MARKER = 'name="skill-loom-api-version" content="4"';
 
 /** プロキシ時に転送してはいけないヘッダ。fetch が本文を解凍済みなので長さ系も落とす。 */
 const HOP_BY_HOP = new Set([
