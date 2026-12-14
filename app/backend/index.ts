@@ -941,7 +941,7 @@ app.get("/api/ogp/:source{.+}", async (c) => {
   }
   try {
     return jsonResponse(
-      { ...(await fetchOgp(ownerRepo)), source: ownerRepo },
+      { ...(await fetchOgp(ownerRepo, c.req.raw.signal)), source: ownerRepo },
       200
     );
   } catch (error) {

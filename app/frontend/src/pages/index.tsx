@@ -115,13 +115,67 @@ function InstallFailure({
   );
 }
 
-function useOgp(source: string) {
+function useOgp(source: string, enabled = true) {
   return useQuery({
     queryKey: ["ogp", source],
-    queryFn: () => api.ogp(source),
+    queryFn: ({ signal }) => api.ogp(source, signal),
+    enabled,
     staleTime: 60 * 60 * 1000,
     retry: false,
   });
+}
+
+const viewportCallbacks = new WeakMap<Element, () => void>();
+let sharedViewportObserver: IntersectionObserver | null = null;
+
+function getViewportObserver(): IntersectionObserver | null {
+  if (typeof IntersectionObserver === "undefined") return null;
+  if (!sharedViewportObserver) {
+    sharedViewportObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const onVisible = viewportCallbacks.get(entry.target);
+          if (onVisible) {
+            viewportCallbacks.delete(entry.target);
+            sharedViewportObserver?.unobserve(entry.target);
+            onVisible();
+          }
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+  }
+  return sharedViewportObserver;
+}
+
+/**
+ * 画面内（±200px）に入ったタイミングで一度だけ true になる。
+ * External sources が 80 件あるときに画面外のカードまで一斉に /api/ogp を
+ * 叩いてブラウザの 6 並列接続枠を枯渇させないため、共有 Observer で遅延起動する。
+ */
+function useInViewport<T extends Element>() {
+  const ref = useRef<T | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (visible) return;
+    const node = ref.current;
+    if (!node) return;
+    const observer = getViewportObserver();
+    if (!observer) {
+      setVisible(true);
+      return;
+    }
+    viewportCallbacks.set(node, () => setVisible(true));
+    observer.observe(node);
+    return () => {
+      viewportCallbacks.delete(node);
+      observer.unobserve(node);
+    };
+  }, [visible]);
+
+  return [ref, visible] as const;
 }
 
 function SegmentedControl<T extends string>({
@@ -256,8 +310,14 @@ const viewModeOptions = (t: ReturnType<typeof useT>) => [
   { value: "list" as const, label: t("view.list"), icon: listIcon },
 ];
 
-function SourceThumbnail({ source }: { source: string }) {
-  const q = useOgp(source);
+function SourceThumbnail({
+  source,
+  enabled = true,
+}: {
+  source: string;
+  enabled?: boolean;
+}) {
+  const q = useOgp(source, enabled);
   return (
     <div className="nordic-source-thumb">
       {q.data?.image ? (
@@ -2070,6 +2130,57 @@ function SourceAction({
   );
 }
 
+function SourceCard({
+  src,
+  pinned,
+  pinsQuery,
+  l,
+  busy,
+  onPull,
+}: {
+  src: SourceRow;
+  pinned: boolean;
+  pinsQuery: SourcePinsQuery;
+  l: (ja: string, en: string) => string;
+  busy: boolean;
+  onPull: (source: string) => void;
+}) {
+  const t = useT();
+  const [cardRef, visible] = useInViewport<HTMLLIElement>();
+  return (
+    <li ref={cardRef} className="nordic-source-card">
+      <PinToggle source={src.source} />
+      <Link
+        className="nordic-source-card-link"
+        to="/external-sources/$source"
+        params={{ source: src.source }}
+      >
+        <SourceThumbnail source={src.source} enabled={visible} />
+        <div className="nordic-source-card-body">
+          <strong>{src.source}</strong>
+          <small className="nordic-source-sha nordic-source-card-sha mono">
+            <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
+          </small>
+          <SourceDescription
+            source={src.source}
+            fallback={src.skills.join(", ")}
+            enabled={visible}
+          />
+        </div>
+      </Link>
+      <footer className="nordic-source-card-footer">
+        <span className="mono">
+          {t("sources.imported", { count: src.skills.length })}
+        </span>
+        <span className="mono" style={{ color: sourceStatusColor(src) }}>
+          {sourceStatusText(t, src, pinned)}
+        </span>
+        <SourceAction src={src} busy={busy} onPull={onPull} />
+      </footer>
+    </li>
+  );
+}
+
 function SourceGrid({
   sources,
   pinnedSources,
@@ -2089,37 +2200,63 @@ function SourceGrid({
   return (
     <ul className="nordic-source-grid" aria-label={t("sources.registered")}>
       {sources.map((src) => (
-        <li key={src.source} className="nordic-source-card">
-          <PinToggle source={src.source} />
-          <Link
-            className="nordic-source-card-link"
-            to="/external-sources/$source"
-            params={{ source: src.source }}
-          >
-            <SourceThumbnail source={src.source} />
-            <div className="nordic-source-card-body">
-              <strong>{src.source}</strong>
-              <small className="nordic-source-sha nordic-source-card-sha mono">
-                <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
-              </small>
-              <SourceDescription
-                source={src.source}
-                fallback={src.skills.join(", ")}
-              />
-            </div>
-          </Link>
-          <footer className="nordic-source-card-footer">
-            <span className="mono">
-              {t("sources.imported", { count: src.skills.length })}
-            </span>
-            <span className="mono" style={{ color: sourceStatusColor(src) }}>
-              {sourceStatusText(t, src, pinnedSources.includes(src.source))}
-            </span>
-            <SourceAction src={src} busy={busy} onPull={onPull} />
-          </footer>
-        </li>
+        <SourceCard
+          key={src.source}
+          src={src}
+          pinned={pinnedSources.includes(src.source)}
+          pinsQuery={pinsQuery}
+          l={l}
+          busy={busy}
+          onPull={onPull}
+        />
       ))}
     </ul>
+  );
+}
+
+function SourceTableRow({
+  src,
+  pinned,
+  pinsQuery,
+  l,
+  busy,
+  onPull,
+}: {
+  src: SourceRow;
+  pinned: boolean;
+  pinsQuery: SourcePinsQuery;
+  l: (ja: string, en: string) => string;
+  busy: boolean;
+  onPull: (source: string) => void;
+}) {
+  const t = useT();
+  const [rowRef, visible] = useInViewport<HTMLTableRowElement>();
+  return (
+    <tr ref={rowRef}>
+      <td className="relative pr-10">
+        <Link to="/external-sources/$source" params={{ source: src.source }}>
+          <strong>{src.source}</strong>
+        </Link>
+        <small className="nordic-source-sha mono">
+          <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
+        </small>
+        <SourceDescription
+          source={src.source}
+          fallback={src.skills.join(", ")}
+          enabled={visible}
+        />
+        <PinToggle source={src.source} />
+      </td>
+      <td className="mono">
+        {t("sources.imported", { count: src.skills.length })}
+      </td>
+      <td className="mono" style={{ color: sourceStatusColor(src) }}>
+        {sourceStatusText(t, src, pinned)}
+      </td>
+      <td style={{ textAlign: "right" }}>
+        <SourceAction src={src} busy={busy} onPull={onPull} />
+      </td>
+    </tr>
   );
 }
 
@@ -2361,48 +2498,15 @@ export function ExternalSourcesPage() {
             </thead>
             <tbody>
               {visible.map((src) => (
-                <tr key={src.source}>
-                  <td className="relative pr-10">
-                    <Link
-                      to="/external-sources/$source"
-                      params={{ source: src.source }}
-                    >
-                      <strong>{src.source}</strong>
-                    </Link>
-                    <small className="nordic-source-sha mono">
-                      <SourcePinLabel
-                        query={pinsQuery}
-                        source={src.source}
-                        l={l}
-                      />
-                    </small>
-                    <SourceDescription
-                      source={src.source}
-                      fallback={src.skills.join(", ")}
-                    />
-                    <PinToggle source={src.source} />
-                  </td>
-                  <td className="mono">
-                    {t("sources.imported", { count: src.skills.length })}
-                  </td>
-                  <td
-                    className="mono"
-                    style={{ color: sourceStatusColor(src) }}
-                  >
-                    {sourceStatusText(
-                      t,
-                      src,
-                      settings.pinnedSources.includes(src.source)
-                    )}
-                  </td>
-                  <td style={{ textAlign: "right" }}>
-                    <SourceAction
-                      src={src}
-                      busy={busy}
-                      onPull={(source) => updateAll.mutate(source)}
-                    />
-                  </td>
-                </tr>
+                <SourceTableRow
+                  key={src.source}
+                  src={src}
+                  pinned={settings.pinnedSources.includes(src.source)}
+                  pinsQuery={pinsQuery}
+                  l={l}
+                  busy={busy}
+                  onPull={(source) => updateAll.mutate(source)}
+                />
               ))}
             </tbody>
           </table>
@@ -2446,16 +2550,13 @@ export function ExternalSourcesPage() {
 function SourceDescription({
   source,
   fallback,
+  enabled = true,
 }: {
   source: string;
   fallback: string;
+  enabled?: boolean;
 }) {
-  const metadata = useQuery({
-    queryKey: ["ogp", source],
-    queryFn: () => api.ogp(source),
-    staleTime: 30 * 60 * 1000,
-    retry: false,
-  });
+  const metadata = useOgp(source, enabled);
   return <p>{metadata.data?.description || fallback}</p>;
 }
 /** source ごと外す。何が外れて何が残るかを確認ダイアログに並べてから実行する。 */

@@ -76,4 +76,27 @@ describe("fetchOgp", () => {
     const result = await fetchOgp("owner/ok");
     expect(result.image).toBe("https://opengraph.githubassets.com/1/owner/ok");
   });
+
+  test("caller の AbortSignal が中断されたら upstream fetch も中断する", async () => {
+    let observedSignal: AbortSignal | undefined;
+    globalThis.fetch = (async (
+      _url: string | URL | Request,
+      init?: RequestInit
+    ) => {
+      observedSignal = init?.signal ?? undefined;
+      return await new Promise<Response>((_resolve, reject) => {
+        observedSignal?.addEventListener("abort", () =>
+          reject(
+            observedSignal?.reason ?? new DOMException("Aborted", "AbortError")
+          )
+        );
+      });
+    }) as unknown as typeof fetch;
+
+    const controller = new AbortController();
+    const pending = fetchOgp("owner/abortable", controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(observedSignal?.aborted).toBe(true);
+  });
 });
