@@ -1,0 +1,173 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect } from "e2e";
+import type { Screen } from "e2e";
+import { describe, sandbox, test } from "./fixtures.ts";
+
+const source = "e2e-owner/e2e-skills";
+const previewPath = `/external-preview?source=${encodeURIComponent(source)}`;
+
+const appJson = async (baseUrl: string | undefined, path: string) => {
+  const response = await fetch(new URL(path, baseUrl));
+  return response.json();
+};
+
+const openSourcePage = async (
+  app: { open: (path: string) => Promise<unknown> },
+  screen: Screen
+) => {
+  await app.open(`/external-sources/${encodeURIComponent(source)}`);
+  await screen.getByRole("heading", "ext-one").waitFor();
+};
+
+const pickExtThree = async (screen: Screen) => {
+  await screen.getByRole("checkbox", "ext-three").check();
+};
+
+describe("external skills", () => {
+  test("fetches candidates from Add skills", async ({ app, screen }) => {
+    await app.open("/global");
+    await screen.getByRole("button", "Add skills").tap();
+    const dialog = screen.getByRole("dialog", "Add skills");
+    await dialog
+      .getByRole("textbox", "Or enter owner/repo or a GitHub URL")
+      .fill(source);
+    await dialog.getByRole("button", "Fetch candidates").tap();
+
+    await expect(
+      screen.getByRole("heading", `Import external skills · ${source}`)
+    ).toBeVisible();
+    await expect(screen.getByRole("checkbox", "ext-three")).toBeVisible();
+  });
+
+  test("reports the skills CLI failure on install", async ({ app, screen }) => {
+    await app.open(previewPath);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install and add to global").tap();
+
+    await expect(
+      screen
+        .getByRole("alert")
+        .getByText("e2e: the skills CLI is stubbed", { exact: false })
+    ).toBeVisible();
+  });
+
+  test("returns to global after a successful install", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const global = await appJson(app.baseUrl, "/api/global?catalog=1");
+    await browser.route(
+      { method: "POST", url: "**/api/external/install" },
+      (route) =>
+        route.fulfill({
+          status: 200,
+          json: {
+            ...global,
+            message: {
+              code: "api.installedExternal",
+              params: { names: "ext-three", commitNote: "" },
+            },
+          },
+        })
+    );
+    await app.open(previewPath);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install and add to global").tap();
+
+    await expect(
+      screen.getByText("Imported external skills: ext-three")
+    ).toBeVisible();
+    await expect(
+      screen.getByRole("textbox", "Source for external skills")
+    ).toBeVisible();
+  });
+
+  test("adds a candidate to a deck without installing", async ({
+    app,
+    screen,
+  }) => {
+    await app.open(`${previewPath}&deck=web`);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Add to deck only").tap();
+
+    await expect(
+      screen.getByText("Added to deck: ext-three (2 skills)")
+    ).toBeVisible();
+    await expect(screen.getByRole("checkbox", "ext-three")).toBeChecked();
+    await expect
+      .poll(() =>
+        readFileSync(
+          join(sandbox, "catalog", "project-decks", "web.json"),
+          "utf8"
+        ).includes("ext-three")
+      )
+      .toBe(true);
+  });
+});
+
+describe("external sources", () => {
+  test("pins a source to the top", async ({ app, screen }) => {
+    await app.open("/external-sources");
+    await screen.getByRole("button", `Pin ${source} to the top`).tap();
+
+    await expect(screen.getByRole("button", `Unpin ${source}`)).toBeVisible();
+    await expect(screen.getByRole("button", "Pinned 1")).toBeVisible();
+  });
+
+  test("lists upstream updates after Fetch all", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const listed = await appJson(app.baseUrl, "/api/external-sources");
+    await browser.route(
+      { method: "POST", url: "**/api/external-sources/check-all-updates" },
+      (route) =>
+        route.fulfill({
+          status: 200,
+          json: {
+            ...listed,
+            sources: listed.sources.map((row: object) => ({
+              ...row,
+              checked: true,
+              updatable: ["ext-one"],
+            })),
+          },
+        })
+    );
+    await app.open("/external-sources");
+    await screen.getByRole("button", "Fetch all").tap();
+
+    await expect(screen.getByText("Skill updates detected: 1")).toBeVisible();
+    await expect(screen.getByRole("button", "Updates 1")).toBeVisible();
+  });
+
+  test("reports the skills CLI failure when turning a source skill on", async ({
+    app,
+    screen,
+  }) => {
+    await openSourcePage(app, screen);
+    await screen.getByRole("checkbox", "All global on (1/2)").check();
+
+    await expect(
+      screen.getByText("e2e: the skills CLI is stubbed", { exact: false })
+    ).toBeVisible();
+    await expect(
+      screen.getByRole("checkbox", "All global on (1/2)")
+    ).not.toBeChecked();
+  });
+
+  test("turns a source skill off globally", async ({ app, screen }) => {
+    await openSourcePage(app, screen);
+    await screen.getByRole("checkbox", "Global").first().uncheck();
+
+    await expect(
+      screen.getByRole("checkbox", "All global on (0/2)")
+    ).toBeVisible();
+    await expect
+      .poll(() => existsSync(join(sandbox, "active", "ext-one")))
+      .toBe(false);
+  });
+});
