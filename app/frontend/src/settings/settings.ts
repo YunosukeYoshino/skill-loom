@@ -229,7 +229,7 @@ const en = {
   "api.importFailed": "Import failed: {detail}",
   "api.deckImportFailed": "Could not add skills to deck: {detail}",
   "api.externalConflict":
-    "A skill with the same name already exists. Fork or remove the existing skill before importing: {names}",
+    "A skill with the same name already exists. Archive the Custom skill to replace it, or fork or remove the existing skill: {names}",
   "sources.title": "External sources",
   "sources.counts": "{repositories} repositories, {skills} skills",
   "sources.fetchAll": "Fetch all",
@@ -453,6 +453,8 @@ const en = {
   "replace.existing": "Existing",
   "replace.incoming": "Incoming",
   "replace.unknownSource": "Unknown (outside Inventory)",
+  "replace.customSource":
+    "Custom (archived; removed from the Catalog on replace)",
   "replace.decks": "decks: {count}",
   "replace.submit": "Apply choices",
 
@@ -592,7 +594,7 @@ const ja: MessageCatalog = {
   "api.importFailed": "取り込みに失敗しました: {detail}",
   "api.deckImportFailed": "デッキにスキルを追加できませんでした: {detail}",
   "api.externalConflict":
-    "同名のスキルが既に存在します。既存のスキルをフォークするか、管理から外してください: {names}",
+    "同名のスキルが既に存在します。Custom スキルはアーカイブすると置き換えられます。それ以外は既存のスキルをフォークするか、管理から外してください: {names}",
   "sources.title": "外部ソース",
   "sources.counts": "リポジトリ {repositories} 件、スキル {skills} 件",
   "sources.fetchAll": "すべて確認",
@@ -802,6 +804,8 @@ const ja: MessageCatalog = {
   "replace.existing": "既存",
   "replace.incoming": "取り込み側",
   "replace.unknownSource": "不明（管理対象外）",
+  "replace.customSource":
+    "Custom（アーカイブ中。置き換えるとカタログから外れる）",
   "replace.decks": "デッキ {count} 件",
   "replace.submit": "選択を反映して取り込む",
 

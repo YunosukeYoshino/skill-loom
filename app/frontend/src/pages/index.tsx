@@ -1759,7 +1759,11 @@ function ReplacementPanel({
               <div className="mt-2 grid gap-2 pl-7 sm:grid-cols-2">
                 <ReplaceSide
                   label={t("replace.existing")}
-                  source={row.existing.source ?? t("replace.unknownSource")}
+                  source={
+                    row.existing.custom
+                      ? t("replace.customSource")
+                      : (row.existing.source ?? t("replace.unknownSource"))
+                  }
                   meta={`${row.existing.state} · ${t("replace.decks", { count: row.existing.decks })}`}
                   description={row.existing.description}
                 />

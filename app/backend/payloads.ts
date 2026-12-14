@@ -181,6 +181,7 @@ function replaceableRows(
             description: candidate.description ?? "",
             existing: {
               source: replaces.source,
+              ...(replaces.custom ? { custom: true as const } : {}),
               state: skillProjectionState(deployName, active, archived),
               decks: projectDeckCount(deployName),
               description: skillDescription(lock, deployName),

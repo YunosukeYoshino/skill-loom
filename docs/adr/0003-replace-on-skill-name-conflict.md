@@ -14,7 +14,8 @@ ADR 0002 rejects every Skill Name Conflict and asks the user to remove the exist
 
 A conflict can be resolved by **Skill Replacement**. When adding, a replaceable conflict is not silently skipped: it needs approval. Each selected conflicting skill must be resolved to either "keep existing" or "replace" — neither is preselected — before the add can proceed. To support the choice, both sides are shown with their source (an unmanaged directory shows as unknown), state, Project Deck count, and description.
 
-- Replaceable owners: an External Skill from another source, and an on-disk directory that is not in the Inventory. Custom and Vendor Skills stay non-replaceable: they are Catalog-authored and must not disappear as a side effect of adding something.
+- Replaceable owners: an External Skill from another source, an on-disk directory that is not in the Inventory, and a Custom Skill in Archive (amended 2026-12-14). Vendor Skills and Active Custom Skills stay non-replaceable: they are Catalog-authored and must not disappear as a side effect of adding something. Archiving a Custom Skill is the user's signal that it is retired, so its name can be handed over.
+- Replacing an archived Custom Skill also sets aside its Catalog source directory and its `custom` lock entry. Rollback restores both. On success the source goes to the trash and its deletion is part of the import commit, so it can still be recovered from git history.
 - The name does not change, so the Active / Archive state and Project Deck membership carry over.
 - The old skill is set aside before installing and restored if the install or registration fails. Only after success is the old External Skill removed from management, or the unmanaged directory moved to the trash (it may not be re-fetchable).
 - The set-aside survives a crash. A journal holding each name's prior state and lock entries is written next to the stashed copy (inside Archive, hidden) before anything moves. Confirming that the new skill is on disk is the commit point: a failure before it rolls back, a failure after it keeps finishing, and on startup a leftover journal is rolled back or finished by the same rule. Lock entries are restored per name, never as whole files, so unrelated changes made in the meantime survive. A restore target that is already taken is left alone with a warning.
@@ -29,4 +30,4 @@ A conflict can be resolved by **Skill Replacement**. When adding, a replaceable 
 
 - Switching a skill's source is one reversible step instead of three manual ones.
 - 0002's invariant still holds: one name, one managed skill.
-- Custom / Vendor conflicts still require an explicit remove or vendor-fork.
+- Vendor and Active Custom conflicts still require an explicit remove or vendor-fork. A Custom Skill frees its name once archived.
