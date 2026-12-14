@@ -132,6 +132,12 @@ export function HermesInstallTarget({
   );
 }
 
+function profileSwitchState(profile: Profile, name: string, pending: boolean) {
+  const installed = profile.skills.includes(name);
+  const unmanaged = installed && !profile.managed.includes(name);
+  return { installed, unmanaged, disabled: pending || unmanaged };
+}
+
 function HermesProfileToggle({
   name,
   profile,
@@ -157,6 +163,11 @@ function HermesProfileToggle({
   const label = profileLabel(profile.name, l);
   const pending = toggle.isPending || exclusion.isPending;
   const exclusionLabel = l("一括反映から除外", "Exclude from bulk sync");
+  const { installed, unmanaged, disabled } = profileSwitchState(
+    profile,
+    name,
+    pending
+  );
 
   return (
     <div>
@@ -166,6 +177,11 @@ function HermesProfileToggle({
           <small>
             {profile.path}/{name}
           </small>
+          {unmanaged && (
+            <small>
+              {l("インストール済み・管理対象外", "Installed, not managed")}
+            </small>
+          )}
           {toggle.isPending && (
             <small role="status">
               {toggle.variables
@@ -178,9 +194,10 @@ function HermesProfileToggle({
           type="checkbox"
           role="switch"
           aria-label={`Hermes Agent: ${label}`}
-          className="cursor-pointer disabled:cursor-wait disabled:opacity-50"
-          checked={profile.skills.includes(name)}
-          disabled={pending}
+          className="cursor-pointer disabled:cursor-default disabled:opacity-50 aria-busy:cursor-wait"
+          aria-busy={pending}
+          checked={installed}
+          disabled={disabled}
           onChange={(event) => {
             exclusion.reset();
             toggle.mutate(event.currentTarget.checked);
