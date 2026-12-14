@@ -325,6 +325,32 @@ test("Hermes preview and apply omit skills exceeding either copy limit", () =>
     });
   }));
 
+test("Hermes preview checks the copy size after rewriting the skill name", () =>
+  withHermesFixture(async ({ root, writeSkill, preview, apply }) => {
+    const limit = 50 * 1024 * 1024;
+    for (const [name, extraByte] of [
+      ["alpha", 1],
+      ["beta", 0],
+    ] as const) {
+      const source = join(root, "skills", name);
+      writeSkill(source, "é");
+      const resource = join(source, "resource");
+      writeFileSync(resource, "");
+      truncateSync(
+        resource,
+        limit - Buffer.byteLength(`---\nname: ${name}\n---\n`) + extraByte
+      );
+    }
+    const plan = await preview("default");
+    expect(plan.add).toEqual(["beta", "gamma"]);
+    expect(plan.notInstallable).toEqual(["alpha"]);
+    expect(await (await apply("default", plan.token)).json()).toEqual({
+      added: ["beta", "gamma"],
+      removed: [],
+      errors: [],
+    });
+  }));
+
 test("Hermes migrates legacy state and isolates matching profiles across real homes", () =>
   withHermesFixture(
     async ({ root, hermes, work, request, preview, apply, exclude }) => {

@@ -51,6 +51,11 @@ export function skillFilePath(root: string, path: string): string {
   return target;
 }
 
+export function assertSkillFileLimits(count: number, bytes: number): void {
+  if (count > 2000 || bytes > 50 * SKILL_TEXT_LIMIT)
+    throw new ValueError("Skill exceeds the 2000 file / 50 MiB limit");
+}
+
 function walkSkillTree(root: string): {
   files: SkillFile[];
   directories: string[];
@@ -69,8 +74,7 @@ function walkSkillTree(root: string): {
         walk(absolute);
       } else if (stat.isFile()) {
         total += stat.size;
-        if (files.length >= 2000 || total > 50 * SKILL_TEXT_LIMIT)
-          throw new ValueError("Skill exceeds the 2000 file / 50 MiB limit");
+        assertSkillFileLimits(files.length + 1, total);
         const data = readFileSync(absolute).subarray(0, 8192);
         let binary = data.includes(0);
         try {

@@ -20,12 +20,14 @@ import {
   visibleInstalledNames,
 } from "./inventory";
 import {
+  assertSkillFileLimits,
   assertSkillName,
   listSkillFiles,
   skillTreeHash,
   writeSkillJson,
 } from "./skill-files";
 import { resolveGlobalSkillSource } from "./skill-workspace";
+import { rewriteSkillMdName } from "./skillMd";
 
 interface ProfileState {
   excluded: string[];
@@ -324,7 +326,21 @@ async function inspectAdditions(candidates: string[]) {
   const notInstallable: string[] = [];
   for (const name of candidates) {
     try {
-      listSkillFiles(await resolveGlobalSkillSource(name));
+      const source = await resolveGlobalSkillSource(name);
+      const files = listSkillFiles(source);
+      const rewritten = rewriteSkillMdName(
+        readFileSync(join(source, "SKILL.md"), "utf8"),
+        name
+      );
+      if (rewritten !== null) {
+        const rewrittenSize = Buffer.byteLength(rewritten);
+        const bytes = files.reduce(
+          (sum, file) =>
+            sum + (file.path === "SKILL.md" ? rewrittenSize : file.size),
+          0
+        );
+        assertSkillFileLimits(files.length, bytes);
+      }
       add.push(name);
     } catch {
       notInstallable.push(name);

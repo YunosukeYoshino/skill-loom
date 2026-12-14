@@ -19,9 +19,26 @@ export function syncSkillMdName(filePath: string, newName: string): boolean {
     return false;
   }
 
+  const rewritten = rewriteSkillMdName(content, newName);
+  if (rewritten === null) return false;
+
+  const tmpPath = `${filePath}.tmp`;
+  try {
+    writeFileSync(tmpPath, rewritten);
+    renameSync(tmpPath, filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function rewriteSkillMdName(
+  content: string,
+  newName: string
+): string | null {
   const lines = content.split(/\r?\n/);
   if (lines.length === 0 || lines[0]?.trim() !== "---") {
-    return false;
+    return null;
   }
 
   let inFrontmatter = false;
@@ -52,12 +69,5 @@ export function syncSkillMdName(filePath: string, newName: string): boolean {
     newLines.push(line);
   }
 
-  const tmpPath = `${filePath}.tmp`;
-  try {
-    writeFileSync(tmpPath, newLines.join("\n"));
-    renameSync(tmpPath, filePath);
-    return true;
-  } catch {
-    return false;
-  }
+  return newLines.join("\n");
 }
