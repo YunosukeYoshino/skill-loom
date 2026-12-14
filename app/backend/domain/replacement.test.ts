@@ -272,6 +272,25 @@ describe("Archive 中の Custom の置き換え", () => {
 });
 
 describe("rollbackReplacement", () => {
+  test("上流名の key で登録されていた CLI lock のエントリも元に戻す", () => {
+    place("active", "alpha", "old alpha");
+    writeFileSync(
+      dir("cli-lock.json"),
+      JSON.stringify({ version: 1, skills: { Alpha: { source: "old/repo" } } })
+    );
+    const handle = setAsideForReplacement(["alpha"]);
+    writeFileSync(
+      dir("cli-lock.json"),
+      JSON.stringify({ version: 1, skills: { alpha: { source: "new/repo" } } })
+    );
+
+    expect(rollbackReplacement(handle)).toBe("");
+
+    expect(readJsonFile(dir("cli-lock.json")).skills).toEqual({
+      Alpha: { source: "old/repo" },
+    });
+  });
+
   test("途中まで入った新しい skill を捨てて、既存と lock のエントリを元に戻す", () => {
     place("active", "alpha", "old alpha");
     place("archive", "beta", "old beta");

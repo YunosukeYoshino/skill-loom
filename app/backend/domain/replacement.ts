@@ -52,6 +52,7 @@ import {
 } from "./inventory";
 import {
   archiveInstalledSkills,
+  cliInstallDirName,
   deregisterFromCliLock,
   discardDeployedSkill,
   linkAgentSkillDirs,
@@ -72,6 +73,8 @@ type ReplacedRow = {
   state: ReplacedState;
   lockEntry: ExternalSkillMeta | null;
   cliLockEntry: GlobalLockEntry | null;
+  /** 同じフォルダを指す、名前の違う CLI lock の key（上流名 `X MCP guide` など）。 */
+  cliLockAliases?: Record<string, GlobalLockEntry>;
   customEntry?: CustomSkillMeta | string;
   /** 本体と lock は戻し済み。Catalog の原本だけが戻し待ちの行に立つ。 */
   restored?: true;
@@ -142,6 +145,10 @@ function replacedRowOf(
     lockEntry: lock.external?.[name] ?? null,
     cliLockEntry: cliLock[name] ?? null,
   };
+  const aliases = Object.entries(cliLock).filter(
+    ([key]) => key !== name && cliInstallDirName(key) === name
+  );
+  if (aliases.length > 0) row.cliLockAliases = Object.fromEntries(aliases);
   const customEntry = lock.custom?.skills?.[name];
   if (customEntry === undefined) return row;
   // 有効なまま使っている Custom の原本を、取り込みの副作用で消さない。
@@ -225,7 +232,12 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
   saveLock(lock);
   warnings.push(
     setCliLockEntries(
-      Object.fromEntries(pending.map((row) => [row.name, row.cliLockEntry]))
+      Object.fromEntries(
+        pending.flatMap((row) => [
+          [row.name, row.cliLockEntry],
+          ...Object.entries(row.cliLockAliases ?? {}),
+        ])
+      )
     )
   );
   const leftover = handle.rows.some(
