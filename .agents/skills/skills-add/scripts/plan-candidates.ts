@@ -4,7 +4,7 @@
  *   bun plan-candidates.ts <owner/repo> [skill...]
  *
  * skill を省略すると source の全候補を対象にする。出力は TSV:
- *   ok<TAB>name
+ *   ok<TAB>name[<TAB>upstream]   （upstream は上流名が展開名と違うときだけ）
  *   conflict<TAB>name<TAB>reason
  * 候補が取れない・lock が読めないときは非 0 で終わる（黙って 0 件扱いにしない）。
  */
@@ -31,7 +31,9 @@ const candidates =
 for (const row of resolveExternalCandidatesMapping(lock, source, candidates)) {
   console.log(
     row.conflict
-      ? `conflict\t${row.upstreamName}\t${row.conflict}`
-      : `ok\t${row.upstreamName}`
+      ? `conflict\t${row.deployName}\t${row.conflict}`
+      : row.deployName === row.upstreamName
+        ? `ok\t${row.deployName}`
+        : `ok\t${row.deployName}\t${row.upstreamName}`
   );
 }

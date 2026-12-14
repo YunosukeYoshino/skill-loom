@@ -243,6 +243,22 @@ describe("Archive は実体を残す", () => {
     expect(Object.keys(readCliLock().skills)).toEqual([]);
   });
 
+  test("空白入りの上流名の CLI lock エントリも預かり、Active へ戻すと書き戻す", () => {
+    install("active", "x-mcp-guide");
+    const entry = {
+      source: "owner/repo",
+      installedAt: "2026-03-01T00:00:00.000Z",
+    };
+    writeCliLock({ "X MCP guide": entry });
+
+    applyDeck(new Set(["x-mcp-guide"]), new Set(), new Set(), lock, new Set());
+    expect(Object.keys(readCliLock().skills)).toEqual([]);
+
+    applyDeck(new Set(), new Set(["x-mcp-guide"]), new Set(), lock, new Set());
+    expect(readCliLock().skills).toEqual({ "X MCP guide": entry });
+    expect(existsSync(dir("archive", ".cli-lock-stash.json"))).toBe(false);
+  });
+
   test("Archive に同名が既にあれば Active 側を捨てる", () => {
     install("active", "alpha");
     install("archive", "alpha");
@@ -456,6 +472,38 @@ describe("runExternalSkillUpdate", () => {
     expect(linked("owner--alpha")).toBe(true);
   });
 
+  test("空白入りの上流名は上流名で入れ直し、CLI が書いたフォルダをそのまま使う", () => {
+    install("active", "x-mcp-guide");
+    setEnv("MY_SKILLS_ADD_BIN", "add-stub");
+    const calls: string[][] = [];
+
+    runExternalSkillUpdate(
+      "x-mcp-guide",
+      {
+        external: {
+          "x-mcp-guide": { source: "owner/repo", installSkill: "X MCP guide" },
+        },
+      },
+      (cmd) => {
+        calls.push(cmd);
+        writeFileSync(
+          dir("active", "x-mcp-guide", "SKILL.md"),
+          "---\nname: X MCP guide\ndescription: updated\n---\n"
+        );
+      }
+    );
+
+    expect(calls[0]?.slice(3, 6)).toEqual([
+      "owner/repo",
+      "--skill",
+      "X MCP guide",
+    ]);
+    const md = readFileSync(dir("active", "x-mcp-guide", "SKILL.md"), "utf-8");
+    expect(md).toContain("name: X MCP guide");
+    expect(md).toContain("description: updated");
+    expect(linked("x-mcp-guide")).toBe(true);
+  });
+
   test("入れ直した後の再確認では更新なしになる", async () => {
     // 報告された「未反映(CLI最新扱い)」はこの再確認が true を返し続けていたもの。
     install("active", "owner--alpha");
@@ -592,6 +640,12 @@ describe("deregisterFromCliLock", () => {
 
     expect(deregisterFromCliLock(new Set(["alpha"]))).toBe("");
     expect(readFileSync(dir("cli-lock.json"), "utf8")).toBe(before);
+  });
+
+  test("空白入りの上流名 key もフォルダ名で外す", () => {
+    writeCliLock({ "X MCP guide": {}, keepme: {} });
+    deregisterFromCliLock(new Set(["x-mcp-guide"]));
+    expect(Object.keys(readCliLock().skills)).toEqual(["keepme"]);
   });
 
   test("skills 以外のキーを保つ", () => {

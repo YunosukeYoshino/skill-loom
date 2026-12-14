@@ -144,6 +144,11 @@ export function discardDeployedSkill(name: string): void {
   }
 }
 
+/** 空白入りの上流名は CLI lock の key とフォルダ名が違う。どちらの名前でも引き当てる。 */
+function cliLockKeyIn(key: string, names: Set<string>): boolean {
+  return names.has(key) || names.has(cliInstallDirName(key));
+}
+
 /**
  * skills CLI の lock から名前を落とす。
  *
@@ -151,10 +156,29 @@ export function discardDeployedSkill(name: string): void {
  * 数日後の `skills update` で戻ってくる。書き換えられなかったときは警告文を返し、
  * 呼び出し側は処理を続ける（projection 自体は既に正しいため）。
  */
+/**
+ * 同じフォルダを指す別の上流名の登録を CLI lock から外す。置き換え前の持ち主（`x-mcp-guide`）の
+ * key が `X MCP guide` と並んで残ると、`skills update` が前の取得元で上書きする。戻り値は警告文。
+ */
+export function dropOtherCliLockKeys(
+  deployName: string,
+  upstreamName: string
+): string {
+  return editCliLock((entries) => {
+    const stale = Object.keys(entries).filter(
+      (key) => key !== upstreamName && cliInstallDirName(key) === deployName
+    );
+    for (const key of stale) delete entries[key];
+    return stale.length > 0;
+  });
+}
+
 export function deregisterFromCliLock(names: Set<string>): string {
   if (names.size === 0) return "";
   return editCliLock((entries) => {
-    const dropped = sortNames(names).filter((name) => name in entries);
+    const dropped = Object.keys(entries).filter((key) =>
+      cliLockKeyIn(key, names)
+    );
     for (const name of dropped) delete entries[name];
     return dropped.length > 0;
   });
@@ -265,9 +289,9 @@ function stashCliLockEntries(names: Set<string>): void {
   const entries = skills as Record<string, GlobalLockEntry>;
   const stash = readCliLockStash();
   let moved = 0;
-  for (const name of names) {
-    if (name in entries) {
-      stash[name] = entries[name];
+  for (const [key, entry] of Object.entries(entries)) {
+    if (cliLockKeyIn(key, names)) {
+      stash[key] = entry;
       moved += 1;
     }
   }
@@ -279,10 +303,10 @@ function popCliLockStash(names: Set<string>): Record<string, GlobalLockEntry> {
   const stash = readCliLockStash();
   const popped: Record<string, GlobalLockEntry> = {};
   let dirty = false;
-  for (const name of names) {
-    if (name in stash) {
-      popped[name] = stash[name];
-      delete stash[name];
+  for (const [key, entry] of Object.entries(stash)) {
+    if (cliLockKeyIn(key, names)) {
+      popped[key] = entry;
+      delete stash[key];
       dirty = true;
     }
   }
@@ -446,6 +470,17 @@ export function movePath(src: string, dst: string): void {
   }
 }
 
+/** skills CLI が install 先に使うフォルダ名。skills@1.7.6 の `sanitizeName` と同じ規則。 */
+export function cliInstallDirName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9._]+/g, "-")
+      .replace(/^[.-]+|[.-]+$/g, "")
+      .slice(0, 255) || "unnamed-skill"
+  );
+}
+
 export function isAliasedExternal(
   name: string,
   meta: { installSkill?: string } | undefined
@@ -454,7 +489,7 @@ export function isAliasedExternal(
 }
 
 /**
- * skills CLI は常に上流名のフォルダへ書く。先にその名前を退避し、
+ * skills CLI は上流名から作ったフォルダへ書く。先にそのフォルダを退避し、
  * 新規 install を展開名へ移してから元のフォルダを戻す。
  */
 function withStashedUpstream(installSkill: string, fn: () => void): void {
@@ -505,17 +540,28 @@ export function reinstallAliasedExternal(
 ): boolean {
   const meta = lock.external?.[name];
   if (!isAliasedExternal(name, meta)) return false;
+  const installedAs = cliInstallDirName(meta.installSkill);
+  // add が 0 終了でも CLI のフォルダが無ければ入れ替えられていない。成功扱いにしない。
+  const requirePlaced = (cmd: string[]) => {
+    const placed = join(activeDir(), installedAs);
+    if (!exists(placed) && !isSymlink(placed))
+      throw new ProjectionInstallError(
+        `skills CLI did not install ${meta.installSkill}: ${cmd.join(" ")}`
+      );
+  };
   for (const cmd of installCommands(new Set([name]), lock)) {
     console.error(`+ ${cmd.join(" ")}`);
-    withStashedUpstream(meta.installSkill, () => {
+    // `X MCP guide` のように CLI のフォルダ名が展開名そのものなら、移し替えは要らない。
+    if (installedAs === name) {
       run(cmd);
-      // add が 0 終了でも上流名のフォルダが無ければ入れ替えられていない。成功扱いにしない。
-      const placed = join(activeDir(), meta.installSkill);
-      if (!exists(placed) && !isSymlink(placed))
-        throw new ProjectionInstallError(
-          `skills CLI did not install ${meta.installSkill}: ${cmd.join(" ")}`
-        );
-      placeAliasedSkill(name, meta.installSkill);
+      requirePlaced(cmd);
+      linkAgentSkillDirs(name);
+      continue;
+    }
+    withStashedUpstream(installedAs, () => {
+      run(cmd);
+      requirePlaced(cmd);
+      placeAliasedSkill(name, installedAs);
     });
   }
   return true;
