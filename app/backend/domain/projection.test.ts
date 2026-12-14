@@ -243,6 +243,22 @@ describe("Archive は実体を残す", () => {
     expect(Object.keys(readCliLock().skills)).toEqual([]);
   });
 
+  test("空白入りの上流名の CLI lock エントリも預かり、Active へ戻すと書き戻す", () => {
+    install("active", "x-mcp-guide");
+    const entry = {
+      source: "owner/repo",
+      installedAt: "2026-03-01T00:00:00.000Z",
+    };
+    writeCliLock({ "X MCP guide": entry });
+
+    applyDeck(new Set(["x-mcp-guide"]), new Set(), new Set(), lock, new Set());
+    expect(Object.keys(readCliLock().skills)).toEqual([]);
+
+    applyDeck(new Set(), new Set(["x-mcp-guide"]), new Set(), lock, new Set());
+    expect(readCliLock().skills).toEqual({ "X MCP guide": entry });
+    expect(existsSync(dir("archive", ".cli-lock-stash.json"))).toBe(false);
+  });
+
   test("Archive に同名が既にあれば Active 側を捨てる", () => {
     install("active", "alpha");
     install("archive", "alpha");

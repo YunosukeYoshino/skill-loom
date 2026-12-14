@@ -144,6 +144,11 @@ export function discardDeployedSkill(name: string): void {
   }
 }
 
+/** 空白入りの上流名は CLI lock の key とフォルダ名が違う。どちらの名前でも引き当てる。 */
+function cliLockKeyIn(key: string, names: Set<string>): boolean {
+  return names.has(key) || names.has(cliInstallDirName(key));
+}
+
 /**
  * skills CLI の lock から名前を落とす。
  *
@@ -154,9 +159,8 @@ export function discardDeployedSkill(name: string): void {
 export function deregisterFromCliLock(names: Set<string>): string {
   if (names.size === 0) return "";
   return editCliLock((entries) => {
-    // 空白入りの上流名は key とフォルダ名が違う。フォルダ名で外しても登録を残さない。
-    const dropped = Object.keys(entries).filter(
-      (key) => names.has(key) || names.has(cliInstallDirName(key))
+    const dropped = Object.keys(entries).filter((key) =>
+      cliLockKeyIn(key, names)
     );
     for (const name of dropped) delete entries[name];
     return dropped.length > 0;
@@ -268,9 +272,9 @@ function stashCliLockEntries(names: Set<string>): void {
   const entries = skills as Record<string, GlobalLockEntry>;
   const stash = readCliLockStash();
   let moved = 0;
-  for (const name of names) {
-    if (name in entries) {
-      stash[name] = entries[name];
+  for (const [key, entry] of Object.entries(entries)) {
+    if (cliLockKeyIn(key, names)) {
+      stash[key] = entry;
       moved += 1;
     }
   }
@@ -282,10 +286,10 @@ function popCliLockStash(names: Set<string>): Record<string, GlobalLockEntry> {
   const stash = readCliLockStash();
   const popped: Record<string, GlobalLockEntry> = {};
   let dirty = false;
-  for (const name of names) {
-    if (name in stash) {
-      popped[name] = stash[name];
-      delete stash[name];
+  for (const [key, entry] of Object.entries(stash)) {
+    if (cliLockKeyIn(key, names)) {
+      popped[key] = entry;
+      delete stash[key];
       dirty = true;
     }
   }
