@@ -82,14 +82,18 @@ export function parseOgpMeta(html: string): Record<string, string> {
   return data;
 }
 
-export async function fetchOgp(ownerRepo: string): Promise<OgpData> {
+export async function fetchOgp(
+  ownerRepo: string,
+  signal?: AbortSignal
+): Promise<OgpData> {
   const now = Date.now();
   const cached = cache.get(ownerRepo);
   if (cached && now - cached.at < TTL_MS) return cached.data;
 
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   const response = await fetch(`https://github.com/${ownerRepo}`, {
     redirect: "follow",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok)
     throw new Error(

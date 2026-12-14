@@ -258,7 +258,8 @@ export const api = {
   externalSource: (source: string) =>
     request<ExternalSourceDetailPayload>(`/api/external-sources/${source}`),
 
-  ogp: (source: string) => request<OgpPayload>(`/api/ogp/${source}`),
+  ogp: (source: string, signal?: AbortSignal) =>
+    request<OgpPayload>(`/api/ogp/${source}`, { signal }),
 
   discoverSearch: (q: string) =>
     request<DiscoverSearchPayload>(
