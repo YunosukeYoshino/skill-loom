@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
+import type { Screen } from "e2e";
 import { describe, sandbox, test } from "./fixtures.ts";
+import { stateRadio } from "./global-page.ts";
 
 describe("presets", () => {
   test.beforeEach(async ({ app, screen }) => {
@@ -14,6 +16,13 @@ describe("presets", () => {
   const presetFile = (name: string) => join(sandbox, "presets", `${name}.json`);
   const presetSkills = (name: string): string[] =>
     JSON.parse(readFileSync(presetFile(name), "utf8")).skills;
+  const saveAsNew = async (screen: Screen, name: string) => {
+    await screen.getByRole("button", "Save").tap();
+    await screen.getByRole("menuitem", "Save as new…").tap();
+    const modal = screen.getByRole("dialog", "Save as new preset");
+    await modal.getByRole("textbox", "New preset name").fill(name);
+    await modal.getByRole("button", "Save").tap();
+  };
 
   test("applies a saved preset after the preview", async ({ screen }) => {
     await screen.getByRole("button", "Apply").tap();
@@ -22,12 +31,8 @@ describe("presets", () => {
     await preview.getByRole("button", "Run").tap();
 
     await expect(screen.getByText("Applied preset: focus")).toBeVisible();
-    await expect(
-      screen.getByRole("radiogroup", "gamma state").getByRole("radio", "Active")
-    ).toBeChecked();
-    await expect(
-      screen.getByRole("radiogroup", "beta state").getByRole("radio", "Active")
-    ).not.toBeChecked();
+    await expect(stateRadio(screen, "gamma", "Active")).toBeChecked();
+    await expect(stateRadio(screen, "beta", "Active")).not.toBeChecked();
     await expect
       .poll(() => existsSync(join(sandbox, "active", "gamma")))
       .toBe(true);
@@ -42,17 +47,11 @@ describe("presets", () => {
 
     await expect(preview).toBeHidden();
     await expect(screen.getByText("3 active, 1 archive, 2 off")).toBeVisible();
-    await expect(
-      screen.getByRole("radiogroup", "gamma state").getByRole("radio", "Off")
-    ).toBeChecked();
+    await expect(stateRadio(screen, "gamma", "Off")).toBeChecked();
   });
 
   test("saves the active set as a new preset", async ({ screen }) => {
-    await screen.getByRole("button", "Save").tap();
-    await screen.getByRole("menuitem", "Save as new…").tap();
-    const modal = screen.getByRole("dialog", "Save as new preset");
-    await modal.getByRole("textbox", "New preset name").fill("daily");
-    await modal.getByRole("button", "Save").tap();
+    await saveAsNew(screen, "daily");
 
     await expect(
       screen.getByText("Saved preset: daily (3 skills)")
@@ -65,11 +64,7 @@ describe("presets", () => {
   test("refuses to save a new preset under an existing name", async ({
     screen,
   }) => {
-    await screen.getByRole("button", "Save").tap();
-    await screen.getByRole("menuitem", "Save as new…").tap();
-    const modal = screen.getByRole("dialog", "Save as new preset");
-    await modal.getByRole("textbox", "New preset name").fill("focus");
-    await modal.getByRole("button", "Save").tap();
+    await saveAsNew(screen, "focus");
 
     await expect(
       screen.getByText("Preset already exists: focus")
