@@ -713,6 +713,11 @@ function matchResolvedCandidate(
 ): ResolvedExternalCandidate | undefined {
   return (
     mapping.find((row) => !row.conflict && row.deployName === selectedName) ??
+    // `X MCP guide` も `x-mcp-guide` に寄るので、名前そのものの候補を先に選ぶ。
+    mapping.find(
+      (row) =>
+        row.deployName === selectedName && row.upstreamName === selectedName
+    ) ??
     mapping.find((row) => row.deployName === selectedName) ??
     mapping.find((row) => row.upstreamName === selectedName)
   );

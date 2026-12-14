@@ -1401,6 +1401,20 @@ describe("resolveExternalCandidatesMapping", () => {
     ).toThrow("Skill name already used by Custom skill: beta");
   });
 
+  test("フォルダ名そのものの候補の置き換えは、空白区切りの上流名の候補に取られない", () => {
+    const lock: Lock = {
+      external: { "x-mcp-guide": { source: "first/repo" } },
+    };
+    const resolved = resolveSelectedExternalSkills(
+      lock,
+      "second/repo",
+      new Set(["x-mcp-guide"]),
+      [{ name: "X MCP guide" }, { name: "x-mcp-guide" }],
+      new Set(["x-mcp-guide"])
+    );
+    expect(resolved.map((row) => row.upstreamName)).toEqual(["x-mcp-guide"]);
+  });
+
   test("source の大文字小文字違いは同じ source とみなす", () => {
     const mapping = resolveExternalCandidatesMapping(
       { external: { alpha: { source: "Owner/Repo" } } },
