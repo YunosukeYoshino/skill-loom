@@ -51,8 +51,12 @@ export function skillFilePath(root: string, path: string): string {
   return target;
 }
 
-export function listSkillFiles(root: string): SkillFile[] {
+function walkSkillTree(root: string): {
+  files: SkillFile[];
+  directories: string[];
+} {
   const files: SkillFile[] = [];
+  const directories: string[] = [];
   let total = 0;
   function walk(dir: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -60,8 +64,10 @@ export function listSkillFiles(root: string): SkillFile[] {
       const path = relative(root, join(dir, entry.name)).split(sep).join("/");
       const absolute = skillFilePath(root, path);
       const stat = lstatSync(absolute);
-      if (stat.isDirectory()) walk(absolute);
-      else if (stat.isFile()) {
+      if (stat.isDirectory()) {
+        directories.push(path);
+        walk(absolute);
+      } else if (stat.isFile()) {
         total += stat.size;
         if (files.length >= 2000 || total > 50 * SKILL_TEXT_LIMIT)
           throw new ValueError("Skill exceeds the 2000 file / 50 MiB limit");
@@ -79,7 +85,13 @@ export function listSkillFiles(root: string): SkillFile[] {
     }
   }
   walk(root);
-  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  directories.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { files, directories };
+}
+
+export function listSkillFiles(root: string): SkillFile[] {
+  return walkSkillTree(root).files;
 }
 
 export function skillTreeHash(root: string): string {
@@ -99,8 +111,12 @@ export function skillTreeHash(root: string): string {
 }
 
 export function copySkillTree(source: string, target: string): void {
-  const files = listSkillFiles(source);
+  const { files, directories } = walkSkillTree(source);
   mkdirSync(target, { recursive: true });
+  for (const dir of directories) {
+    const to = skillFilePath(target, dir);
+    mkdirSync(to, { recursive: true });
+  }
   for (const file of files) {
     const from = skillFilePath(source, file.path);
     const to = skillFilePath(target, file.path);

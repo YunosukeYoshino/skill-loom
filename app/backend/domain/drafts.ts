@@ -245,16 +245,21 @@ export function promoteDrafts(
   const conflicts = draftConflicts(selected, drafts, custom);
   if (conflicts.length > 0 && !force) throw new DraftConflictError(conflicts);
 
-  for (const name of sortNames(selected)) {
+  const plans = sortNames(selected).map((name) => {
     const draft = drafts.get(name) as DraftCandidate;
     const category = draft.category;
     const src = resolveCatalogPath(draft.repoPath);
     const dst = resolveCatalogPath(`skills/${category}/${name}`);
     if (!exists(src)) throw new Error(`draft source not found: ${src}`);
     listSkillFiles(src);
+    if ((exists(dst) || isSymlink(dst)) && !force)
+      throw new DraftConflictError([name]);
+    return { name, category, src, dst };
+  });
+
+  for (const { name, category, src, dst } of plans) {
     mkdirSync(join(dst, ".."), { recursive: true });
     if (exists(dst) || isSymlink(dst)) {
-      if (!force) throw new DraftConflictError([name]);
       trashPath(dst);
     }
     copySkillTree(src, dst);

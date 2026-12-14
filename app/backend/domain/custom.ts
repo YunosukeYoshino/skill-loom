@@ -166,8 +166,7 @@ export function collectCustomUpdatable(lock: Lock): CustomUpdatable[] {
  * 引き上げてしまうと、update しただけで projection が変わる。
  */
 export function updateCustomFromRepo(names: Set<string>, lock: Lock): string[] {
-  const updated: string[] = [];
-  for (const name of sortNames(names)) {
+  const plans = sortNames(names).map((name) => {
     const repoDir = customSkillRepoDir(lock, name);
     const [installedDir, state] = installedCustomSkillLocation(name);
     if (repoDir === null)
@@ -175,7 +174,11 @@ export function updateCustomFromRepo(names: Set<string>, lock: Lock): string[] {
     if (installedDir === null)
       throw new Error(`custom skill is not installed: ${name}`);
     listSkillFiles(repoDir);
+    return { name, repoDir, state };
+  });
 
+  const updated: string[] = [];
+  for (const { name, repoDir, state } of plans) {
     const parent = state === "active" ? activeDir() : archiveDir();
     mkdirSync(parent, { recursive: true });
     const dst = join(parent, name);
