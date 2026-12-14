@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -255,5 +256,49 @@ describe("updateCustomFromRepo", () => {
     expect(() =>
       updateCustomFromRepo(new Set(["ghost"]), lockFor("ghost"))
     ).toThrow("source not found");
+  });
+
+  test("repo 内に symlink がある場合は拒否し、既存の展開先を残す", () => {
+    place("alpha", "repo alpha\n", "installed alpha\n");
+    writeFile(dir("outside", "secret.txt"), "secret\n");
+    symlinkSync(
+      dir("outside", "secret.txt"),
+      join(repoFixture, "alpha", "leaked.txt")
+    );
+
+    expect(() =>
+      updateCustomFromRepo(new Set(["alpha"]), lockFor("alpha"))
+    ).toThrow("Symlinks are not supported inside skills");
+    expect(readFileSync(dir("active", "alpha", "SKILL.md"), "utf-8")).toBe(
+      "installed alpha\n"
+    );
+  });
+
+  test("一括更新で後続の repo に symlink がある場合、先頭の skill も書き換えない", () => {
+    place("alpha", "repo alpha\n", "installed alpha\n");
+    place("beta", "repo beta\n", "installed beta\n");
+    writeFile(dir("outside", "secret.txt"), "secret\n");
+    symlinkSync(
+      dir("outside", "secret.txt"),
+      join(repoFixture, "beta", "leaked.txt")
+    );
+
+    expect(() =>
+      updateCustomFromRepo(new Set(["alpha", "beta"]), lockFor("alpha", "beta"))
+    ).toThrow("Symlinks are not supported inside skills");
+    expect(readFileSync(dir("active", "alpha", "SKILL.md"), "utf-8")).toBe(
+      "installed alpha\n"
+    );
+    expect(readFileSync(dir("active", "beta", "SKILL.md"), "utf-8")).toBe(
+      "installed beta\n"
+    );
+  });
+
+  test("repo 内の空ディレクトリも更新後に保持する", () => {
+    place("alpha", "repo alpha\n", "installed alpha\n");
+    mkdirSync(join(repoFixture, "alpha", "output"), { recursive: true });
+
+    updateCustomFromRepo(new Set(["alpha"]), lockFor("alpha"));
+    expect(existsSync(dir("active", "alpha", "output"))).toBe(true);
   });
 });

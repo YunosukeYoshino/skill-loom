@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -300,5 +301,90 @@ describe("promoteDrafts", () => {
         "utf8"
       )
     ).toContain("上書きする");
+  });
+
+  test("symlink を含む draft は昇格を拒否し、既存の配置先や draft を壊さない", () => {
+    placeDraft(CATEGORY_A, "zz-unit-link", "zz-unit-link", "symlink 含む");
+    const outside = join(sandbox, "outside.txt");
+    writeFileSync(outside, "secret\n");
+    symlinkSync(
+      outside,
+      join(draftRoot(), CATEGORY_A, "zz-unit-link", "leaked.txt")
+    );
+    created.push(catalogPath("skills", CATEGORY_A));
+    mkdirSync(catalogPath("skills", CATEGORY_A, "zz-unit-link"), {
+      recursive: true,
+    });
+    writeFileSync(
+      catalogPath("skills", CATEGORY_A, "zz-unit-link", "SKILL.md"),
+      "既存\n"
+    );
+
+    expect(() => promoteDrafts(new Set(["zz-unit-link"]), true)).toThrow(
+      "Symlinks are not supported inside skills"
+    );
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-link"))).toBe(
+      true
+    );
+    expect(
+      readFileSync(
+        catalogPath("skills", CATEGORY_A, "zz-unit-link", "SKILL.md"),
+        "utf8"
+      )
+    ).toBe("既存\n");
+  });
+
+  test("一括昇格で後続の draft に symlink がある場合、先頭の draft もコピーしない", () => {
+    placeDraft(CATEGORY_A, "zz-unit-first", "zz-unit-first", "正常な draft");
+    placeDraft(
+      CATEGORY_A,
+      "zz-unit-second",
+      "zz-unit-second",
+      "symlink を含む draft"
+    );
+    const outside = join(sandbox, "outside.txt");
+    writeFileSync(outside, "secret\n");
+    symlinkSync(
+      outside,
+      join(draftRoot(), CATEGORY_A, "zz-unit-second", "leaked.txt")
+    );
+
+    expect(() =>
+      promoteDrafts(new Set(["zz-unit-first", "zz-unit-second"]))
+    ).toThrow("Symlinks are not supported inside skills");
+    expect(existsSync(catalogPath("skills", CATEGORY_A, "zz-unit-first"))).toBe(
+      false
+    );
+    expect(
+      existsSync(catalogPath("skills", CATEGORY_A, "zz-unit-second"))
+    ).toBe(false);
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-first"))).toBe(
+      true
+    );
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-second"))).toBe(
+      true
+    );
+    expect(readLock().custom?.skills).toEqual({});
+  });
+
+  test("空ディレクトリを含む draft も構造を保って昇格する", () => {
+    placeDraft(CATEGORY_A, "zz-unit-empty-dir", "zz-unit-empty-dir", "空dir");
+    mkdirSync(
+      join(draftRoot(), CATEGORY_A, "zz-unit-empty-dir", "output", "nested"),
+      { recursive: true }
+    );
+
+    promoteDrafts(new Set(["zz-unit-empty-dir"]));
+    expect(
+      existsSync(
+        catalogPath(
+          "skills",
+          CATEGORY_A,
+          "zz-unit-empty-dir",
+          "output",
+          "nested"
+        )
+      )
+    ).toBe(true);
   });
 });
