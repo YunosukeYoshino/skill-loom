@@ -11,7 +11,14 @@
  */
 
 import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { catalogRoot } from "../domain/config";
 
 /** Python の `Path.resolve()` 相当。存在しないパスでも正規化だけはする。 */
@@ -71,7 +78,14 @@ export function commitRepoChanges(
       return " / git commit 失敗（手動でcommitしてください）";
     if (inside.stdout.trim() !== "true") return "";
 
-    const added = git(["add", "--", ...relativePaths]);
+    // 消えたパスは追跡済みのときだけ渡す。未追跡だと pathspec が一致せず add ごと失敗する。
+    const stageable = relativePaths.filter(
+      (rel) =>
+        existsSync(join(catalogRoot(), rel)) ||
+        git(["ls-files", "--", rel]).stdout.trim() !== ""
+    );
+    if (stageable.length === 0) return "";
+    const added = git(["add", "--", ...stageable]);
     if (added.code !== 0)
       return " / git commit 失敗（手動でcommitしてください）";
 

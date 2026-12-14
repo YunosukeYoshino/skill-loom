@@ -163,6 +163,114 @@ describe("setAsideForReplacement", () => {
   });
 });
 
+describe("Archive 中の Custom の置き換え", () => {
+  function useArchivedCustom(): void {
+    setEnv("MY_SKILLS_CATALOG_DIR", dir("catalog"));
+    mkdirSync(dir("catalog", "skills", "gamma"), { recursive: true });
+    writeFileSync(
+      dir("catalog", "skills", "gamma", "SKILL.md"),
+      "source gamma"
+    );
+    const lock = readJsonFile(dir("skills.lock.json"));
+    lock.custom.skills.gamma = { category: "x", repoPath: "skills/gamma" };
+    writeFileSync(dir("skills.lock.json"), JSON.stringify(lock));
+    place("archive", "gamma", "old gamma");
+  }
+
+  test("原本ごと退避して custom から外し、後始末で新しい skill を Archive に置く", () => {
+    useArchivedCustom();
+    const handle = setAsideForReplacement(["gamma"]);
+
+    expect(existsSync(dir("catalog", "skills", "gamma"))).toBe(false);
+    expect(readJsonFile(dir("skills.lock.json")).custom.skills).toEqual({});
+    place("active", "gamma", "new gamma");
+    commitReplacement(handle);
+    finishReplacement(handle);
+
+    expect(body("archive", "gamma")).toBe("new gamma");
+    expect(body("active", "gamma")).toBeNull();
+    expect(existsSync(dir("catalog", "skills", "gamma"))).toBe(false);
+    expect(existsSync(handle.dir)).toBe(false);
+  });
+
+  test("巻き戻すと原本と custom のエントリを戻す", () => {
+    useArchivedCustom();
+    const handle = setAsideForReplacement(["gamma"]);
+    place("active", "gamma", "new gamma");
+
+    expect(rollbackReplacement(handle)).toBe("");
+
+    expect(
+      readFileSync(dir("catalog", "skills", "gamma", "SKILL.md"), "utf8")
+    ).toBe("source gamma");
+    expect(readJsonFile(dir("skills.lock.json")).custom.skills).toEqual({
+      gamma: { category: "x", repoPath: "skills/gamma" },
+    });
+    expect(body("archive", "gamma")).toBe("old gamma");
+    expect(body("active", "gamma")).toBeNull();
+    expect(existsSync(handle.dir)).toBe(false);
+  });
+
+  test("取り込みが済めば custom の代わりに External として登録する", async () => {
+    useArchivedCustom();
+    writeFileSync(
+      dir("add-stub"),
+      `#!/bin/sh\nmkdir -p '${dir("active", "gamma")}' && echo new > '${dir("active", "gamma", "SKILL.md")}'\n`
+    );
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+
+    await installExternalSelection("new/repo", [
+      {
+        candidate: { name: "gamma", path: "skills/gamma/SKILL.md" },
+        upstreamName: "gamma",
+        deployName: "gamma",
+        conflict: "Skill name already used by Custom skill: gamma",
+        replaces: { source: null, custom: true },
+      },
+    ]);
+
+    const lock = readJsonFile(dir("skills.lock.json"));
+    expect(lock.custom.skills).toEqual({});
+    expect(lock.external.gamma.source).toBe("new/repo");
+    expect(body("archive", "gamma")).toBe("new\n");
+    expect(existsSync(dir("catalog", "skills", "gamma"))).toBe(false);
+  });
+
+  test("原本だけ戻せなかったとき、起動時の復旧は後から有効化した skill を捨てない", () => {
+    useArchivedCustom();
+    const handle = setAsideForReplacement(["gamma"]);
+    mkdirSync(dir("catalog", "skills", "gamma"));
+
+    expect(rollbackReplacement(handle)).toContain("原本を戻せませんでした");
+    expect(body("archive", "gamma")).toBe("old gamma");
+    renameSync(dir("archive", "gamma"), dir("active", "gamma"));
+    rmSync(dir("catalog", "skills", "gamma"), { recursive: true });
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "gamma")).toBe("old gamma");
+    expect(
+      readFileSync(dir("catalog", "skills", "gamma", "SKILL.md"), "utf8")
+    ).toBe("source gamma");
+    expect(existsSync(handle.dir)).toBe(false);
+  });
+
+  test("Active の Custom は原本に触れずに拒否する", () => {
+    useArchivedCustom();
+    renameSync(dir("archive", "gamma"), dir("active", "gamma"));
+
+    expect(() => setAsideForReplacement(["gamma"])).toThrow(
+      "Custom skill gamma is not archived"
+    );
+    expect(existsSync(dir("catalog", "skills", "gamma", "SKILL.md"))).toBe(
+      true
+    );
+    expect(existsSync(dir("archive", ".replace"))).toBe(false);
+  });
+});
+
 describe("rollbackReplacement", () => {
   test("途中まで入った新しい skill を捨てて、既存と lock のエントリを元に戻す", () => {
     place("active", "alpha", "old alpha");

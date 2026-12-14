@@ -166,13 +166,17 @@ export type InstalledExternal = {
   managed: boolean;
 };
 
-/** 承認すれば既存と置き換えて取り込める衝突（ADR 0003）。`existing.source: null` は取得元不明。 */
+/**
+ * 承認すれば既存と置き換えて取り込める衝突（ADR 0003）。`existing.source: null` は取得元不明、
+ * `existing.custom` は Archive 中の Custom skill。
+ */
 export type ReplaceableSkill = {
   name: string;
   category: string;
   description: string;
   existing: {
     source: string | null;
+    custom?: true;
     state: Tristate;
     decks: number;
     description: string;
