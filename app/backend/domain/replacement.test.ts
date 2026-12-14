@@ -238,6 +238,25 @@ describe("Archive 中の Custom の置き換え", () => {
     expect(existsSync(dir("catalog", "skills", "gamma"))).toBe(false);
   });
 
+  test("原本だけ戻せなかったとき、起動時の復旧は後から有効化した skill を捨てない", () => {
+    useArchivedCustom();
+    const handle = setAsideForReplacement(["gamma"]);
+    mkdirSync(dir("catalog", "skills", "gamma"));
+
+    expect(rollbackReplacement(handle)).toContain("原本を戻せませんでした");
+    expect(body("archive", "gamma")).toBe("old gamma");
+    renameSync(dir("archive", "gamma"), dir("active", "gamma"));
+    rmSync(dir("catalog", "skills", "gamma"), { recursive: true });
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "gamma")).toBe("old gamma");
+    expect(
+      readFileSync(dir("catalog", "skills", "gamma", "SKILL.md"), "utf8")
+    ).toBe("source gamma");
+    expect(existsSync(handle.dir)).toBe(false);
+  });
+
   test("Active の Custom は原本に触れずに拒否する", () => {
     useArchivedCustom();
     renameSync(dir("archive", "gamma"), dir("active", "gamma"));

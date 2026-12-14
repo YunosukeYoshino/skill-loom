@@ -73,6 +73,8 @@ type ReplacedRow = {
   lockEntry: ExternalSkillMeta | null;
   cliLockEntry: GlobalLockEntry | null;
   customEntry?: CustomSkillMeta | string;
+  /** 本体と lock は戻し済み。Catalog の原本だけが戻し待ちの行に立つ。 */
+  restored?: true;
 };
 
 type Journal = {
@@ -204,13 +206,15 @@ export function commitReplacement(handle: ReplacementHandle): void {
  * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。
  */
 export function rollbackReplacement(handle: ReplacementHandle): string {
-  const warnings = handle.rows.flatMap((row) => [
-    restoreFiles(handle, row),
-    restoreCatalogDir(handle, row),
-  ]);
+  // 戻し済みの行をもう一度戻すと、その後に利用者が有効化した skill を捨ててしまう。
+  const pending = handle.rows.filter((row) => !row.restored);
+  const warnings = [
+    ...pending.map((row) => restoreFiles(handle, row)),
+    ...handle.rows.map((row) => restoreCatalogDir(handle, row)),
+  ];
   const lock = loadLock();
   const external = (lock.external ??= {});
-  for (const { name, lockEntry, customEntry } of handle.rows) {
+  for (const { name, lockEntry, customEntry } of pending) {
     if (lockEntry) external[name] = lockEntry;
     else delete external[name];
     if (customEntry !== undefined) {
@@ -221,7 +225,7 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
   saveLock(lock);
   warnings.push(
     setCliLockEntries(
-      Object.fromEntries(handle.rows.map((row) => [row.name, row.cliLockEntry]))
+      Object.fromEntries(pending.map((row) => [row.name, row.cliLockEntry]))
     )
   );
   const leftover = handle.rows.some(
@@ -230,6 +234,7 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
       present(stashedCatalogDir(handle, row.name))
   );
   if (!leftover) trashPath(handle.dir);
+  else markRestored(handle);
   return warnings.filter(Boolean).join("\n");
 }
 
@@ -254,6 +259,14 @@ function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
   movePath(stashed, join(base, name));
   if (state === "active") linkAgentSkillDirs(name);
   return "";
+}
+
+/** 本体を戻せた行に印を付け、起動時の復旧では原本の戻しだけを続けさせる。 */
+function markRestored(handle: ReplacementHandle): void {
+  handle.rows = handle.rows.map((row) =>
+    present(join(handle.dir, row.name)) ? row : { ...row, restored: true }
+  );
+  writeJournal(handle, "prepared");
 }
 
 /** Custom の原本を Catalog の元の場所へ戻す。戻せなければ警告文を返す。 */

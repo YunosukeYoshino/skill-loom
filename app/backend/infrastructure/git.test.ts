@@ -72,4 +72,26 @@ describe("commitRepoChanges", () => {
     ).toContain("test: update catalog lock");
     expect(git(["status", "--short"]).stdout).toBe("");
   });
+
+  test("消えたパスは追跡済みなら削除を commit し、未追跡なら無視して lock だけ commit する", () => {
+    const lockPath = join(catalog, "skills.lock.json");
+    const tracked = join(catalog, "skills", "tracked");
+    mkdirSync(tracked, { recursive: true });
+    writeFileSync(join(tracked, "SKILL.md"), "tracked\n");
+    writeFileSync(lockPath, "{}\n");
+    expect(git(["add", "--", "."]).code).toBe(0);
+    expect(git(["commit", "-m", "init"]).code).toBe(0);
+    rmSync(tracked, { recursive: true });
+    writeFileSync(lockPath, '{"custom":{}}\n');
+    const untracked = join(catalog, "skills", "untracked");
+
+    expect(
+      commitRepoChanges("test: retire custom", [lockPath, tracked, untracked])
+    ).toBe(" / git commit 済み");
+
+    expect(git(["status", "--short"]).stdout).toBe("");
+    expect(git(["show", "--name-status", "--format=", "HEAD"]).stdout).toBe(
+      "M\tskills.lock.json\nD\tskills/tracked/SKILL.md\n"
+    );
+  });
 });
