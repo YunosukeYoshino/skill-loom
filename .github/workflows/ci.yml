@@ -8,6 +8,18 @@ permissions:
   contents: read
 
 jobs:
+  deletion-safety:
+    name: Deletion Safety
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: make test-deletion-safety
+
   test:
     runs-on: macos-latest
     timeout-minutes: 30

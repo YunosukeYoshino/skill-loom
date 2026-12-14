@@ -1,8 +1,8 @@
-.PHONY: help build typecheck test publication-check
+.PHONY: help build typecheck test test-deletion-safety publication-check
 
 help:
 	@echo "bun install && bun install --cwd app/frontend"
-	@echo "make build | typecheck | test | publication-check"
+	@echo "make build | typecheck | test | test-deletion-safety | publication-check"
 
 build:
 	cd app/frontend && bun run build
@@ -13,6 +13,9 @@ typecheck:
 
 test:
 	bun run test
+
+test-deletion-safety:
+	bun run test:deletion-safety
 
 publication-check:
 	bash scripts/publication-check
