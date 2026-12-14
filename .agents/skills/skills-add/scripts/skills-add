@@ -133,6 +133,8 @@ else
 fi
 
 PLANNED=()
+# PLANNED と同じ並び。上流名が展開名と違う（`X MCP guide`）ときだけ上流名が入る。
+PLANNED_UPSTREAM=()
 
 # install 前に候補を決める。先に全部入れると、別 source の同名 skill を上書きしてしまう。
 PLAN_FILE=$(mktemp)
@@ -158,6 +160,7 @@ while IFS=$'\t' read -r status skill_name reason <&3; do
     fi
     if plan_skill "$skill_name" "$status" "$reason"; then
         PLANNED+=("$skill_name")
+        PLANNED_UPSTREAM+=("$reason")
     fi
 done 3< "$PLAN_FILE"
 rm -f "$PLAN_FILE"
@@ -186,7 +189,9 @@ echo ""
 echo "=== Registering in skills.lock.json ==="
 
 REGISTERED_NAMES=()
-for skill_name in "${PLANNED[@]}"; do
+for i in "${!PLANNED[@]}"; do
+    skill_name="${PLANNED[$i]}"
+    upstream_name="${PLANNED_UPSTREAM[$i]}"
     if [ ! -f "$ACTIVE_DIR/$skill_name/SKILL.md" ]; then
         echo "  Warning: $skill_name was not installed; not registering"
         continue
@@ -204,7 +209,7 @@ for skill_name in "${PLANNED[@]}"; do
     fi
 
     echo "  → skillPath: $SKILL_PATH"
-    bun "$DIR/register-skill-lock.ts" "$LOCK_FILE" "$skill_name" "$OWNER_REPO" "$SOURCE_URL" "$SKILL_PATH"
+    bun "$DIR/register-skill-lock.ts" "$LOCK_FILE" "$skill_name" "$OWNER_REPO" "$SOURCE_URL" "$SKILL_PATH" ${upstream_name:+"$upstream_name"}
     REGISTERED_NAMES+=("$skill_name")
 done
 

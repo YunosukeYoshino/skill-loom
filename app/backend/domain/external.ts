@@ -53,6 +53,7 @@ import {
   visibleInstalledNames,
 } from "./inventory";
 import {
+  cliInstallDirName,
   isAliasedExternal,
   linkAgentSkillDirsMany,
   reinstallAliasedExternal,
@@ -152,6 +153,33 @@ export function externalSourceStatusNotice(
 
 const EXTERNAL_SKILL_NAME_PATTERN = /^[a-z0-9]+(?:--?[a-z0-9]+)*$/;
 
+/**
+ * 単語を 1 つの空白かハイフンで区切った上流名（`X MCP guide`）。skills CLI はこれを
+ * フォルダ名 `x-mcp-guide` へ直して入れ、`--skill x-mcp-guide` でも同じ skill を選ぶ。
+ */
+const EXTERNAL_DISPLAY_NAME_PATTERN = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/;
+
+/** 上流名から展開名を決める。規約に寄せられない名前は null。 */
+function externalDeployName(upstreamName: string): string | null {
+  if (EXTERNAL_SKILL_NAME_PATTERN.test(upstreamName)) return upstreamName;
+  if (!EXTERNAL_DISPLAY_NAME_PATTERN.test(upstreamName)) return null;
+  const deployName = cliInstallDirName(upstreamName);
+  return EXTERNAL_SKILL_NAME_PATTERN.test(deployName) ? deployName : null;
+}
+
+/** CLI lock は上流名を key に持つ。空白入りの上流名は key とフォルダ名が違うので、フォルダ名からも引く。 */
+function cliLockEntryOf<T>(
+  globalLock: Record<string, T>,
+  name: string
+): T | undefined {
+  return (
+    globalLock[name] ??
+    Object.entries(globalLock).find(
+      ([key]) => cliInstallDirName(key) === name
+    )?.[1]
+  );
+}
+
 export function assertValidExternalSkillName(name: string): void {
   if (!EXTERNAL_SKILL_NAME_PATTERN.test(name))
     throw new ValueError(`Invalid external skill name: ${name}`);
@@ -233,7 +261,10 @@ export function externalRemoveCommand(skillName: string): string[] {
  * 展開名を渡すと登録だけが残って「外したのに復活する」状態になる。
  */
 export function externalCliRemoveName(name: string, lock: Lock): string {
-  return lock.external?.[name]?.installSkill ?? name;
+  const installSkill = lock.external?.[name]?.installSkill;
+  // CLI はフォルダ名からも上流名の登録を引ける。空白入りの上流名は argv に載せない。
+  if (!installSkill || cliInstallDirName(installSkill) === name) return name;
+  return installSkill;
 }
 
 // ---- 更新確認 ----
@@ -761,7 +792,7 @@ export function resolveExternalCandidatesMapping(
   };
   const installedOwnerOf = (name: string): SkillNameOwner | undefined => {
     if (!onDisk(name)) return undefined;
-    const installed = globalLock[name]?.source;
+    const installed = cliLockEntryOf(globalLock, name)?.source;
     return sameSource(installed)
       ? undefined
       : { kind: "installed", source: installed };
@@ -777,8 +808,9 @@ export function resolveExternalCandidatesMapping(
 
   return candidates.map((candidate) => {
     const upstreamName = candidate.name;
-    // 上流名は repo の frontmatter そのまま。規約外の名前はパスに使う前にここで止める。
-    if (!EXTERNAL_SKILL_NAME_PATTERN.test(upstreamName))
+    // 上流名は repo の frontmatter そのまま。規約に寄せられない名前はパスに使う前にここで止める。
+    const deployName = externalDeployName(upstreamName);
+    if (!deployName)
       return {
         candidate,
         upstreamName,
@@ -810,20 +842,20 @@ export function resolveExternalCandidatesMapping(
       claimed.add(existing[0]);
       return { candidate, upstreamName, deployName: existing[0] };
     }
-    const owner = ownerOf(upstreamName);
+    const owner = ownerOf(deployName);
     if (owner) {
       const replaces = replaceableOwner(owner);
-      if (replaces) claimed.add(upstreamName);
+      if (replaces) claimed.add(deployName);
       return {
         candidate,
         upstreamName,
-        deployName: upstreamName,
-        conflict: `Skill name already used by ${describeSkillNameOwner(owner)}: ${upstreamName}`,
+        deployName,
+        conflict: `Skill name already used by ${describeSkillNameOwner(owner)}: ${deployName}`,
         ...(replaces ? { replaces } : {}),
       };
     }
-    claimed.add(upstreamName);
-    return { candidate, upstreamName, deployName: upstreamName };
+    claimed.add(deployName);
+    return { candidate, upstreamName, deployName };
   });
 }
 
@@ -858,13 +890,14 @@ export async function runExternalInstall(
 
   for (const row of resolved) {
     deployNames.push(row.deployName);
-    if (row.deployName !== row.upstreamName) {
+    // CLI が上流名から作るフォルダ名と展開名が同じなら、展開名で選んでそのまま入る。
+    if (cliInstallDirName(row.upstreamName) !== row.deployName) {
       aliased.push({
         deployName: row.deployName,
         upstreamName: row.upstreamName,
       });
     } else {
-      standard.push(row.upstreamName);
+      standard.push(row.deployName);
     }
   }
 
@@ -1014,7 +1047,7 @@ export function registerInstalledExternalSelection(
     ignored.add(deployName);
 
     const existingMeta = external[deployName];
-    const globalMeta = globalSkills[deployName] ?? {};
+    const globalMeta = cliLockEntryOf(globalSkills, deployName) ?? {};
 
     external[deployName] = {
       source: ownerRepo,

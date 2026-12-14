@@ -23,6 +23,7 @@ One skill name, one managed skill. Which of two same-named skills should win is 
 - An on-disk directory whose skills CLI lock entry points to the same source is the same skill and can be registered or reinstalled.
 - `skills-add` resolves candidates before calling the skills CLI, so an unfiltered add never overwrites a same-named skill from another source.
 - Existing lock entries with `installSkill` keep working (restore / update) for backward compatibility, but no new ones are created.
+- Amendment (2026-12): an upstream name made of words separated by single spaces or hyphens (`X MCP guide`) is deployed under the folder name the skills CLI itself writes (`x-mcp-guide`, its `sanitizeName`). This is not an alias: the skill content and frontmatter `name` stay as upstream, and the CLI selects the skill by either name. The lock entry keeps the upstream name in `installSkill`, because the skills CLI lock uses it as the key and `skills update` matches only that key. Any other name that does not already match the skill-name rules is still rejected.
 
 ## Consequences
 
