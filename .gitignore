@@ -6,3 +6,5 @@ tests/tmp/
 .env
 .env.*
 !.env.example
+e2e/.e2e/*
+!e2e/.e2e/cache/

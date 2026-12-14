@@ -1,0 +1,15 @@
+{
+  "name": "skill-loom-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "e2e run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@e2e-dev/web": "0.17.2",
+    "@types/node": "26.6.11",
+    "e2e": "0.26.1",
+    "typescript": "^5.9.3"
+  }
+}
