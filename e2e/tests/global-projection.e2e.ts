@@ -137,14 +137,16 @@ describe("global projection", () => {
     await expect(preview.getByText("alpha, beta, ext-one")).toHaveCount(2);
   });
 
-  test("reports the skills CLI failure when restoring the previous active set", async ({
+  test("reports the skills CLI failure inside the restore preview", async ({
     screen,
   }) => {
     const preview = await previewRestorePrevious(screen);
     await preview.getByRole("button", "Run").tap();
 
     await expect(
-      screen.getByText("Restore failed: skills CLI failed", { exact: false })
+      preview
+        .getByRole("alert")
+        .getByText("Restore failed: skills CLI failed", { exact: false })
     ).toBeVisible();
   });
 });
