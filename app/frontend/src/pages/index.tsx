@@ -602,26 +602,20 @@ function PresetsPanel({
   busy,
   preview,
   onApplyRequest,
-  onApplyConfirm,
   onRestoreRequest,
-  onRestoreConfirm,
   onOverwriteSave,
   onSaveAsNew,
   onDelete,
-  onCancelPreview,
 }: {
   presets: PresetSummary[];
   hasPrevious: boolean;
   busy?: boolean;
   preview: PresetPreview | null;
   onApplyRequest: (name: string) => void;
-  onApplyConfirm: () => void;
   onRestoreRequest: () => void;
-  onRestoreConfirm: () => void;
   onOverwriteSave: (name: string) => void;
   onSaveAsNew: (name: string) => void;
   onDelete: (name: string) => void;
-  onCancelPreview: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState(() => presets[0]?.name || "");
@@ -688,13 +682,6 @@ function PresetsPanel({
         disabled={!!preview}
         onSave={saveAsNew}
         onClose={() => setSavingAsNew(false)}
-      />
-      <PresetPreviewModal
-        preview={preview}
-        busy={busy}
-        onApplyConfirm={onApplyConfirm}
-        onRestoreConfirm={onRestoreConfirm}
-        onCancel={onCancelPreview}
       />
     </div>
   );
@@ -1363,12 +1350,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               busy={listBusy}
               preview={presetPreview}
               onApplyRequest={(name) => presetApplyPreview.mutate(name)}
-              onApplyConfirm={() =>
-                pendingPresetName.current &&
-                presetApplyConfirm.mutate(pendingPresetName.current)
-              }
               onRestoreRequest={() => presetRestorePreview.mutate()}
-              onRestoreConfirm={() => presetRestoreConfirm.mutate()}
               onOverwriteSave={(name) =>
                 presetSave.mutate({ name, overwrite: true })
               }
@@ -1376,10 +1358,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
                 presetSave.mutate({ name, overwrite: false })
               }
               onDelete={(name) => presetDelete.mutate(name)}
-              onCancelPreview={() => {
-                setPresetPreview(null);
-                pendingPresetName.current = "";
-              }}
             />
           </>
         ) : undefined
@@ -1444,6 +1422,19 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
         error={errMessage(t, externalPreview.error)}
         onClose={() => setAddOpen(false)}
         onFetch={(source) => externalPreview.mutate(source)}
+      />
+      <PresetPreviewModal
+        preview={presetPreview}
+        busy={listBusy}
+        onApplyConfirm={() =>
+          pendingPresetName.current &&
+          presetApplyConfirm.mutate(pendingPresetName.current)
+        }
+        onRestoreConfirm={() => presetRestoreConfirm.mutate()}
+        onCancel={() => {
+          setPresetPreview(null);
+          pendingPresetName.current = "";
+        }}
       />
       <Toast
         id={toast?.id}
