@@ -54,6 +54,7 @@ import {
 } from "./inventory";
 import {
   cliInstallDirName,
+  dropOtherCliLockKeys,
   isAliasedExternal,
   linkAgentSkillDirsMany,
   reinstallAliasedExternal,
@@ -170,9 +171,12 @@ function externalDeployName(upstreamName: string): string | null {
 /** CLI lock は上流名を key に持つ。空白入りの上流名は key とフォルダ名が違うので、フォルダ名からも引く。 */
 function cliLockEntryOf<T>(
   globalLock: Record<string, T>,
-  name: string
+  name: string,
+  upstreamName: string = name
 ): T | undefined {
+  // 置き換え前の持ち主の key（`x-mcp-guide`）が残っていても、上流名の登録を優先する。
   return (
+    globalLock[upstreamName] ??
     globalLock[name] ??
     Object.entries(globalLock).find(
       ([key]) => cliInstallDirName(key) === name
@@ -769,6 +773,7 @@ export function resolveExternalCandidatesMapping(
   const archivedOnly = (name: string): boolean =>
     placedIn(archiveDir(), name) && !placedIn(activeDir(), name);
   const claimed = new Set<string>();
+  const candidateNames = new Set(candidates.map((candidate) => candidate.name));
 
   const externalOwnerOf = (
     name: string,
@@ -826,6 +831,14 @@ export function resolveExternalCandidatesMapping(
         upstreamName,
         deployName: upstreamName,
         conflict: `Invalid external skill name: ${upstreamName}`,
+      };
+    // 同じ source に `x-mcp-guide` もあると、CLI は `--skill x-mcp-guide` で完全一致の方を選ぶ。
+    if (deployName !== upstreamName && candidateNames.has(deployName))
+      return {
+        candidate,
+        upstreamName,
+        deployName,
+        conflict: `Skill name already used by ${describeSkillNameOwner({ kind: "duplicate", source: ownerRepo })}: ${deployName}`,
       };
     // 過去に別名で登録済みのものは、その名前をそのまま使う。
     const existing = Object.entries(external).find(
@@ -918,8 +931,17 @@ export async function runExternalInstall(
       throw new Error(`Skill was not installed: ${name}`);
   }
   if (aliased.length > 0) reinstallAliases(aliased);
+  dropReplacedCliLockKeys(resolved);
 
   linkAgentSkillDirsMany(deployNames);
+}
+
+function dropReplacedCliLockKeys(rows: ResolvedExternalCandidate[]): void {
+  for (const row of rows) {
+    if (row.upstreamName === row.deployName) continue;
+    const warning = dropOtherCliLockKeys(row.deployName, row.upstreamName);
+    if (warning) console.warn(warning);
+  }
 }
 
 async function runSkillsAdd(source: string, names: string[]): Promise<void> {
@@ -1057,7 +1079,8 @@ export function registerInstalledExternalSelection(
     ignored.add(deployName);
 
     const existingMeta = external[deployName];
-    const globalMeta = cliLockEntryOf(globalSkills, deployName) ?? {};
+    const globalMeta =
+      cliLockEntryOf(globalSkills, deployName, upstreamName) ?? {};
 
     external[deployName] = {
       source: ownerRepo,

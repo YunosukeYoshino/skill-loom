@@ -156,6 +156,23 @@ function cliLockKeyIn(key: string, names: Set<string>): boolean {
  * 数日後の `skills update` で戻ってくる。書き換えられなかったときは警告文を返し、
  * 呼び出し側は処理を続ける（projection 自体は既に正しいため）。
  */
+/**
+ * 同じフォルダを指す別の上流名の登録を CLI lock から外す。置き換え前の持ち主（`x-mcp-guide`）の
+ * key が `X MCP guide` と並んで残ると、`skills update` が前の取得元で上書きする。戻り値は警告文。
+ */
+export function dropOtherCliLockKeys(
+  deployName: string,
+  upstreamName: string
+): string {
+  return editCliLock((entries) => {
+    const stale = Object.keys(entries).filter(
+      (key) => key !== upstreamName && cliInstallDirName(key) === deployName
+    );
+    for (const key of stale) delete entries[key];
+    return stale.length > 0;
+  });
+}
+
 export function deregisterFromCliLock(names: Set<string>): string {
   if (names.size === 0) return "";
   return editCliLock((entries) => {

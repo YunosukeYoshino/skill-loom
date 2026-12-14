@@ -644,6 +644,39 @@ describe("runExternalInstall", () => {
     expect(readFileSync(args, "utf-8")).toContain("--skill\nx-mcp-guide\n");
   });
 
+  test("空白区切りの上流名を入れたら、同じフォルダを指す前の持ち主の CLI lock 登録を外す", async () => {
+    writeFileSync(
+      dir("skill-lock.json"),
+      JSON.stringify({
+        skills: {
+          "x-mcp-guide": { source: "other/repo" },
+          "X MCP guide": { source: "owner/repo" },
+          keep: { source: "other/repo" },
+        },
+      })
+    );
+    const script = dir("skills-add-stub");
+    writeFileSync(
+      script,
+      `#!/bin/sh\nmkdir -p '${dir("active", "x-mcp-guide")}'\n`
+    );
+    setEnv("MY_SKILLS_ADD_SCRIPT", script);
+
+    await runExternalInstall("owner/repo", new Set(["x-mcp-guide"]), [
+      {
+        candidate: { name: "X MCP guide" },
+        upstreamName: "X MCP guide",
+        deployName: "x-mcp-guide",
+      },
+    ]);
+
+    expect(
+      Object.keys(
+        JSON.parse(readFileSync(dir("skill-lock.json"), "utf-8")).skills
+      )
+    ).toEqual(["X MCP guide", "keep"]);
+  });
+
   test("skills-add が何も入れずに正常終了したら失敗として扱う", async () => {
     const script = dir("skills-add-stub");
     writeFileSync(script, `#!/bin/sh\necho "No new skills registered."\n`);
@@ -731,6 +764,38 @@ describe("registerInstalledExternalSelection", () => {
       sourceUrl: "https://github.com/owner/repo.git",
       skillPath: "guides/x-mcp/SKILL.md",
       installSkill: "X MCP guide",
+    });
+  });
+
+  test("前の持ち主のフォルダ名 key が残っていても、上流名 key の取得元を写す", () => {
+    writeFileSync(
+      dir("skill-lock.json"),
+      JSON.stringify({
+        skills: {
+          "x-mcp-guide": {
+            sourceUrl: "https://github.com/other/repo.git",
+            skillPath: "old/SKILL.md",
+          },
+          "X MCP guide": { skillPath: "guides/x-mcp/SKILL.md" },
+        },
+      })
+    );
+
+    const [updated] = registerInstalledExternalSelection(
+      "owner/repo",
+      new Set(["x-mcp-guide"]),
+      [
+        {
+          candidate: { name: "X MCP guide" },
+          upstreamName: "X MCP guide",
+          deployName: "x-mcp-guide",
+        },
+      ]
+    );
+
+    expect(updated.external?.["x-mcp-guide"]).toMatchObject({
+      sourceUrl: "https://github.com/owner/repo.git",
+      skillPath: "guides/x-mcp/SKILL.md",
     });
   });
 
@@ -934,6 +999,21 @@ describe("resolveExternalCandidatesMapping", () => {
     expect(mapping[0]?.conflict).toBe(
       "Skill name already used by Custom skill: x-mcp-guide"
     );
+  });
+
+  test("同じ source にフォルダ名そのものの候補があれば、空白区切りの上流名は取り込まない", () => {
+    const mapping = resolveExternalCandidatesMapping(
+      { external: {} },
+      "owner/repo",
+      [{ name: "X MCP guide" }, { name: "x-mcp-guide" }]
+    );
+    expect(mapping.map((row) => [row.deployName, row.conflict])).toEqual([
+      [
+        "x-mcp-guide",
+        "Skill name already used by owner/repo (duplicate path): x-mcp-guide",
+      ],
+      ["x-mcp-guide", undefined],
+    ]);
   });
 
   test("規約に合わない上流名はディスクを見ずに置き換え不可の conflict になる", () => {
