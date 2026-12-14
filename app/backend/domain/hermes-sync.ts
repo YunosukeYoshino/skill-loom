@@ -1,22 +1,23 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { HermesSyncPreview, HermesSyncResult } from "@shared/api-types";
 import { activeDir, hermesStateFile } from "./config";
 import { AlreadyExistsError, ValueError } from "./errors";
 import {
   hasHermesSkill,
+  hasNestedHermesSkill,
   hermesSkillIdentity,
   installHermesSkill,
   profileSkillsDir,
-  uninstallHermesSkill,
+  stageHermesRemoval,
 } from "./hermes";
 import {
   loadLock,
   visibleGlobalSkillNames,
   visibleInstalledNames,
 } from "./inventory";
-import { assertSkillName, writeSkillJson } from "./skill-files";
+import { assertSkillName, skillTreeHash, writeSkillJson } from "./skill-files";
 
 interface ProfileState {
   excluded: string[];
@@ -25,8 +26,45 @@ interface ProfileState {
 
 type HermesState = Record<string, ProfileState>;
 
-function readState(): HermesState {
-  const path = hermesStateFile();
+interface HermesChange {
+  rollback: () => void;
+  commit?: () => void;
+}
+
+async function withFileChanges<T>(
+  run: (changes: HermesChange[]) => Promise<T>
+): Promise<T> {
+  const changes: HermesChange[] = [];
+  let result: T;
+  try {
+    result = await run(changes);
+  } catch (error) {
+    const failures: unknown[] = [];
+    for (const change of changes.reverse()) {
+      try {
+        change.rollback();
+      } catch (failure) {
+        failures.push(failure);
+      }
+    }
+    if (failures.length > 0)
+      throw new AggregateError(
+        [error, ...failures],
+        "Could not roll back Hermes changes"
+      );
+    throw error;
+  }
+  for (const change of changes) {
+    try {
+      change.commit?.();
+    } catch (error) {
+      console.error("Could not clean up staged Hermes removal", error);
+    }
+  }
+  return result;
+}
+
+function readState(path = hermesStateFile()): HermesState {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 }
 
@@ -35,16 +73,51 @@ function profileState(state: HermesState, profile: string): ProfileState {
   return state[profile];
 }
 
-export function hermesExclusions(): Record<string, string[]> {
-  return Object.fromEntries(
-    Object.entries(readState()).map(([profile, state]) => [
-      profile,
-      state.excluded,
-    ])
-  );
+export function hermesProfileState() {
+  const state = readState();
+  return (profile: string, path: string, skills: string[]) => {
+    const current = profileState(state, profile);
+    return {
+      excluded: current.excluded,
+      managed: skills.filter(
+        (name) =>
+          removable(path, name, current) &&
+          !hasNestedHermesSkill(join(path, name))
+      ),
+    };
+  };
 }
 
 let writing = false;
+
+function saveProfile(
+  path: string,
+  profile: string,
+  expected: string,
+  current: ProfileState
+): void {
+  const lock = `${path}.lock`;
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw new AlreadyExistsError("Another Hermes change is being saved");
+    throw error;
+  }
+  try {
+    const latest = readState(path);
+    if (JSON.stringify(profileState(latest, profile)) !== expected)
+      throw new AlreadyExistsError("Hermes profile changed. Try again.");
+    writeSkillJson(path, { ...latest, [profile]: current });
+  } finally {
+    try {
+      rmdirSync(lock);
+    } catch (error) {
+      console.error("Could not release Hermes state lock", error);
+    }
+  }
+}
 
 async function withProfileWrite<T>(
   profile: string,
@@ -55,10 +128,11 @@ async function withProfileWrite<T>(
   writing = true;
   try {
     profileSkillsDir(profile);
-    const state = readState();
-    const current = profileState(state, profile);
+    const path = hermesStateFile();
+    const current = profileState(readState(path), profile);
+    const expected = JSON.stringify(current);
     return await run(current, () =>
-      writeSkillJson(hermesStateFile(), { ...state, [profile]: current })
+      saveProfile(path, profile, expected, current)
     );
   } finally {
     writing = false;
@@ -89,14 +163,31 @@ export function setHermesExclusion(
 async function installOwned(
   profile: string,
   name: string,
-  state: ProfileState
+  state: ProfileState,
+  changes: HermesChange[]
 ) {
-  await installHermesSkill(name, profile);
-  const identity = hermesSkillIdentity(
-    join(profileSkillsDir(profile), name),
-    name
+  const install = await installHermesSkill(name, profile);
+  try {
+    const identity = installedFingerprint(install.target, name);
+    if (identity) state.installed[name] = identity;
+  } catch (error) {
+    install.rollback();
+    throw error;
+  }
+  changes.push(install);
+}
+
+function stageRemoval(
+  profile: string,
+  name: string,
+  state: ProfileState,
+  changes: HermesChange[]
+) {
+  const removal = stageHermesRemoval(name, profile, () =>
+    removable(profileSkillsDir(profile), name, state)
   );
-  if (identity) state.installed[name] = identity;
+  if (removal) changes.push(removal);
+  delete state.installed[name];
 }
 
 export function setHermesInstallation(
@@ -104,22 +195,29 @@ export function setHermesInstallation(
   name: string,
   installed: boolean
 ) {
-  return withProfileWrite(profile, async (state, save) => {
-    if (installed) await installOwned(profile, name, state);
-    else {
-      uninstallHermesSkill(name, profile);
-      delete state.installed[name];
-    }
-    updateExclusion(state, name, !installed);
-    save();
-  });
+  return withProfileWrite(profile, (state, save) =>
+    withFileChanges(async (changes) => {
+      if (installed) await installOwned(profile, name, state, changes);
+      else stageRemoval(profile, name, state, changes);
+      updateExclusion(state, name, !installed);
+      save();
+    })
+  );
 }
 
 function removable(path: string, name: string, state: ProfileState): boolean {
   const identity = state.installed[name];
-  return Boolean(
-    identity && identity === hermesSkillIdentity(join(path, name), name)
-  );
+  if (!identity) return false;
+  try {
+    return identity === installedFingerprint(join(path, name), name);
+  } catch {
+    return false;
+  }
+}
+
+function installedFingerprint(target: string, name: string): string | null {
+  const identity = hermesSkillIdentity(target, name);
+  return identity && JSON.stringify([identity, skillTreeHash(target)]);
 }
 
 function preview(profile: string, state: ProfileState): HermesSyncPreview {
@@ -128,10 +226,19 @@ function preview(profile: string, state: ProfileState): HermesSyncPreview {
   const excludedSet = new Set(excluded);
   const active = [...visibleInstalledNames(loadLock(), activeDir())].sort();
   const eligible = active.filter((name) => !excludedSet.has(name));
-  const skipped = eligible.filter((name) => hasHermesSkill(path, name));
-  const skippedSet = new Set(skipped);
+  const existing = eligible.filter((name) => hasHermesSkill(path, name));
+  const skippedSet = new Set(existing);
   const add = eligible.filter((name) => !skippedSet.has(name));
-  const remove = excluded.filter((name) => removable(path, name, state));
+  const recorded = excluded.filter(
+    (name) =>
+      Object.hasOwn(state.installed, name) && existsSync(join(path, name))
+  );
+  const remove = recorded.filter(
+    (name) =>
+      removable(path, name, state) && !hasNestedHermesSkill(join(path, name))
+  );
+  const blocked = recorded.filter((name) => !remove.includes(name));
+  const skipped = [...existing, ...blocked].sort();
   const plan = { add, excluded, remove, skipped };
   const token = createHash("sha256")
     .update(
@@ -154,34 +261,34 @@ export function applyHermesSync(
   profile: string,
   token: string
 ): Promise<HermesSyncResult> {
-  return withProfileWrite(profile, async (state, save) => {
-    const plan = preview(profile, state);
-    if (plan.token !== token)
-      throw new AlreadyExistsError(
-        "Hermes preview changed. Preview the changes again."
-      );
-    const result: HermesSyncResult = { added: [], removed: [], errors: [] };
-    for (const name of plan.add) {
-      try {
-        await installOwned(profile, name, state);
-        save();
-        result.added.push(name);
-      } catch (error) {
-        result.errors.push({ name, message: String(error) });
+  return withProfileWrite(profile, (state, save) =>
+    withFileChanges(async (changes) => {
+      const plan = preview(profile, state);
+      if (plan.token !== token)
+        throw new AlreadyExistsError(
+          "Hermes preview changed. Preview the changes again."
+        );
+      const result: HermesSyncResult = { added: [], removed: [], errors: [] };
+      for (const name of plan.add) {
+        try {
+          await installOwned(profile, name, state, changes);
+          result.added.push(name);
+        } catch (error) {
+          result.errors.push({ name, message: String(error) });
+        }
       }
-    }
-    for (const name of plan.remove) {
-      try {
-        if (!removable(profileSkillsDir(profile), name, state))
-          throw new AlreadyExistsError("Hermes skill changed after preview");
-        uninstallHermesSkill(name, profile);
-        delete state.installed[name];
-        save();
-        result.removed.push(name);
-      } catch (error) {
-        result.errors.push({ name, message: String(error) });
+      for (const name of plan.remove) {
+        try {
+          if (!removable(profileSkillsDir(profile), name, state))
+            throw new AlreadyExistsError("Hermes skill changed after preview");
+          stageRemoval(profile, name, state, changes);
+          result.removed.push(name);
+        } catch (error) {
+          result.errors.push({ name, message: String(error) });
+        }
       }
-    }
-    return result;
-  });
+      if (changes.length > 0) save();
+      return result;
+    })
+  );
 }

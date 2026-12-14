@@ -7,13 +7,13 @@ import { loadDeck, listProjectDecks } from "./domain/decks";
 import { draftRows } from "./domain/drafts";
 import { externalSourceSummary } from "./domain/external";
 import { hermesProfileDirs } from "./domain/hermes";
-import { hermesExclusions } from "./domain/hermes-sync";
+import { hermesProfileState } from "./domain/hermes-sync";
 import { globalTristateRows, type Lock } from "./domain/inventory";
 
 export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
   const rows = globalTristateRows(lock).flat();
   const sources = externalSourceSummary(lock);
-  const excluded = hermesExclusions();
+  const profileState = hermesProfileState();
   const targetStatus = (path: string) => ({
     path: path.startsWith(`${homedir()}/`)
       ? `~/${path.slice(homedir().length + 1)}`
@@ -31,11 +31,10 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
       ...target,
       ...targetStatus(target.path),
     })),
-    hermesProfiles: hermesProfileDirs().map(({ name, path }) => ({
-      name,
-      ...targetStatus(path),
-      excluded: Object.hasOwn(excluded, name) ? excluded[name] : [],
-    })),
+    hermesProfiles: hermesProfileDirs().map(({ name, path }) => {
+      const status = targetStatus(path);
+      return { name, ...status, ...profileState(name, path, status.skills) };
+    }),
     globalCount: rows.length,
     sourceCount: sources.length,
     draftCount: draftRows(lock).length,
