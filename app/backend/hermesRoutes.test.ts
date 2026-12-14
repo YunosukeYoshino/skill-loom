@@ -16,7 +16,9 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HermesSyncPreview } from "@shared/api-types";
+import { loadLock } from "./domain/inventory";
 import { createHermesRoutes } from "./hermesRoutes";
+import { workbenchMetadata } from "./workbench";
 
 async function withHermesFixture(
   run: (fixture: ReturnType<typeof buildFixture>) => Promise<void>
@@ -375,3 +377,23 @@ test("Hermes migrates legacy state and isolates matching profiles across real ho
       expect(existsSync(join(secondHome, "skills/beta/SKILL.md"))).toBe(true);
     }
   ));
+
+test("Hermes targets stay hidden and routes do not create a missing home", () =>
+  withHermesFixture(async ({ root, request, exclude, preview, apply }) => {
+    expect((await exclude("default", "beta")).status).toBe(200);
+    const { token } = await preview("default");
+    const absent = join(root, "hermes-not-installed");
+    process.env.HERMES_HOME = absent;
+    const stateFile = join(root, ".hermes-skills.json");
+    const beforeMissing = readFileSync(stateFile, "utf8");
+    expect(workbenchMetadata(loadLock()).hermesProfiles).toEqual([]);
+    expect((await request("default", "skills/alpha", "POST")).status).toBe(400);
+    expect((await request("default", "skills/alpha", "DELETE")).status).toBe(
+      400
+    );
+    expect((await exclude("default", "alpha")).status).toBe(400);
+    expect((await request("default", "sync")).status).toBe(400);
+    expect((await apply("default", token)).status).toBe(400);
+    expect(existsSync(absent)).toBe(false);
+    expect(readFileSync(stateFile, "utf8")).toBe(beforeMissing);
+  }));

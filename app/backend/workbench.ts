@@ -13,7 +13,8 @@ import { globalTristateRows, type Lock } from "./domain/inventory";
 export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
   const rows = globalTristateRows(lock).flat();
   const sources = externalSourceSummary(lock);
-  const profileState = hermesProfileState();
+  const hermesDirs = hermesProfileDirs();
+  const profileState = hermesDirs.length ? hermesProfileState() : null;
   const targetStatus = (path: string) => ({
     path: path.startsWith(`${homedir()}/`)
       ? `~/${path.slice(homedir().length + 1)}`
@@ -31,10 +32,16 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
       ...target,
       ...targetStatus(target.path),
     })),
-    hermesProfiles: hermesProfileDirs().map(({ name, path }) => {
-      const status = targetStatus(path);
-      return { name, ...status, ...profileState(name, path, status.skills) };
-    }),
+    hermesProfiles: profileState
+      ? hermesDirs.map(({ name, path }) => {
+          const status = targetStatus(path);
+          return {
+            name,
+            ...status,
+            ...profileState(name, path, status.skills),
+          };
+        })
+      : [],
     globalCount: rows.length,
     sourceCount: sources.length,
     draftCount: draftRows(lock).length,
