@@ -22,6 +22,7 @@ import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
 import { ignoreFile, lockFile, projectDecksDir } from "./domain/config";
 import {
   collectCustomUpdatable,
+  customSkillRepoDir,
   installedCustomSkillLocation,
   updateCustomFromRepo,
 } from "./domain/custom";
@@ -1561,16 +1562,24 @@ app.post("/api/external/install", async (c) => {
   let deploySelected: Set<string>;
   let unignoredCount: number;
   let replacedMessages: ApiNotice[] = [];
+  let retiredCustomDirs: string[] = [];
   try {
     const candidates = externalSkillCandidates(ownerRepo);
+    const lock = loadLock();
     const resolved = resolveSelectedExternalSkills(
-      loadLock(),
+      lock,
       ownerRepo,
       selected,
       candidates,
       replace
     );
     deploySelected = new Set(resolved.map((row) => row.deployName));
+    retiredCustomDirs = resolved.flatMap((row) => {
+      const path = row.replaces?.custom
+        ? customSkillRepoDir(lock, row.deployName)
+        : null;
+      return path ? [path] : [];
+    });
     const replaced = resolved
       .filter((row) => row.conflict)
       .map((row) => row.deployName);
@@ -1602,7 +1611,7 @@ app.post("/api/external/install", async (c) => {
     : replacedMessages;
   const commitNote = commitRepoChanges(
     `chore: add ${names} to skills.lock.json`,
-    [lockFile(), ignoreFile()]
+    [lockFile(), ignoreFile(), ...retiredCustomDirs]
   );
 
   if (!deckName) {

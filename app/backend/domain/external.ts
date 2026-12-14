@@ -596,13 +596,16 @@ export type ResolvedExternalCandidate = {
   upstreamName: string;
   deployName: string;
   conflict?: string;
-  /** 承認すれば置き換えられる衝突だけに付く。`source: null` は取得元の分からない手元のディレクトリ。 */
-  replaces?: { source: string | null };
+  /**
+   * 承認すれば置き換えられる衝突だけに付く。`source: null` は取得元の分からない手元の
+   * ディレクトリか、`custom` の立つ Archive 中の Custom skill。
+   */
+  replaces?: { source: string | null; custom?: true };
 };
 
 /** 取り込もうとした名前を既に使っているもの。conflict メッセージの材料にする。 */
 type SkillNameOwner =
-  | { kind: "custom" }
+  | { kind: "custom"; archived: boolean }
   | { kind: "vendor" }
   | {
       kind: "external";
@@ -640,12 +643,15 @@ function describeExternalOwner(
 
 /** owner/repo の表記揺れ（大文字小文字・URL 形式）を吸収して比べる。 */
 /**
- * 置き換えを承認できる持ち主か（ADR 0003）。Custom・Vendor・同 source 内の重複・
+ * 置き換えを承認できる持ち主か（ADR 0003）。Vendor・Active の Custom・同 source 内の重複・
  * 別 key で登録済みの旧別名は、置き換えると管理の筋が崩れるので対象外。
+ * Archive に退かせた Custom は使い終えたものとして、名前を明け渡せる。
  */
 function replaceableOwner(
   owner: SkillNameOwner
-): { source: string | null } | undefined {
+): ResolvedExternalCandidate["replaces"] {
+  if (owner.kind === "custom" && owner.archived)
+    return { source: null, custom: true };
   if (owner.kind === "installed") return { source: owner.source ?? null };
   if (owner.kind === "external" && !owner.registeredAs)
     return { source: owner.source ?? null };
@@ -700,7 +706,8 @@ export function resolveSelectedExternalSkills(
  * 展開名は常に上流名のまま。`owner--name` のような名前空間化はしない。
  * 名前が変わると管理が追いにくく、skill 同士で名前を指して invoke できなくなるため。
  * 同じ名前が別 source で使われているときは conflict にする。別 source の External と
- * 手元のディレクトリだけは `replaces` を付け、承認があれば置き換えて取り込める（ADR 0003）。
+ * 手元のディレクトリ、Archive 中の Custom だけは `replaces` を付け、承認があれば
+ * 置き換えて取り込める（ADR 0003）。
  *
  * 手元にディレクトリがあっても、skills CLI の lock が同じ source を指していれば
  * 同じ skill の入れ直し・登録し直しとして扱う。
@@ -718,15 +725,18 @@ export function resolveExternalCandidatesMapping(
   const vendor = lock.vendor ?? {};
   const external = lock.external ?? {};
   const globalLock = loadGlobalLock();
+  const placedIn = (dir: string, name: string): boolean => {
+    try {
+      lstatSync(join(dir, name));
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const onDisk = (name: string): boolean =>
-    [activeDir(), archiveDir()].some((dir) => {
-      try {
-        lstatSync(join(dir, name));
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    placedIn(activeDir(), name) || placedIn(archiveDir(), name);
+  const archivedOnly = (name: string): boolean =>
+    placedIn(archiveDir(), name) && !placedIn(activeDir(), name);
   const claimed = new Set<string>();
 
   const externalOwnerOf = (
@@ -768,7 +778,7 @@ export function resolveExternalCandidatesMapping(
   };
   const ownerOf = (name: string): SkillNameOwner | undefined => {
     if (claimed.has(name)) return { kind: "duplicate", source: ownerRepo };
-    if (name in custom) return { kind: "custom" };
+    if (name in custom) return { kind: "custom", archived: archivedOnly(name) };
     if (name in vendor) return { kind: "vendor" };
     const meta = external[name];
     if (meta) return externalOwnerOf(name, meta);

@@ -1169,6 +1169,33 @@ describe("resolveExternalCandidatesMapping", () => {
     ]);
   });
 
+  test("Archive 中の Custom は置き換え候補になり、Active の Custom は弾く", () => {
+    const lock: Lock = {
+      custom: {
+        skills: {
+          alpha: { repoPath: "custom/alpha" },
+          beta: { repoPath: "custom/beta" },
+        },
+      },
+      external: {},
+    };
+    place("archive", "alpha", "archived alpha");
+    place("active", "beta", "active beta");
+
+    const mapping = resolveExternalCandidatesMapping(lock, "other/repo", [
+      { name: "alpha" },
+      { name: "beta" },
+    ]);
+
+    expect(mapping.map((row) => [row.conflict, row.replaces])).toEqual([
+      [
+        "Skill name already used by Custom skill: alpha",
+        { source: null, custom: true },
+      ],
+      ["Skill name already used by Custom skill: beta", undefined],
+    ]);
+  });
+
   test("置き換えを承認した名前だけ衝突を通す", () => {
     const lock: Lock = {
       custom: { skills: { beta: { repoPath: "custom/beta" } } },

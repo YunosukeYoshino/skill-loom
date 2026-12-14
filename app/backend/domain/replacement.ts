@@ -11,6 +11,10 @@
  *
  * 退避所は archive 直下の `.replace/<id>/`。同じ FS 上なので rename で済み、
  * dot で始まるので Projection からは見えない。
+ *
+ * Archive 中の Custom を置き換えるときは、Catalog 側の原本も `.catalog/` へ退避して
+ * Inventory Lock の custom から外す。後始末で退避所ごとゴミ箱へ送り、原本の削除は
+ * 取り込みの commit に含める。巻き戻しでは原本と custom のエントリを戻す。
  */
 
 import {
@@ -24,7 +28,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
+import { customSkillRepoDir } from "./custom";
 import { ValueError } from "./errors";
 import {
   assertValidExternalSkillName,
@@ -35,8 +41,10 @@ import {
   runExternalInstall,
 } from "./external";
 import {
+  type CustomSkillMeta,
   type ExternalSkillMeta,
   type GlobalLockEntry,
+  type Lock,
   loadGlobalLock,
   loadLock,
   removeIgnoredSkills,
@@ -55,12 +63,16 @@ import {
 
 type ReplacedState = "active" | "archive";
 
-/** 置き換える 1 件ぶんの、元に戻すための記録。lock のエントリは無ければ null。 */
+/**
+ * 置き換える 1 件ぶんの、元に戻すための記録。lock のエントリは無ければ null。
+ * `customEntry` は Custom を置き換えるときだけ付く。
+ */
 type ReplacedRow = {
   name: string;
   state: ReplacedState;
   lockEntry: ExternalSkillMeta | null;
   cliLockEntry: GlobalLockEntry | null;
+  customEntry?: CustomSkillMeta | string;
 };
 
 type Journal = {
@@ -103,6 +115,10 @@ function dirOf(state: ReplacedState): string {
   return state === "active" ? activeDir() : archiveDir();
 }
 
+function stashedCatalogDir(handle: ReplacementHandle, name: string): string {
+  return join(handle.dir, ".catalog", name);
+}
+
 function writeJournal(
   handle: ReplacementHandle,
   phase: Journal["phase"]
@@ -113,17 +129,45 @@ function writeJournal(
   renameSync(`${path}.tmp`, path);
 }
 
+function replacedRowOf(
+  lock: Lock,
+  cliLock: Record<string, GlobalLockEntry>,
+  name: string
+): ReplacedRow {
+  const row: ReplacedRow = {
+    name,
+    state: stateOf(name),
+    lockEntry: lock.external?.[name] ?? null,
+    cliLockEntry: cliLock[name] ?? null,
+  };
+  const customEntry = lock.custom?.skills?.[name];
+  if (customEntry === undefined) return row;
+  // 有効なまま使っている Custom の原本を、取り込みの副作用で消さない。
+  if (row.state !== "archive")
+    throw new ValueError(`Custom skill ${name} is not archived`);
+  return { ...row, customEntry };
+}
+
+/** Custom の原本を退避所へ移し、custom のエントリを外す。Custom でなければ何もしない。 */
+function setAsideCatalogSource(
+  lock: Lock,
+  handle: ReplacementHandle,
+  name: string
+): void {
+  const source = customSkillRepoDir(lock, name);
+  if (source) {
+    mkdirSync(join(handle.dir, ".catalog"), { recursive: true });
+    movePath(source, stashedCatalogDir(handle, name));
+  }
+  if (lock.custom?.skills) delete lock.custom.skills[name];
+}
+
 /** 既存の実体を退避所へ移し、Inventory Lock から外す。何か動かす前に journal を書く。 */
 export function setAsideForReplacement(names: string[]): ReplacementHandle {
   for (const name of names) assertValidExternalSkillName(name);
   const lock = loadLock();
   const cliLock = loadGlobalLock();
-  const rows = names.map((name) => ({
-    name,
-    state: stateOf(name),
-    lockEntry: lock.external?.[name] ?? null,
-    cliLockEntry: cliLock[name] ?? null,
-  }));
+  const rows = names.map((name) => replacedRowOf(lock, cliLock, name));
 
   mkdirSync(replaceRoot(), { recursive: true });
   const handle = { dir: mkdtempSync(join(replaceRoot(), "r-")), rows };
@@ -134,6 +178,7 @@ export function setAsideForReplacement(names: string[]): ReplacementHandle {
       if (state === "active") unlinkAgentSkillDirs(name);
       movePath(join(dirOf(state), name), join(handle.dir, name));
       if (lock.external) delete lock.external[name];
+      setAsideCatalogSource(lock, handle, name);
     }
     saveLock(lock);
   } catch (error) {
@@ -159,12 +204,19 @@ export function commitReplacement(handle: ReplacementHandle): void {
  * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。
  */
 export function rollbackReplacement(handle: ReplacementHandle): string {
-  const warnings = handle.rows.map((row) => restoreFiles(handle, row));
+  const warnings = handle.rows.flatMap((row) => [
+    restoreFiles(handle, row),
+    restoreCatalogDir(handle, row),
+  ]);
   const lock = loadLock();
   const external = (lock.external ??= {});
-  for (const { name, lockEntry } of handle.rows) {
+  for (const { name, lockEntry, customEntry } of handle.rows) {
     if (lockEntry) external[name] = lockEntry;
     else delete external[name];
+    if (customEntry !== undefined) {
+      const custom = (lock.custom ??= {});
+      (custom.skills ??= {})[name] = customEntry;
+    }
   }
   saveLock(lock);
   warnings.push(
@@ -172,8 +224,12 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
       Object.fromEntries(handle.rows.map((row) => [row.name, row.cliLockEntry]))
     )
   );
-  if (!handle.rows.some((row) => present(join(handle.dir, row.name))))
-    trashPath(handle.dir);
+  const leftover = handle.rows.some(
+    (row) =>
+      present(join(handle.dir, row.name)) ||
+      present(stashedCatalogDir(handle, row.name))
+  );
+  if (!leftover) trashPath(handle.dir);
   return warnings.filter(Boolean).join("\n");
 }
 
@@ -197,6 +253,23 @@ function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
     return `置き換え前の ${name} を戻せませんでした（戻し先が使用中）: ${stashed}`;
   movePath(stashed, join(base, name));
   if (state === "active") linkAgentSkillDirs(name);
+  return "";
+}
+
+/** Custom の原本を Catalog の元の場所へ戻す。戻せなければ警告文を返す。 */
+function restoreCatalogDir(
+  handle: ReplacementHandle,
+  row: ReplacedRow
+): string {
+  const stashed = stashedCatalogDir(handle, row.name);
+  const entry = row.customEntry;
+  const repoPath = typeof entry === "object" ? entry.repoPath : undefined;
+  if (!repoPath || !present(stashed)) return "";
+  // journal は書き換えられうるので、戻し先は必ず Catalog Root の内側に解決する。
+  const target = resolveCatalogPath(repoPath);
+  if (present(target))
+    return `置き換え前の ${row.name} の原本を戻せませんでした（戻し先が使用中）: ${stashed}`;
+  movePath(stashed, target);
   return "";
 }
 
@@ -301,8 +374,14 @@ function isValidJournalRow(row: unknown): row is ReplacedRow {
   return (
     typeof candidate.name === "string" &&
     isArgvSafeSkillName(candidate.name) &&
-    (candidate.state === "active" || candidate.state === "archive")
+    (candidate.state === "active" || candidate.state === "archive") &&
+    isJournalCustomEntry(candidate.customEntry)
   );
+}
+
+function isJournalCustomEntry(value: unknown): boolean {
+  if (value === undefined || typeof value === "string") return true;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readJournal(dir: string): Journal | null {
