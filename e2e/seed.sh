@@ -107,5 +107,6 @@ SH
 chmod +x "$sandbox/bin/trash" "$sandbox/bin/skills"
 
 git -C "$catalog" init -q -b main
-git -C "$catalog" -c core.hooksPath=/dev/null -c user.name=e2e -c user.email=e2e@example.invalid add -A
-git -C "$catalog" -c core.hooksPath=/dev/null -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "chore: seed e2e catalog"
+seed_git=(git -C "$catalog" -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=e2e -c user.email=e2e@example.invalid)
+"${seed_git[@]}" add -A
+"${seed_git[@]}" commit -q -m "chore: seed e2e catalog"

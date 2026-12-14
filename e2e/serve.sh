@@ -7,7 +7,8 @@ sandbox="$repo_root/e2e/.e2e/sandbox"
 
 bash "$repo_root/e2e/seed.sh" "$sandbox"
 
-unset GITHUB_TOKEN GH_TOKEN MY_SKILLS_CATALOG_DIR MY_SKILLS_CATALOG_EXPLICIT
+unset GITHUB_TOKEN GH_TOKEN MY_SKILLS_CATALOG_DIR MY_SKILLS_CATALOG_EXPLICIT \
+  HERMES_HOME HERMES_DATA_DIR_SUFFIX MY_SKILLS_SOURCE_REPOS_FILE
 export HOME="$sandbox/home"
 export GH_CONFIG_DIR="$sandbox/home/.config/gh"
 export XDG_CONFIG_HOME="$sandbox/home/.config"

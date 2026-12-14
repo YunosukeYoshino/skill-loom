@@ -13,6 +13,8 @@ e2e run ─ e2e/serve.sh {port} ─ e2e/.e2e/sandbox に合成 Catalog と Proje
 Node 24 以上と Bun が要る（`e2e` の CLI は Node で動き、アプリは Bun で動く）。
 
 ```bash
+bun install --frozen-lockfile
+bun install --cwd app/frontend --frozen-lockfile
 bun install --cwd e2e --frozen-lockfile
 e2e/node_modules/.bin/e2e-web install chromium
 cd e2e
