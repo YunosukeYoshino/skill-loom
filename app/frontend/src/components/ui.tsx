@@ -226,10 +226,12 @@ function SideNav({
   current,
   decks,
   counts,
+  projectNavigation,
 }: {
   current: string;
   decks: string[];
   counts?: Counts | null;
+  projectNavigation?: ReactNode;
 }) {
   const t = useT();
   const metadata = useWorkbenchMetadata().data;
@@ -275,6 +277,7 @@ function SideNav({
         >
           {t("nav.projects")}
         </Link>
+        {projectNavigation}
         <div className="pt-1 pb-0.5 pl-2.5 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.09em] text-[var(--color-ink-2)] uppercase">
           {t("nav.decks")}
         </div>
@@ -453,6 +456,7 @@ export type WorkbenchShellProps = {
   title: string;
   actions?: ReactNode;
   sidebar?: ReactNode;
+  projectNavigation?: ReactNode;
   workspace?: boolean;
   screen?: "global" | "sources";
   drawerPlacement?: "aside" | "footer";
@@ -477,6 +481,7 @@ export function WorkbenchShell({
   title,
   actions,
   sidebar,
+  projectNavigation,
   workspace = false,
   screen,
   drawerPlacement = "aside",
@@ -553,7 +558,12 @@ export function WorkbenchShell({
             </span>
             skill-loom
           </Link>
-          <SideNav current={current} decks={decks ?? []} counts={counts} />
+          <SideNav
+            current={current}
+            decks={decks ?? []}
+            counts={counts}
+            projectNavigation={projectNavigation}
+          />
         </>
       )
     );
