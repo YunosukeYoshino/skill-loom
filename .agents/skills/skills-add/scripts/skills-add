@@ -198,7 +198,8 @@ for i in "${!PLANNED[@]}"; do
     fi
     SKILL_PATH=""
     if [ "$HAS_TREE" = "true" ]; then
-        SKILL_PATH=$(SKILL_NAME="$skill_name" OWNER_REPO="$OWNER_REPO" TREE_FILE="$TREE_FILE" \
+        # frontmatter の name は上流名（`X MCP guide`）のまま。
+        SKILL_PATH=$(SKILL_NAME="${upstream_name:-$skill_name}" OWNER_REPO="$OWNER_REPO" TREE_FILE="$TREE_FILE" \
             bun "$DIR/resolve-skill-path.ts" 2>/dev/null) || true
     fi
     if [ -z "$SKILL_PATH" ]; then
