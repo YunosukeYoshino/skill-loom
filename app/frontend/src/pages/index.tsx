@@ -602,26 +602,20 @@ function PresetsPanel({
   busy,
   preview,
   onApplyRequest,
-  onApplyConfirm,
   onRestoreRequest,
-  onRestoreConfirm,
   onOverwriteSave,
   onSaveAsNew,
   onDelete,
-  onCancelPreview,
 }: {
   presets: PresetSummary[];
   hasPrevious: boolean;
   busy?: boolean;
   preview: PresetPreview | null;
   onApplyRequest: (name: string) => void;
-  onApplyConfirm: () => void;
   onRestoreRequest: () => void;
-  onRestoreConfirm: () => void;
   onOverwriteSave: (name: string) => void;
   onSaveAsNew: (name: string) => void;
   onDelete: (name: string) => void;
-  onCancelPreview: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState(() => presets[0]?.name || "");
@@ -688,13 +682,6 @@ function PresetsPanel({
         disabled={!!preview}
         onSave={saveAsNew}
         onClose={() => setSavingAsNew(false)}
-      />
-      <PresetPreviewModal
-        preview={preview}
-        busy={busy}
-        onApplyConfirm={onApplyConfirm}
-        onRestoreConfirm={onRestoreConfirm}
-        onCancel={onCancelPreview}
       />
     </div>
   );
@@ -943,19 +930,34 @@ function SavePresetModal({
 }
 
 /** プリセット適用 / 直前に戻す の差分プレビューと実行確認 */
+function DialogAlert({ text }: { text: string }) {
+  return (
+    <p
+      role="alert"
+      className="m-0 mt-2.5 rounded-[var(--radius-sm)] bg-[var(--color-warn-soft)] px-3 py-2 text-sm text-[var(--color-warn-text)] [text-wrap:pretty]"
+    >
+      {text}
+    </p>
+  );
+}
+
 function PresetPreviewModal({
   preview,
   busy,
+  failures,
   onApplyConfirm,
   onRestoreConfirm,
   onCancel,
 }: {
   preview: PresetPreview | null;
   busy?: boolean;
+  failures: unknown[];
   onApplyConfirm: () => void;
   onRestoreConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = useT();
+  const error = failures.map((failure) => errMessage(t, failure)).find(Boolean);
   return (
     <Modal
       open={!!preview}
@@ -968,6 +970,7 @@ function PresetPreviewModal({
         <PresetPreviewDialog
           preview={preview}
           busy={busy}
+          error={error}
           onConfirm={
             preview.name === "_last" ? onRestoreConfirm : onApplyConfirm
           }
@@ -981,11 +984,13 @@ function PresetPreviewModal({
 function PresetPreviewDialog({
   preview,
   busy,
+  error,
   onConfirm,
   onCancel,
 }: {
   preview: PresetPreview;
   busy?: boolean;
+  error?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -1014,6 +1019,7 @@ function PresetPreviewDialog({
       }
     >
       <PresetPreviewPanel preview={preview} />
+      {error ? <DialogAlert text={error} /> : null}
     </DialogFrame>
   );
 }
@@ -1087,12 +1093,7 @@ function AddSkillsDialog({
             className="min-h-10 w-full rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3 py-2 font-[family-name:var(--font-mono)] text-sm outline-none transition-[border-color,box-shadow] duration-100 focus:border-[var(--color-focus)] focus:shadow-[0_0_0_3px_var(--color-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60"
           />
           {error ? (
-            <p
-              role="alert"
-              className="m-0 mt-2.5 rounded-[var(--radius-sm)] bg-[var(--color-warn-soft)] px-3 py-2 text-sm text-[var(--color-warn-text)] [text-wrap:pretty]"
-            >
-              {error}
-            </p>
+            <DialogAlert text={error} />
           ) : (
             <p className="m-0 mt-2 text-xs text-[var(--color-ink-2)]">
               {t("addSkills.hint")}
@@ -1363,12 +1364,7 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               busy={listBusy}
               preview={presetPreview}
               onApplyRequest={(name) => presetApplyPreview.mutate(name)}
-              onApplyConfirm={() =>
-                pendingPresetName.current &&
-                presetApplyConfirm.mutate(pendingPresetName.current)
-              }
               onRestoreRequest={() => presetRestorePreview.mutate()}
-              onRestoreConfirm={() => presetRestoreConfirm.mutate()}
               onOverwriteSave={(name) =>
                 presetSave.mutate({ name, overwrite: true })
               }
@@ -1376,10 +1372,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
                 presetSave.mutate({ name, overwrite: false })
               }
               onDelete={(name) => presetDelete.mutate(name)}
-              onCancelPreview={() => {
-                setPresetPreview(null);
-                pendingPresetName.current = "";
-              }}
             />
           </>
         ) : undefined
@@ -1444,6 +1436,22 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
         error={errMessage(t, externalPreview.error)}
         onClose={() => setAddOpen(false)}
         onFetch={(source) => externalPreview.mutate(source)}
+      />
+      <PresetPreviewModal
+        preview={presetPreview}
+        busy={listBusy}
+        failures={[presetApplyConfirm.error, presetRestoreConfirm.error]}
+        onApplyConfirm={() =>
+          pendingPresetName.current &&
+          presetApplyConfirm.mutate(pendingPresetName.current)
+        }
+        onRestoreConfirm={() => presetRestoreConfirm.mutate()}
+        onCancel={() => {
+          setPresetPreview(null);
+          pendingPresetName.current = "";
+          presetApplyConfirm.reset();
+          presetRestoreConfirm.reset();
+        }}
       />
       <Toast
         id={toast?.id}
@@ -2130,6 +2138,15 @@ function SourceAction({
   );
 }
 
+type SourceItemProps = {
+  src: SourceRow;
+  pinned: boolean;
+  pinsQuery: SourcePinsQuery;
+  l: (ja: string, en: string) => string;
+  busy: boolean;
+  onPull: (source: string) => void;
+};
+
 function SourceCard({
   src,
   pinned,
@@ -2137,14 +2154,7 @@ function SourceCard({
   l,
   busy,
   onPull,
-}: {
-  src: SourceRow;
-  pinned: boolean;
-  pinsQuery: SourcePinsQuery;
-  l: (ja: string, en: string) => string;
-  busy: boolean;
-  onPull: (source: string) => void;
-}) {
+}: SourceItemProps) {
   const t = useT();
   const [cardRef, visible] = useInViewport<HTMLLIElement>();
   return (
@@ -2221,14 +2231,7 @@ function SourceTableRow({
   l,
   busy,
   onPull,
-}: {
-  src: SourceRow;
-  pinned: boolean;
-  pinsQuery: SourcePinsQuery;
-  l: (ja: string, en: string) => string;
-  busy: boolean;
-  onPull: (source: string) => void;
-}) {
+}: SourceItemProps) {
   const t = useT();
   const [rowRef, visible] = useInViewport<HTMLTableRowElement>();
   return (

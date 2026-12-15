@@ -1,0 +1,152 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { expect } from "e2e";
+import { describe, sandbox, test } from "./fixtures.ts";
+import {
+  bulkOff,
+  changeState,
+  openRestoreAll,
+  pendingChanges,
+  previewRestorePrevious,
+  stateRadio,
+} from "./global-page.ts";
+
+describe("global projection", () => {
+  test.beforeEach(async ({ app, screen }) => {
+    await app.open("/global");
+    await screen.getByRole("table", "Global skills").waitFor();
+  });
+
+  const projected = (dir: "active" | "archive", skill: string) =>
+    existsSync(join(sandbox, dir, skill));
+
+  test("turns an off custom skill active on Sync", async ({ screen }) => {
+    await changeState(screen, "gamma", "Active");
+
+    await expect(screen.getByText("Installed (1): gamma")).toBeVisible();
+    await expect(screen.getByText("4 active, 1 archive, 1 off")).toBeVisible();
+    await expect(stateRadio(screen, "gamma", "Active")).toBeChecked();
+    await expect.poll(() => projected("active", "gamma")).toBe(true);
+  });
+
+  test("archives an active custom skill on Sync", async ({ screen }) => {
+    await changeState(screen, "beta", "Archive");
+
+    await expect(screen.getByText("Archived (1): beta")).toBeVisible();
+    await expect(screen.getByText("2 active, 2 archive, 2 off")).toBeVisible();
+    await expect(stateRadio(screen, "alpha", "Active")).toBeChecked();
+    await expect.poll(() => projected("archive", "beta")).toBe(true);
+    await expect.poll(() => projected("active", "beta")).toBe(false);
+  });
+
+  test("turns an active custom skill off on Sync", async ({ screen }) => {
+    await changeState(screen, "beta", "Off");
+
+    await expect(screen.getByText("Turned off (1): beta")).toBeVisible();
+    await expect(screen.getByText("2 active, 1 archive, 3 off")).toBeVisible();
+    await expect(stateRadio(screen, "alpha", "Active")).toBeChecked();
+    await expect.poll(() => projected("active", "beta")).toBe(false);
+  });
+
+  test("restores an archived skill on Sync", async ({ screen }) => {
+    await changeState(screen, "delta", "Active");
+
+    await expect(screen.getByText("Restored (1): delta")).toBeVisible();
+    await expect(screen.getByText("4 active, 0 archive, 2 off")).toBeVisible();
+    await expect.poll(() => projected("active", "delta")).toBe(true);
+  });
+
+  test("discards unsynced changes on Reset", async ({ screen }) => {
+    await changeState(screen, "beta", "Off", "Reset");
+
+    await expect(stateRadio(screen, "beta", "Active")).toBeChecked();
+    await expect(pendingChanges(screen)).toBeHidden();
+    await expect.poll(() => projected("active", "beta")).toBe(true);
+  });
+
+  test("shows the skills CLI failure when an external skill cannot be installed", async ({
+    screen,
+  }) => {
+    await changeState(screen, "ext-two", "Active");
+
+    await expect(
+      screen.getByText("e2e: the skills CLI is stubbed", { exact: false })
+    ).toBeVisible();
+    await expect(screen.getByText("3 active, 1 archive, 2 off")).toBeVisible();
+    await expect.poll(() => projected("active", "ext-two")).toBe(false);
+  });
+
+  test("turns every active skill off after confirming bulk off", async ({
+    screen,
+  }) => {
+    await bulkOff(screen, "Turn all off");
+
+    await expect(
+      screen.getByText("Turned off all active skills", { exact: false })
+    ).toBeVisible();
+    await expect(screen.getByText("0 active, 1 archive, 5 off")).toBeVisible();
+    await expect.poll(() => projected("active", "alpha")).toBe(false);
+  });
+
+  test("keeps active skills when bulk off is cancelled", async ({ screen }) => {
+    await bulkOff(screen, "Cancel");
+
+    await expect(
+      screen.getByRole("dialog", "Turn all skills off")
+    ).toBeHidden();
+    await expect(screen.getByText("3 active, 1 archive, 2 off")).toBeVisible();
+    await expect.poll(() => projected("active", "alpha")).toBe(true);
+  });
+
+  test("shows the restore plan before restoring all", async ({ screen }) => {
+    const dialog = await openRestoreAll(screen);
+
+    await expect(
+      dialog.getByText("To restore (1): delta", { exact: false })
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("To install (2): ext-two, gamma", { exact: false })
+    ).toBeVisible();
+  });
+
+  test("reports the skills CLI failure when restore all cannot install an external skill", async ({
+    screen,
+  }) => {
+    const dialog = await openRestoreAll(screen);
+    await dialog.getByRole("button", "Restore all").tap();
+
+    await expect(
+      screen.getByText("Apply failed: skills CLI failed", { exact: false })
+    ).toBeVisible();
+    await expect.poll(() => projected("active", "ext-two")).toBe(false);
+  });
+
+  test("filters the list to archived skills", async ({ screen }) => {
+    await screen.getByRole("button", "Archive 1").tap();
+
+    await expect(screen.getByRole("radiogroup", "delta state")).toBeVisible();
+    await expect(screen.getByRole("radiogroup", "alpha state")).toBeHidden();
+  });
+
+  test("previews the previous active set from the bulk off toast", async ({
+    screen,
+  }) => {
+    const preview = await previewRestorePrevious(screen);
+
+    await expect(preview).toBeVisible();
+    await expect(preview.getByText("alpha, beta, ext-one")).toHaveCount(2);
+  });
+
+  test("reports the skills CLI failure inside the restore preview", async ({
+    screen,
+  }) => {
+    const preview = await previewRestorePrevious(screen);
+    await preview.getByRole("button", "Run").tap();
+
+    await expect(
+      preview
+        .getByRole("alert")
+        .getByText("Restore failed: skills CLI failed", { exact: false })
+    ).toBeVisible();
+  });
+});
