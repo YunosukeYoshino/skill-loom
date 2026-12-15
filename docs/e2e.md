@@ -1,6 +1,6 @@
 # E2E テスト
 
-`e2e/` は [e2e](https://www.npmjs.com/package/e2e) 0.26.1 と `@e2e-dev/web` 0.17.2 で、ローカルの Web UI をブラウザから操作するテスト。版は `^` なしで固定する（atoyori と同じ版）。上げるときは `@e2e-dev/web` の peer（`e2e`）と、Hetzner runner の Playwright（`@e2e-dev/web` が使う `playwright-core` 1.65.1）を一緒に確認する。
+`e2e/` は [e2e](https://www.npmjs.com/package/e2e) 0.26.1 と `@e2e-dev/web` 0.17.2 で、ローカルの Web UI をブラウザから操作するテスト。版は `^` なしで固定する（atoyori と同じ版）。上げるときは `@e2e-dev/web` の peer（`e2e`）と、`@e2e-dev/web` が使う `playwright-core`（今は 1.65.1）を一緒に確認する。
 
 ```text
 e2e run ─ e2e/serve.sh {port} ─ e2e/.e2e/sandbox に合成 Catalog と Projection 先を作る（e2e/seed.sh）
@@ -31,7 +31,7 @@ node_modules/.bin/tsc --noEmit
 
 ## CI
 
-`.github/workflows/e2e.yml` が `[self-hosted, linux, x64, hetzner]` の runner で `e2e run --strict-cache --reporter list,junit` を回し、結果を artifact `e2e-results` に 7 日残す。2026-12-14 時点で skill-loom の repo には self-hosted runner が登録されていない（`gh api repos/YunosukeYoshino/skill-loom/actions/runners` が 0 件）ので、runner を登録するまで job は queued のままになる。
+`.github/workflows/e2e.yml` が GitHub ホストの `ubuntu-latest` で、`e2e-web install chromium --with-deps` で Chromium と Linux の依存ライブラリを入れてから `e2e run --strict-cache --reporter list,junit` を回し、結果を artifact `e2e-results` に 7 日残す。repo は public なので self-hosted runner は使わない。secrets も AI プロバイダーの API キーも使わないので、fork からの PR でも同じ job がそのまま動く。
 
 ## e2e で覆っている導線
 
