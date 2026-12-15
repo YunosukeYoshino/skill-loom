@@ -149,7 +149,7 @@ describe("external sources", () => {
     screen,
   }) => {
     await openSourcePage(app, screen);
-    await screen.getByRole("checkbox", "All global on (1/2)").check();
+    await screen.getByRole("checkbox", "All global on (1/2)").tap();
 
     await expect(
       screen.getByText("e2e: the skills CLI is stubbed", { exact: false })
