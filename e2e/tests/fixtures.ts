@@ -7,7 +7,23 @@ export const sandbox = fileURLToPath(
   new URL("../.e2e/sandbox", import.meta.url)
 );
 
-export const test = base.extend<{ appOriginOnly: void; freshSandbox: void }>({
+type FolderPickerReply =
+  | { status: 200; json: { path: string } }
+  | { status: 501; json: { message: string } };
+
+const folderPickerUnavailable: FolderPickerReply = {
+  status: 501,
+  json: {
+    message:
+      "Folder selection is only available on macOS. Enter the path manually.",
+  },
+};
+
+export const test = base.extend<{
+  appOriginOnly: void;
+  freshSandbox: void;
+  folderPicker: { reply: (next: FolderPickerReply) => void };
+}>({
   freshSandbox: [
     async ({}, use) => {
       execFileSync("bash", [seedScript, sandbox], { stdio: "inherit" });
@@ -26,6 +42,21 @@ export const test = base.extend<{ appOriginOnly: void; freshSandbox: void }>({
           : route.abort()
       );
       await use();
+    },
+    { auto: true },
+  ],
+  folderPicker: [
+    async ({ browser }, use) => {
+      let current: FolderPickerReply = folderPickerUnavailable;
+      await browser.route(
+        { method: "POST", url: "**/api/projects/pick-folder" },
+        (route) => route.fulfill(current)
+      );
+      await use({
+        reply: (next) => {
+          current = next;
+        },
+      });
     },
     { auto: true },
   ],

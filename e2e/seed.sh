@@ -22,7 +22,7 @@ skill_md() {
 
 mkdir -p "$sandbox/home" "$sandbox/active" "$sandbox/archive" "$sandbox/claude-skills" \
   "$sandbox/gemini-skills" "$sandbox/presets" "$sandbox/projects" "$sandbox/trash" "$sandbox/bin" \
-  "$catalog/project-decks" "$catalog/shared-decks"
+  "$catalog/project-decks" "$catalog/shared-decks" "$sandbox/repos/demo"
 
 for name in alpha beta gamma delta; do
   skill_md "$catalog/skills/dev/$name" "$name" "E2E custom skill $name"
