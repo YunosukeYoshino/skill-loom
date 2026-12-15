@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   e2e:
-    runs-on: [self-hosted, linux, x64, hetzner]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       E2E_TELEMETRY_DISABLED: "1"
@@ -31,7 +31,7 @@ jobs:
       - run: bun install --cwd e2e --frozen-lockfile
       - run: node_modules/.bin/tsc --noEmit
         working-directory: e2e
-      - run: e2e/node_modules/.bin/e2e-web install chromium
+      - run: e2e/node_modules/.bin/e2e-web install chromium --with-deps
       - run: node_modules/.bin/e2e run --strict-cache --reporter list,junit
         working-directory: e2e
       - if: ${{ !cancelled() }}
