@@ -64,6 +64,10 @@ cat >"$catalog/project-decks/web.json" <<'JSON'
 { "name": "web", "description": "E2E project deck", "extends": ["core"], "skills": ["alpha"] }
 JSON
 
+cat >"$sandbox/presets/focus.json" <<'JSON'
+{ "name": "focus", "skills": ["alpha", "gamma"] }
+JSON
+
 cat >"$sandbox/candidates.json" <<'JSON'
 [
   { "name": "ext-one", "description": "E2E external skill one", "path": "skills/ext-one/SKILL.md" },
