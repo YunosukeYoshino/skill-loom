@@ -64,8 +64,13 @@ const allSkills = () => {
   }
   return [...byName.values()];
 };
-const projectionOf = (skill) =>
-  state.global.pending[skill.id] || skill.projection;
+const pendingProjection = (skill) => {
+  const id = skill.id || skill.name;
+  return Object.hasOwn(state.global.pending, id)
+    ? state.global.pending[id]
+    : null;
+};
+const projectionOf = (skill) => pendingProjection(skill) || skill.projection;
 const counts = () =>
   allSkills().reduce(
     (result, skill) => {
@@ -360,9 +365,24 @@ const setHermesProfile = (checked, action) => {
     `${checked.size} skills ${action === "install" ? "installed in" : "removed from"} the demo Hermes profile.`
   );
 };
+const rowFocusSelector = (active) => {
+  const row = active?.closest(".skill-row");
+  if (!row) return null;
+  return `.skill-row[data-id="${CSS.escape(row.dataset.id)}"]${active.matches("input") ? " input" : ""}`;
+};
+const globalFocusSelector = () => {
+  const active = document.activeElement;
+  if (!pageRoot.contains(active)) return null;
+  return rowFocusSelector(active) || (active.id && `#${CSS.escape(active.id)}`);
+};
+const restoreGlobalFocus = (selector) => {
+  if (selector)
+    pageRoot.querySelector(selector)?.focus({ preventScroll: true });
+};
 let observer;
 const renderGlobal = (preserveScroll = false) => {
   observer?.disconnect();
+  const focused = globalFocusSelector();
   const scrollTop = preserveScroll ? savedListScroll() : 0;
   const global = state.global;
   const totals = counts();
@@ -385,12 +405,13 @@ const renderGlobal = (preserveScroll = false) => {
       last >= filtered.length ? "End of list ✓" : "Scroll for more ↓";
   };
   const renderRows = () => {
+    const focusedRow = rowFocusSelector(document.activeElement);
     pageRoot.querySelector("#skill-rows").innerHTML = filtered.length
       ? filtered
           .slice(0, global.limit)
           .map(
             (skill) =>
-              `<div class="skill-row ${global.selectedId === skill.id ? "current" : ""}" data-id="${escape(skill.id)}" tabindex="0" role="button" aria-label="Inspect ${escape(skill.name)}" aria-pressed="${global.selectedId === skill.id}"><input type="checkbox" aria-label="Select ${escape(skill.name)}" ${checked.has(skill.id) ? "checked" : ""}><div style="min-width:0"><div class="skill-name">${escape(skill.name)}</div><div class="skill-description">${escape(skill.description)}</div></div><span class="skill-source">${escape(skill.source)}</span><span class="skill-status ${projectionOf(skill)}"><span class="status-dot"></span>${projectionOf(skill)[0].toUpperCase() + projectionOf(skill).slice(1)}${global.pending[skill.id] ? " ·" : ""}</span></div>`
+              `<div class="skill-row ${global.selectedId === skill.id ? "current" : ""}" data-id="${escape(skill.id)}" tabindex="0" role="button" aria-label="Inspect ${escape(skill.name)}" aria-pressed="${global.selectedId === skill.id}"><input type="checkbox" aria-label="Select ${escape(skill.name)}" ${checked.has(skill.id) ? "checked" : ""}><div style="min-width:0"><div class="skill-name">${escape(skill.name)}</div><div class="skill-description">${escape(skill.description)}</div></div><span class="skill-source">${escape(skill.source)}</span><span class="skill-status ${projectionOf(skill)}"><span class="status-dot"></span>${projectionOf(skill)[0].toUpperCase() + projectionOf(skill).slice(1)}${pendingProjection(skill) ? " ·" : ""}</span></div>`
           )
           .join("")
       : `<div class="empty"><h3>No matching skills</h3><p>Try a different search or clear your filters.</p><button id="clear-filters">Clear filters</button></div>`;
@@ -440,6 +461,7 @@ const renderGlobal = (preserveScroll = false) => {
       .querySelector("#clear-filters")
       ?.addEventListener("click", showInList);
     updateFooter();
+    restoreGlobalFocus(focusedRow);
   };
   renderRows();
   scroll.scrollTop = scrollTop;
@@ -634,8 +656,7 @@ const renderGlobal = (preserveScroll = false) => {
       ...state.promotedSkills,
       ...state.importedSkills,
     ]) {
-      const skillId = skill.id || skill.name;
-      if (global.pending[skillId]) skill.projection = global.pending[skillId];
+      if (pendingProjection(skill)) skill.projection = projectionOf(skill);
     }
     global.pending = {};
     renderGlobal(true);
@@ -644,6 +665,7 @@ const renderGlobal = (preserveScroll = false) => {
   });
   renderInspector();
   renderSidebar();
+  restoreGlobalFocus(focused);
 };
 
 const clearGlobalFilters = () => {

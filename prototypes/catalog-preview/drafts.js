@@ -130,6 +130,7 @@ export default function mount(root, ctx) {
   let sortDirection = null;
   let inspectorOpen = true;
   let promotionMessage = "";
+  let promotionError = "";
   let dialogOpener = null;
   const instance = document.createElement("section");
   instance.className = "sl-drafts";
@@ -169,7 +170,23 @@ export default function mount(root, ctx) {
 
   const renderInspector = (draft) => {
     if (!draft || !inspectorOpen) return emptyInspector();
-    return `<aside class="sld-inspector" aria-label="Draft details"><div class="sld-inspector-header"><span class="sld-eyebrow">DRAFT DETAILS</span><button class="sld-icon-button" data-action="close-inspector" aria-label="Close draft details">${icon("close")}</button></div>${wovenThreads()}<div class="sld-selected"><h2>${escapeHtml(draft.name)}</h2><p>${escapeHtml(draft.detail)}</p></div><div class="sld-destination"><h3 class="sld-section-label">AFTER PROMOTION</h3><div class="sld-metadata"><span>Source</span><span>Custom</span></div><div class="sld-metadata"><span>Folder</span><span class="sld-folder">skills/${escapeHtml(draft.category)}/${escapeHtml(draft.name)}</span></div></div><fieldset class="sld-projection" aria-label="Global projection"><div class="sld-section-label sld-projection-title">GLOBAL PROJECTION</div>${["active", "off"].map((projection) => `<label class="sld-option"><input type="radio" name="draft-projection" value="${projection}" ${demo.projection === projection ? "checked" : ""}/><span><strong>${projection === "active" ? "Active" : "Off"}</strong><small>${projection === "active" ? "Make available to agents on this Mac." : "Save in Global skills without enabling it."}</small></span></label>`).join("")}</fieldset><button class="sld-primary sld-promote" data-action="promote">${demo.projection === "active" ? "Promote and activate" : "Promote to Global skills"}</button><div class="sld-note">Leaves Drafts. Project files stay unchanged.</div></aside>`;
+    return `<aside class="sld-inspector" aria-label="Draft details"><div class="sld-inspector-header"><span class="sld-eyebrow">DRAFT DETAILS</span><button class="sld-icon-button" data-action="close-inspector" aria-label="Close draft details">${icon("close")}</button></div>${wovenThreads()}<div class="sld-selected"><h2>${escapeHtml(draft.name)}</h2><p>${escapeHtml(draft.detail)}</p></div><div class="sld-destination"><h3 class="sld-section-label">AFTER PROMOTION</h3><div class="sld-metadata"><span>Source</span><span>Custom</span></div><div class="sld-metadata"><span>Folder</span><span class="sld-folder">skills/${escapeHtml(draft.category)}/${escapeHtml(draft.name)}</span></div></div><fieldset class="sld-projection" aria-label="Global projection"><div class="sld-section-label sld-projection-title">GLOBAL PROJECTION</div>${["active", "off"].map((projection) => `<label class="sld-option"><input type="radio" name="draft-projection" value="${projection}" ${demo.projection === projection ? "checked" : ""}/><span><strong>${projection === "active" ? "Active" : "Off"}</strong><small>${projection === "active" ? "Make available to agents on this Mac." : "Save in Global skills without enabling it."}</small></span></label>`).join("")}</fieldset><button class="sld-primary sld-promote" data-action="promote">${demo.projection === "active" ? "Promote and activate" : "Promote to Global skills"}</button>${promotionErrorMarkup()}<div class="sld-note">Leaves Drafts. Project files stay unchanged.</div></aside>`;
+  };
+
+  const promotionErrorMarkup = () =>
+    promotionError
+      ? `<p class="sld-form-error" role="alert" data-promotion-error tabindex="-1">${escapeHtml(promotionError)}</p>`
+      : "";
+  const promotionConflicts = (draft) =>
+    [
+      ...(sharedState.skills ?? []),
+      ...(sharedState.importedSkills ?? []),
+      ...sharedState.promotedSkills,
+    ].some((skill) => skill.name === draft.name);
+  const reportPromotionConflict = (draft) => {
+    promotionError = `${draft.name} already exists in Global skills. Your draft is unchanged; choose a different name for a new draft.`;
+    render();
+    instance.querySelector("[data-promotion-error]")?.focus();
   };
 
   const promotionBanner = () =>
@@ -226,6 +243,7 @@ export default function mount(root, ctx) {
 
   const nextDraftId = () => demo.items[0]?.id ?? null;
   const selectDraft = (id) => {
+    promotionError = "";
     demo.selectedId = id;
     inspectorOpen = true;
     demo.projection = "active";
@@ -295,6 +313,10 @@ export default function mount(root, ctx) {
     promote: () => {
       const draft = selectedDraft();
       if (!draft) return;
+      if (promotionConflicts(draft)) {
+        reportPromotionConflict(draft);
+        return;
+      }
       const promoted = {
         ...structuredClone(draft),
         source: "Custom",

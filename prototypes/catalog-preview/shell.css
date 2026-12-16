@@ -291,7 +291,6 @@ h3 {
 .search-bar input {
   border: 0;
   padding: 6px 0;
-  outline: none !important;
   width: 100%;
   font-size: 14px;
 }

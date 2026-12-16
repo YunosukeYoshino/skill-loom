@@ -32,6 +32,8 @@ The generated HTML works offline. It embeds its scripts, styles, blue Woven S lo
 
 `build-preview.js` bundles the portable page modules into one inline module without a package install. The generated artifact is ignored by git.
 
+Imported demo skills use their name as the shared ID, matching deck membership and project skill IDs. The upstream repository stays in `repository`; Projects displays categorical sources (`Custom`, `External`, or `Vendor`) for filtering. Draft promotion and External import check current shared names before adding anything, leaving existing skills and conflicting drafts unchanged.
+
 ## Font licenses
 
 Fraunces, IBM Plex Mono, and Instrument Sans are bundled under the accompanying SIL Open Font License files. Font files originate from Google Fonts. Open **my-skills → Font licenses** to read these licenses in the standalone preview. The blue Woven S SVG was supplied for this preview.

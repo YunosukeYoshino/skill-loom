@@ -121,7 +121,7 @@ const weave = () =>
 const STYLES = `
 .sl-decks{--sd-ink:#18202e;--sd-muted:#59677b;--sd-blue:#135fce;--sd-line:#dde3eb;color:var(--sd-ink);font:15px/1.47 'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;display:flex;width:100%;height:100%;min-height:650px;background:#f4f6f9;position:relative;-webkit-font-smoothing:antialiased}
 .sl-decks *{box-sizing:border-box}.sl-decks button,.sl-decks input,.sl-decks select{font:inherit}.sl-decks button{cursor:pointer}.sl-decks button:disabled{cursor:default;opacity:.45}.sl-decks button:focus-visible,.sl-decks input:focus-visible,.sl-decks select:focus-visible{outline:2px solid var(--sd-blue);outline-offset:3px}.sl-decks svg{flex-shrink:0;vertical-align:middle}
-.sl-decks .sd-main{min-width:0;flex:1;margin:12px 0;background:white;border:1px solid #dfe4eb;border-radius:16px;padding:0 24px 24px;overflow:auto}.sl-decks .sd-toolbar{height:76px;display:flex;align-items:center;gap:16px;justify-content:space-between;border-bottom:1px solid var(--sd-line)}.sl-decks .sd-search{display:flex;align-items:center;gap:10px;color:var(--sd-muted);min-width:0;flex:1}.sl-decks .sd-search input{border:0;background:none;outline:none;width:180px;min-width:0;padding:8px 0;color:var(--sd-ink)}.sl-decks .sd-search input::placeholder{color:var(--sd-muted);opacity:1}.sl-decks kbd{font:11px 'IBM Plex Mono',monospace;border:1px solid var(--sd-line);border-radius:4px;padding:2px 6px;color:var(--sd-muted)}
+.sl-decks .sd-main{min-width:0;flex:1;margin:12px 0;background:white;border:1px solid #dfe4eb;border-radius:16px;padding:0 24px 24px;overflow:auto}.sl-decks .sd-toolbar{height:76px;display:flex;align-items:center;gap:16px;justify-content:space-between;border-bottom:1px solid var(--sd-line)}.sl-decks .sd-search{display:flex;align-items:center;gap:10px;color:var(--sd-muted);min-width:0;flex:1}.sl-decks .sd-search input{border:0;background:none;width:180px;min-width:0;padding:8px 0;color:var(--sd-ink)}.sl-decks .sd-search input::placeholder{color:var(--sd-muted);opacity:1}.sl-decks kbd{font:11px 'IBM Plex Mono',monospace;border:1px solid var(--sd-line);border-radius:4px;padding:2px 6px;color:var(--sd-muted)}
 .sl-decks .sd-button{background:white;border:1px solid var(--sd-line);border-radius:8px;height:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 14px;color:var(--sd-ink);font-size:14px;font-weight:600;white-space:nowrap}.sl-decks .sd-button:hover{background:#f7f9fc}.sl-decks .sd-title{height:80px;display:flex;align-items:center;gap:14px}.sl-decks h1{font:550 32px/1.2 'Fraunces',Georgia,serif;letter-spacing:-1px;margin:0}.sl-decks .sd-muted{color:var(--sd-muted)}.sl-decks .sd-project{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;border:1px solid var(--sd-line);border-radius:12px;background:#f7f9fc;min-height:83px}.sl-decks .sd-project-name{display:flex;align-items:center;gap:14px;min-width:0}.sl-decks .sd-folder{width:44px;height:44px;border-radius:10px;background:#e6efff;display:grid;place-items:center;color:var(--sd-blue);flex-shrink:0}.sl-decks .sd-mono{font-family:'IBM Plex Mono','SFMono-Regular',Consolas,monospace}.sl-decks .sd-picker{appearance:none;background:transparent;border:0;padding:0;color:var(--sd-ink);font:500 18px/26px 'IBM Plex Mono',monospace;max-width:250px;cursor:pointer}.sl-decks .sd-path{font:13px/20px 'IBM Plex Mono',monospace;color:var(--sd-muted)}.sl-decks .sd-tabs{height:75px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--sd-line);gap:10px}.sl-decks .sd-tab-group{display:flex;gap:24px}.sl-decks .sd-tab{padding:10px 0 9px;background:none;border:0;border-bottom:2px solid transparent;color:var(--sd-muted);font-weight:500}.sl-decks .sd-tab[aria-selected=true]{color:var(--sd-blue);font-weight:650;border-bottom-color:var(--sd-blue)}
 .sl-decks .sd-label{font:10px/16px 'IBM Plex Mono',monospace;letter-spacing:1.4px;text-transform:uppercase;color:#465367}.sl-decks .sd-section-heading{height:54px;display:flex;justify-content:space-between;align-items:center;gap:10px}.sl-decks .sd-section-heading>span:last-child:not(:first-child){font-size:14px}.sl-decks .sd-deck{border:0;width:100%;background:none;display:flex;align-items:center;gap:18px;height:70px;padding:10px 16px;text-align:left;border-radius:12px;color:var(--sd-ink)}.sl-decks .sd-deck:hover{background:#f7f9fc}.sl-decks .sd-deck[aria-pressed=true]{background:#e6efff}.sl-decks .sd-deck-symbol{width:44px;height:44px;background:#f4f6f9;border-radius:10px;display:grid;place-items:center;color:var(--sd-muted);flex-shrink:0}.sl-decks .sd-deck[aria-pressed=true] .sd-deck-symbol{background:white;color:var(--sd-blue)}.sl-decks .sd-deck-copy{flex:1;min-width:0}.sl-decks .sd-deck-name{display:block;font:500 15px/22px 'IBM Plex Mono',monospace}.sl-decks .sd-deck[aria-pressed=true] .sd-deck-name{color:#174f9c}.sl-decks .sd-description{display:block;font-size:14px;line-height:21px;color:var(--sd-muted);margin-top:3px}.sl-decks .sd-deck-count{font:12px 'IBM Plex Mono',monospace;margin-left:10px}.sl-decks .sd-radio{border:1px solid #a7b1bf;border-radius:50%;width:16px;height:16px}.sl-decks .sd-selected-icon{color:var(--sd-blue);width:18px;height:18px}
 .sl-decks .sd-compact-row{height:36px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--sd-line);padding:0 16px;font-size:14px}.sl-decks .sd-status{font-size:14px;color:var(--sd-muted);flex-shrink:0}.sl-decks .sd-blue{color:var(--sd-blue);font-weight:600}.sl-decks .sd-skill{min-height:69px;display:flex;align-items:center;gap:16px;padding:12px 16px;border-bottom:1px solid var(--sd-line);position:relative}.sl-decks label.sd-skill{cursor:pointer}.sl-decks .sd-skill.is-selected{background:#e6efff;border-bottom-color:white;border-radius:12px}.sl-decks .sd-skill input{width:18px;height:18px;accent-color:var(--sd-blue);margin:0;flex-shrink:0;cursor:pointer}.sl-decks .sd-skill-copy{flex:1;min-width:0}.sl-decks .sd-skill-name{font:500 15px/22px 'IBM Plex Mono',monospace;overflow-wrap:anywhere}.sl-decks .is-selected .sd-skill-name{color:#174f9c}.sl-decks .sd-note{font:11px/18px 'IBM Plex Mono',monospace;color:var(--sd-muted);padding-top:20px}.sl-decks .sd-empty{text-align:center;padding:32px 16px;color:var(--sd-muted)}
@@ -188,8 +188,11 @@ const sharedGlobalSkills = (state) => [
 ];
 
 const importGlobalSkills = (projects, skills) => {
-  for (const skill of skills)
-    projects.skillCatalog[skill.id || skill.name] ||= skill;
+  for (const skill of skills) {
+    const id = skill.id || skill.name;
+    if (!Object.hasOwn(projects.skillCatalog, id))
+      projects.skillCatalog[id] = skill;
+  }
 };
 
 const consumePendingDeck = (projects, flow, availableDecks) => {
@@ -204,6 +207,27 @@ const consumePendingDeck = (projects, flow, availableDecks) => {
     delete projects.pendingDeckId;
   }
 };
+
+const syncProjectFlow = (projects, flow) => {
+  if (flow.projectId === projects.selectedProjectId) return;
+  flow.projectId = projects.selectedProjectId;
+  flow.phase = "choose";
+  flow.selectedSkillIds = [];
+  flow.addedSkillIds = [];
+  flow.addedDeckName = "";
+  flow.skippedCount = 0;
+  flow.inspectorOpen = true;
+};
+
+const FOCUS_CONTROLS =
+  "input[data-search], input[data-skill], select[data-project], button[data-action]";
+
+const controlKey = (element) =>
+  JSON.stringify(
+    ["data-search", "data-skill", "data-project", "data-action", "data-id"].map(
+      (attribute) => element.getAttribute(attribute)
+    )
+  );
 
 export default function mount(root, ctx) {
   ctx.state ||= {};
@@ -224,9 +248,11 @@ export default function mount(root, ctx) {
     inspectorOpen: true,
   };
   const flow = state.decksDemo;
+  syncProjectFlow(projects, flow);
   consumePendingDeck(projects, flow, availableDecks);
   let query = "";
   let modal = null;
+  let modalTrigger = null;
   let disposed = false;
   const selectedProject = () =>
     projects.projects.find(
@@ -403,13 +429,23 @@ export default function mount(root, ctx) {
       ? ""
       : `<div class="sd-modal-backdrop" data-action="dismiss-backdrop"><section class="sd-dialog" role="dialog" aria-modal="true" aria-labelledby="sd-dialog-title"><div class="sd-dialog-head"><h2 id="sd-dialog-title">${modal === "add-project" ? "Add a demo project" : "Project folder"}</h2><button class="sd-icon-button" data-action="close-modal" aria-label="Close dialog">${icon("close")}</button></div>${modal === "add-project" ? '<form data-form="add-project"><label for="sd-project-name">Project name</label><input id="sd-project-name" name="name" placeholder="my-project" required maxlength="60" autocomplete="off"><p>This adds a project to the preview only.</p><div class="sd-dialog-actions"><button type="button" class="sd-button" data-action="close-modal">Cancel</button><button class="sd-primary" type="submit">Add project</button></div></form>' : `<p>This is a standalone preview. No folders or files are opened or changed.</p><code>${escapeHtml(selectedProject().path)}/.agents/skills/</code><div class="sd-dialog-actions"><button class="sd-button" data-action="close-modal">Close</button><button class="sd-primary" data-action="view-project">View in Projects</button></div>`}</section></div>`;
 
+  const matchingControls = (key) =>
+    [...root.querySelectorAll(FOCUS_CONTROLS)].filter(
+      (element) => controlKey(element) === key
+    );
+
+  const rememberControl = (element) => {
+    if (!root.contains(element)) return null;
+    if (!element.matches(FOCUS_CONTROLS)) return null;
+    const key = controlKey(element);
+    return { key, index: matchingControls(key).indexOf(element) };
+  };
+
   const captureFocus = () => {
-    const focusedSkill = root.querySelector("input[data-skill]:focus")?.dataset
-      .skill;
-    const searchFocused =
-      root.querySelector("[data-search]") === root.ownerDocument.activeElement;
+    const active = root.ownerDocument.activeElement;
+    const searchFocused = root.querySelector("[data-search]") === active;
     const cursor = root.querySelector("[data-search]")?.selectionStart;
-    return { focusedSkill, searchFocused, cursor };
+    return { control: rememberControl(active), searchFocused, cursor };
   };
 
   const restoreSearchFocus = ({ searchFocused, cursor }) => {
@@ -420,11 +456,36 @@ export default function mount(root, ctx) {
     }
   };
 
-  const restoreSkillFocus = ({ focusedSkill }) => {
-    if (focusedSkill)
-      [...root.querySelectorAll("[data-skill]")]
-        .find((input) => input.dataset.skill === focusedSkill)
-        ?.focus();
+  const focusControl = (control) => {
+    if (!control) return false;
+    const element = matchingControls(control.key)[control.index];
+    if (!element || element.disabled) return false;
+    element.focus();
+    return true;
+  };
+
+  const fallbackFocusSelectors = () => {
+    if (modal) return [".sd-dialog input", ".sd-dialog button"];
+    if (flow.phase === "review")
+      return ["input[data-skill]", '[data-action="change-deck"]'];
+    return [
+      '[data-action="show-inspector"]',
+      '[data-action="view-project"]',
+      '[data-action="review"]:not(:disabled)',
+      "[data-project]",
+    ];
+  };
+
+  const focusFallback = () => {
+    const element = fallbackFocusSelectors()
+      .map((selector) => root.querySelector(selector))
+      .find(Boolean);
+    element?.focus();
+  };
+
+  const restoreControlFocus = ({ control }) => {
+    if (!control) return;
+    if (!focusControl(control)) focusFallback();
   };
 
   const projectHeader = () =>
@@ -461,13 +522,22 @@ export default function mount(root, ctx) {
     const content = skillContent(inProject);
     root.innerHTML = `<style>${STYLES}</style><div class="sl-decks"><main class="sd-main">${projectHeader()}${projectPicker(project)}${projectTabs(project, inProject)}<section aria-label="${content.label}">${content.content}</section></main>${flow.inspectorOpen ? inspector() : ""}${dialog()}</div>`;
     restoreSearchFocus(focus);
-    restoreSkillFocus(focus);
+    restoreControlFocus(focus);
   };
 
-  const openModal = (name) => {
+  const openModal = (name, trigger) => {
+    modalTrigger = rememberControl(trigger);
     modal = name;
     render();
     root.querySelector(".sd-dialog input, .sd-dialog button")?.focus();
+  };
+
+  const closeModal = () => {
+    const trigger = modalTrigger;
+    modal = null;
+    modalTrigger = null;
+    render();
+    if (!focusControl(trigger)) focusFallback();
   };
 
   const selectDeck = (button) => {
@@ -526,26 +596,16 @@ export default function mount(root, ctx) {
   };
 
   const immediateActions = new Map([
-    ["add-project", () => openModal("add-project")],
-    ["open-folder", () => openModal("folder")],
+    ["add-project", (button) => openModal("add-project", button)],
+    ["open-folder", (button) => openModal("folder", button)],
+    ["close-modal", closeModal],
+    ["dismiss-backdrop", closeModal],
     ["browse-all", () => navigate("global")],
     ["view-project", viewProject],
     ["apply", applySkills],
   ]);
 
   const updateActions = new Map([
-    [
-      "close-modal",
-      () => {
-        modal = null;
-      },
-    ],
-    [
-      "dismiss-backdrop",
-      () => {
-        modal = null;
-      },
-    ],
     ["select-deck", selectDeck],
     ["review", reviewDeck],
     ["change-deck", chooseDeck],
@@ -568,7 +628,7 @@ export default function mount(root, ctx) {
 
   const dispatchAction = (button) => {
     const immediate = immediateActions.get(button.dataset.action);
-    if (immediate) return immediate();
+    if (immediate) return immediate(button);
     updateActions.get(button.dataset.action)?.(button);
     render();
   };
@@ -599,10 +659,7 @@ export default function mount(root, ctx) {
     }
     if (event.target.matches("[data-project]")) {
       projects.selectedProjectId = event.target.value;
-      flow.phase = "choose";
-      flow.selectedSkillIds = [];
-      flow.addedSkillIds = [];
-      flow.inspectorOpen = true;
+      syncProjectFlow(projects, flow);
       render();
     }
   };
@@ -624,11 +681,8 @@ export default function mount(root, ctx) {
       id = `${slug}-${suffix++}`;
     projects.projects.push({ id, name, path: `~/repos/${slug}`, skillIds: [] });
     projects.selectedProjectId = id;
-    flow.phase = "choose";
-    flow.addedSkillIds = [];
-    flow.selectedSkillIds = [];
-    modal = null;
-    render();
+    syncProjectFlow(projects, flow);
+    closeModal();
   };
 
   const onSubmit = (event) => {
@@ -643,19 +697,15 @@ export default function mount(root, ctx) {
     (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
 
   const handleSearchShortcut = (event) => {
-    if (isSearchShortcut(event)) {
-      event.preventDefault();
-      root.querySelector("[data-search]")?.focus();
-    }
+    if (!isSearchShortcut(event)) return;
+    event.preventDefault();
+    if (modal) return;
+    root.querySelector("[data-search]")?.focus();
   };
 
   const dismissModal = (event) => {
     event.preventDefault();
-    modal = null;
-    render();
-    root
-      .querySelector('[data-action="open-folder"], [data-action="add-project"]')
-      ?.focus();
+    closeModal();
   };
 
   const isBackwardWrap = (event, first) =>
