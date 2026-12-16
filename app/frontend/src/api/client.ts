@@ -341,7 +341,7 @@ export const api = {
 
   projectDeck: (deckName: string, catalog = false) =>
     request<ProjectDeckPayload>(
-      `/api/project-decks/${deckName}${catalog ? "?catalog=1" : ""}`
+      `/api/project-decks/${encodeURIComponent(deckName)}${catalog ? "?catalog=1" : ""}`
     ),
 
   createProjectDeck: (name: string, description = "") =>
@@ -351,8 +351,11 @@ export const api = {
     }),
 
   projectDeckAction: (deckName: string, action: string, skills: string[]) =>
-    request<ProjectDeckPayload>(`/api/project-decks/${deckName}/${action}`, {
-      method: "POST",
-      body: JSON.stringify({ skills }),
-    }),
+    request<ProjectDeckPayload>(
+      `/api/project-decks/${encodeURIComponent(deckName)}/${action}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ skills }),
+      }
+    ),
 };

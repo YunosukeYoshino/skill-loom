@@ -155,3 +155,18 @@ describe("project API", () => {
     );
   });
 });
+
+test("nested deck names stay in one route segment", async () => {
+  const paths: string[] = [];
+  globalThis.fetch = mock(async (path: string) => {
+    paths.push(path);
+    return Response.json({});
+  }) as unknown as typeof fetch;
+
+  await api.projectDeck("team/core");
+  await api.projectDeckAction("team/core", "add", ["alpha"]);
+  expect(paths).toEqual([
+    "/api/project-decks/team%2Fcore",
+    "/api/project-decks/team%2Fcore/add",
+  ]);
+});
