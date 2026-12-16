@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHermesRoutes } from "./hermesRoutes";
 import { workbenchMetadata } from "./workbench";
 import { loadLock, type Lock } from "./domain/inventory";
@@ -76,6 +76,8 @@ test("workbench reports real sandbox links, inherited deck counts without remote
       vendor: {},
     };
     const result = workbenchMetadata(lock);
+    expect(result.catalogName).toBe(basename(root));
+    expect(result.deckSkills.test).toEqual(["alpha", "beta"]);
     expect(result.globalCount).toBe(3);
     expect(result.sourceCount).toBe(1);
     expect(result.deckCounts.test).toBe(2);

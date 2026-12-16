@@ -6,12 +6,12 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api, ApiError } from "@/api/client";
 import type { Counts } from "@shared/api-types";
 import { useListViewSearch } from "@/router-search";
-import { useT } from "@/settings/react";
+import { useUiSettings, useT } from "@/settings/react";
 import { errMessage, type Translator } from "@/api/messages";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 
@@ -178,6 +178,8 @@ function NavIcon({ id, size = 14 }: { id: string; size?: number }) {
     drafts: "M9.4 2.2l2.4 2.4-7 7-3 .6.6-3 7-7ZM8.2 3.4l2.4 2.4",
     settings:
       "M7 4.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2ZM7 1.6v1.7M7 10.7v1.7M1.6 7h1.7M10.7 7h1.7M3.2 3.2l1.2 1.2M9.6 9.6l1.2 1.2M10.8 3.2L9.6 4.4M4.4 9.6l-1.2 1.2",
+    projects: "M1 3h5l1 1.5h6V12H1Z",
+    deck: "M1 4l6-3 6 3-6 3zM1 7l6 3 6-3M1 10l6 3 6-3",
     menu: "M2 3.5h10M2 7h10M2 10.5h10",
   };
   return (
@@ -222,6 +224,91 @@ function navItemCount(
   return counts[id];
 }
 
+function NavHeading({ global }: { global: boolean }) {
+  const t = useT();
+  const metadata = useWorkbenchMetadata().data;
+  const ja = useUiSettings().settings.locale === "ja";
+  return (
+    <>
+      {global && (
+        <Link className="catalog-name" to="/settings" title={t("nav.settings")}>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 18 18"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden
+          >
+            <circle cx="4" cy="3" r="2" />
+            <circle cx="4" cy="15" r="2" />
+            <circle cx="14" cy="3" r="2" />
+            <path d="M4 5v8c0-4 10 0 10-8" />
+          </svg>
+          <span className="catalog-label">
+            {metadata?.catalogName ?? t("global.catalogTitle")}
+          </span>
+          <span className="ml-auto">⌄</span>
+        </Link>
+      )}
+      <p className="workbench-nav-heading">
+        {global
+          ? ja
+            ? "ワークスペース"
+            : "Workspace"
+          : t("global.catalogTitle")}
+      </p>
+    </>
+  );
+}
+function NavProjection({
+  counts,
+  global,
+}: {
+  counts?: Counts | null;
+  global: boolean;
+}) {
+  const t = useT();
+  const metadata = useWorkbenchMetadata().data;
+  const ja = useUiSettings().settings.locale === "ja";
+  if (global && counts)
+    return (
+      <section className="catalog-meter">
+        <h3>{ja ? "グローバル投影" : "Global projection"}</h3>
+        <p>
+          {ja ? "有効なスキル" : "Active skills"}
+          <span>
+            {counts.active} / {counts.total}
+          </span>
+        </p>
+        <div>
+          <i
+            style={{
+              width: `${(100 * counts.active) / Math.max(counts.total, 1)}%`,
+            }}
+          />
+        </div>
+        <small>
+          {ja ? "ローカルエージェントが利用可能" : "Available to local agents"}
+        </small>
+      </section>
+    );
+  return metadata ? (
+    <section className="workbench-projected-targets">
+      <p>{t("nav.projectedTargets")}</p>
+      <p className="mono">
+        {metadata.targets
+          .map(
+            (target) =>
+              `${target.label.replace(" Code", "").replace(" CLI", "")} ${target.skills.length}`
+          )
+          .join(" · ")}
+      </p>
+    </section>
+  ) : counts ? (
+    <ProjectionCard counts={counts} />
+  ) : null;
+}
 function SideNav({
   current,
   decks,
@@ -236,7 +323,14 @@ function SideNav({
   const t = useT();
   const metadata = useWorkbenchMetadata().data;
   const [creating, setCreating] = useState(false);
-  const deckList = decks ?? [];
+
+  const global = current === "global" && Boolean(counts);
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: api.projects,
+    enabled: global,
+  });
+
   const items = PRIMARY_NAV.map((item) => ({ ...item, label: t(item.key) }));
   const linkClass = (active: boolean) =>
     `relative flex min-h-10 items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-sm font-medium transition-[background,color,padding-left] duration-100 ease-out ${
@@ -249,7 +343,7 @@ function SideNav({
   return (
     <div className="rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] p-2 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-180">
       <nav className="flex flex-col gap-0.5" aria-label={t("nav.aria")}>
-        <p className="workbench-nav-heading">{t("global.catalogTitle")}</p>
+        <NavHeading global={global} />
         {items.map((item) => (
           <Link
             key={item.id}
@@ -275,13 +369,29 @@ function SideNav({
           aria-current={current === "projects" ? "page" : undefined}
           className={linkClass(current === "projects")}
         >
+          <NavIcon id="projects" />
           {t("nav.projects")}
+          {global && (
+            <small className="nav-count">
+              {projects.data?.projects.length}
+            </small>
+          )}
         </Link>
         {projectNavigation}
         <div className="pt-1 pb-0.5 pl-2.5 font-[family-name:var(--font-mono)] text-[9.5px] font-medium tracking-[0.09em] text-[var(--color-ink-2)] uppercase">
           {t("nav.decks")}
+          {global && (
+            <button
+              type="button"
+              aria-label={t("nav.newDeck")}
+              aria-expanded={creating}
+              onClick={() => setCreating(!creating)}
+            >
+              +
+            </button>
+          )}
         </div>
-        {deckList.map((d) => {
+        {decks.map((d) => {
           const active = current === `project:${d}`;
           return (
             <Link
@@ -297,6 +407,7 @@ function SideNav({
                   className="absolute top-[20%] bottom-[20%] left-[3px] w-0.5 rounded-full bg-[var(--color-accent)]"
                 />
               ) : null}
+              <NavIcon id="deck" />{" "}
               <span>
                 <span
                   aria-hidden
@@ -310,44 +421,34 @@ function SideNav({
             </Link>
           );
         })}
-        <button
-          type="button"
-          aria-expanded={creating}
-          aria-controls="create-deck-form"
-          onClick={() => setCreating((open) => !open)}
-          className="flex min-h-10 cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-sm font-medium text-[var(--color-ink-2)] transition-[background,color] duration-100 ease-out hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <span>{t("nav.newDeck")}</span>
-        </button>
+        {!global && (
+          <button
+            type="button"
+            aria-expanded={creating}
+            aria-controls="create-deck-form"
+            onClick={() => setCreating((open) => !open)}
+            className="flex min-h-10 cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-sm font-medium text-[var(--color-ink-2)] transition-[background,color] duration-100 ease-out hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span>{t("nav.newDeck")}</span>
+          </button>
+        )}
       </nav>
       {creating ? <CreateDeckForm onClose={() => setCreating(false)} /> : null}
-      {metadata ? (
-        <section className="workbench-projected-targets">
-          <p>{t("nav.projectedTargets")}</p>
-          <p className="mono">
-            {metadata.targets
-              .map(
-                (target) =>
-                  `${target.label.replace(" Code", "").replace(" CLI", "")} ${target.skills.length}`
-              )
-              .join(" · ")}
-          </p>
-        </section>
-      ) : counts ? (
-        <ProjectionCard counts={counts} />
-      ) : null}
-      <div className="m-3 mt-1 border-t border-[var(--color-rule)] pt-2">
-        <Link to="/settings" className={linkClass(current === "settings")}>
-          {current === "settings" ? (
-            <i
-              aria-hidden
-              className="absolute top-[20%] bottom-[20%] left-[3px] w-0.5 rounded-full bg-[var(--color-accent)]"
-            />
-          ) : null}
-          <NavIcon id="settings" />
-          <span>{t("nav.settings")}</span>
-        </Link>
-      </div>
+      <NavProjection counts={counts} global={global} />
+      {!global && (
+        <div className="m-3 mt-1 border-t border-[var(--color-rule)] pt-2">
+          <Link to="/settings" className={linkClass(current === "settings")}>
+            {current === "settings" ? (
+              <i
+                aria-hidden
+                className="absolute top-[20%] bottom-[20%] left-[3px] w-0.5 rounded-full bg-[var(--color-accent)]"
+              />
+            ) : null}
+            <NavIcon id="settings" />
+            <span>{t("nav.settings")}</span>
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
@@ -506,7 +607,10 @@ export function WorkbenchShell({
         >
           <NavIcon id="menu" />
         </button>
-        <h1>{title}</h1>
+        <h1>
+          {title}
+          {screen === "global" && <span aria-hidden>{counts?.total}</span>}
+        </h1>
         {sub ? <p>{sub}</p> : null}
         <div className="workbench-actions">
           {searchable ? (
@@ -556,7 +660,7 @@ export function WorkbenchShell({
             <span>
               <LoomMark size={16} />
             </span>
-            skill-loom
+            {screen === "global" ? "Skill Loom" : "skill-loom"}
           </Link>
           <SideNav
             current={current}

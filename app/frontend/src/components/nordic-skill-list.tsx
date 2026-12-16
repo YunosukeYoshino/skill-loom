@@ -31,6 +31,7 @@ export function NordicSkillList<T extends Row>({
   rows,
   label,
   skillLabel,
+  icon,
   columns,
   selected,
   onSelect,
@@ -38,7 +39,8 @@ export function NordicSkillList<T extends Row>({
 }: {
   rows: T[];
   label: string;
-  skillLabel: string;
+  skillLabel: ReactNode;
+  icon?: (row: T) => ReactNode;
   columns: {
     label: string;
     width: number | string;
@@ -80,6 +82,7 @@ export function NordicSkillList<T extends Row>({
             data-state={state?.(row)}
           >
             <td>
+              {icon?.(row)}
               {onSelect ? (
                 <button
                   type="button"

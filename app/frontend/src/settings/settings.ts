@@ -273,7 +273,7 @@ const en = {
   // nav / chrome
   "nav.aria": "Sections",
   "nav.global": "Global skills",
-  "nav.external": "External sources",
+  "nav.external": "External",
   "nav.drafts": "Drafts",
   "nav.decks": "Project decks",
   "nav.projects": "Projects",
@@ -283,7 +283,7 @@ const en = {
   "search.aria": "Search skills",
   "search.placeholder": "Search skills…",
   "search.repositories": "Filter repositories...",
-  "search.skills": "Filter skills...",
+  "search.skills": "Search skills, sources or categories",
   "nav.projectedTargets": "Projected targets",
   "filter.placeholder": "Filter skills…",
   "common.skipToContent": "Skip to content",

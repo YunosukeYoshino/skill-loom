@@ -20,6 +20,18 @@ describe("global projection", () => {
   const projected = (dir: "active" | "archive", skill: string) =>
     existsSync(join(sandbox, dir, skill));
 
+  test("shows an unavailable description without reactivating an external skill", async ({
+    screen,
+  }) => {
+    await screen.getByRole("button", "ext-one").tap();
+    const details = screen.getByRole("complementary", "Skill details");
+    await expect(details.getByText("E2E external skill one")).toBeVisible();
+    await changeState(screen, "ext-one", "Off");
+    await expect(details.getByText("No description available.")).toBeVisible();
+    await expect(stateRadio(screen, "ext-one", "Off")).toBeChecked();
+    expect(projected("active", "ext-one")).toBe(false);
+  });
+
   test("turns an off custom skill active on Sync", async ({ screen }) => {
     await changeState(screen, "gamma", "Active");
 
@@ -119,6 +131,18 @@ describe("global projection", () => {
       screen.getByText("Apply failed: skills CLI failed", { exact: false })
     ).toBeVisible();
     await expect.poll(() => projected("active", "ext-two")).toBe(false);
+  });
+
+  test("keeps an active skill in the inspector until Sync", async ({
+    screen,
+  }) => {
+    await screen.getByRole("button", "Active 3").tap();
+    await screen.getByRole("button", "beta").tap();
+    const details = screen.getByRole("radiogroup", "beta details state");
+    await details.getByRole("radio", "Off").check();
+    await expect(stateRadio(screen, "beta", "Off")).toBeChecked();
+    await details.getByRole("radio", "Active").check();
+    await expect(pendingChanges(screen)).toBeHidden();
   });
 
   test("filters the list to archived skills", async ({ screen }) => {

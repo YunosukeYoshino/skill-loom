@@ -15,7 +15,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { HermesSyncPreview, HermesSyncResult } from "@shared/api-types";
 import type { Lock } from "./domain/inventory";
+import { addGlobalSkillsToProjectDeck } from "./domain/decks";
 import {
+  projectStatus,
   registerProject,
   syncProject,
   unregisterProject,
@@ -393,6 +395,22 @@ describe("Hermes bulk sync deletion safety", () => {
 });
 
 describe("Project skill deletion safety", () => {
+  test("rejects an entire incompatible Global addition without breaking project sync", () => {
+    const { catalog, project, lock } = setupProjectWorkspace();
+    registerProject("work", project, "work");
+    const path = join(catalog, "project-decks/work.json");
+    const before = readFileSync(path, "utf8");
+    expect(() =>
+      addGlobalSkillsToProjectDeck("work", new Set(["beta", "bad name"]))
+    ).toThrow("Invalid skill name");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(projectStatus("work", lock).skills).toHaveLength(1);
+    syncProject("work", lock);
+    expect(
+      readFileSync(join(project, ".agents/skills/alpha/SKILL.md"), "utf8")
+    ).toContain("catalog alpha");
+  });
+
   test("syncProject never deletes manually placed skills in .agents/skills or .claude/skills", () => {
     const { project, lock, setDeck } = setupProjectWorkspace();
     const manualAgents = join(project, ".agents/skills/manual-agents");

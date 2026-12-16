@@ -24,6 +24,7 @@ import { canonicalPath } from "./catalogPaths";
 import { AlreadyExistsError, ValueError } from "./errors";
 import { readJsonFile } from "./json-file";
 import type { Lock } from "./inventory";
+import { assertSkillName } from "./skill-files";
 
 export type Deck = {
   name?: string;
@@ -229,6 +230,14 @@ export function saveProjectDeckSelection(
   writeFileSync(tmp, `${JSON.stringify(deck, null, 2)}\n`);
   renameSync(tmp, path);
   return deck.skills.length;
+}
+
+export function addGlobalSkillsToProjectDeck(
+  deckName: string,
+  selected: Set<string>
+): number {
+  for (const name of selected) assertSkillName(name);
+  return addSkillsToProjectDeck(deckName, selected);
 }
 
 /**

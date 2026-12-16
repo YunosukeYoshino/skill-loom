@@ -1329,20 +1329,15 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               </div>
             </details>
             <Button
+              className="catalog-add"
+              aria-label={t("global.addSkills")}
               onClick={() => {
                 externalPreview.reset();
                 setAddOpen(true);
               }}
             >
+              <span aria-hidden>＋</span>
               {t("global.addSkills")}
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="global-projection"
-              disabled={listBusy}
-            >
-              {t("global.sync")}
             </Button>
           </>
         ) : undefined
