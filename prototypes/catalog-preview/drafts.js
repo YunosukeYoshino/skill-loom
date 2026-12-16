@@ -413,6 +413,7 @@ export default function mount(root, ctx) {
         example: "Review this draft before promoting it to Global skills.",
       });
       demo.selectedId = name;
+      promotionError = "";
       demo.projection = "active";
       query = "";
       inspectorOpen = true;
