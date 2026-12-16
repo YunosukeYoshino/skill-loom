@@ -25,7 +25,7 @@ export function NordicSkillState({
   const t = useT();
   return (
     <div className="nordic-state" role="radiogroup" aria-label={groupLabel}>
-      {(["active", "archive", "off"] as const).map((value) => {
+      {(["active", "off", "archive"] as const).map((value) => {
         const label = t(`tristate.${value}`);
         return (
           <label key={value} title={label}>
@@ -53,6 +53,7 @@ export function NordicSkillState({
                 strokeLinejoin="round"
               />
             </svg>
+            <span>{label}</span>
           </label>
         );
       })}

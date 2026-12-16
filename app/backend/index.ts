@@ -1343,7 +1343,12 @@ app.post("/api/drafts/:action", async (c) => {
 
 // ---- project deck（#73 で移植）----
 
-const DECK_ACTIONS: ReadonlySet<string> = new Set(["apply", "merge", "save"]);
+const DECK_ACTIONS: ReadonlySet<string> = new Set([
+  "apply",
+  "merge",
+  "save",
+  "add",
+]);
 
 /** deck が無いときは deck ページを描けないので、global の payload を添えて 404 にする。 */
 function unknownDeckResponse(error: unknown): Response {
@@ -1416,10 +1421,13 @@ app.post("/api/project-decks/:deckName/:action", async (c) => {
     Array.isArray(requested) ? requested.map((name) => String(name)) : []
   );
 
-  if (action === "save") {
+  if (action === "save" || action === "add") {
     let savedCount: number;
     try {
-      savedCount = saveProjectDeckSelection(deckName, selected);
+      savedCount =
+        action === "add"
+          ? addSkillsToProjectDeck(deckName, selected)
+          : saveProjectDeckSelection(deckName, selected);
     } catch (error) {
       return errorResponse(
         `Save failed: ${errorText(error)}`,

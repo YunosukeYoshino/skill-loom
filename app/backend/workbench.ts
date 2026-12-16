@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { WorkbenchMetadata } from "@shared/api-types";
-import { activeDir, claudeSkillsDir, geminiSkillsDir } from "./domain/config";
+import {
+  catalogRoot,
+  activeDir,
+  claudeSkillsDir,
+  geminiSkillsDir,
+} from "./domain/config";
 import { loadDeck, listProjectDecks } from "./domain/decks";
 import { draftRows } from "./domain/drafts";
 import { externalSourceSummary } from "./domain/external";
@@ -23,7 +28,15 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
       .filter((row) => existsSync(join(path, row.name, "SKILL.md")))
       .map((row) => row.name),
   });
+  const decks = listProjectDecks().map((name) => ({
+    name,
+    skills: projectDeckSkills(name),
+  }));
   return {
+    catalogName: basename(catalogRoot()),
+    deckSkills: Object.fromEntries(
+      decks.map(({ name, skills }) => [name, skills])
+    ),
     targets: [
       { label: "Claude Code", path: claudeSkillsDir() },
       { label: "Codex CLI", path: activeDir() },
@@ -46,14 +59,14 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
     sourceCount: sources.length,
     draftCount: draftRows(lock).length,
     deckCounts: Object.fromEntries(
-      listProjectDecks().map((name) => [name, projectDeckCount(name)])
+      decks.map(({ name, skills }) => [name, skills.length])
     ),
   };
 }
 
-function projectDeckCount(name: string): number {
+function projectDeckSkills(name: string): string[] {
   try {
-    return loadDeck(name, new Set(), true)[1].length;
+    return loadDeck(name, new Set(), true)[1];
   } catch (error) {
     throw new Error(`Project deck "${name}": ${(error as Error).message}`, {
       cause: error,

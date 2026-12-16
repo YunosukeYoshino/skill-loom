@@ -44,6 +44,8 @@ export type WorkbenchMetadata = {
   globalCount: number;
   sourceCount: number;
   draftCount: number;
+  catalogName: string;
+  deckSkills: Record<string, string[]>;
   deckCounts: Record<string, number>;
 };
 

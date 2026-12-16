@@ -1,4 +1,8 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["e2e/e2e.config.ts", "e2e/tests/**/*.e2e.ts"]
+  "entry": [
+    "app/backend/index.ts",
+    "e2e/e2e.config.ts",
+    "e2e/tests/**/*.e2e.ts"
+  ]
 }
