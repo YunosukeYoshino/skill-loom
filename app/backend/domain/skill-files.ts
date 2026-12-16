@@ -13,16 +13,12 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SkillFile } from "../../shared/skill-workspace-types";
 import { ValueError } from "./errors";
+import { isValidSkillName } from "../../shared/skill-name";
 
 export const SKILL_TEXT_LIMIT = 1024 * 1024;
 
 export function assertSkillName(name: string): void {
-  if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name) ||
-    name === "." ||
-    name === ".."
-  )
-    throw new ValueError("Invalid skill name");
+  if (!isValidSkillName(name)) throw new ValueError("Invalid skill name");
 }
 
 /** 閲覧・編集・コピーの全入口で同じ境界を使う。symlink は追跡しない。 */

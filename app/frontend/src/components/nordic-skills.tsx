@@ -3,6 +3,7 @@ import { api } from "@/api/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { SkillRow, Tristate } from "@shared/api-types";
+import { isValidSkillName } from "@shared/skill-name";
 import { skillWorkspaceApi } from "@/api/skill-workspace";
 import { useT, useUiSettings } from "@/settings/react";
 import { useLoomFilter } from "./lists";
@@ -679,6 +680,16 @@ function DeckPicker({
       setOpen(false);
     },
   });
+  if (!isValidSkillName(row.name)) {
+    return (
+      <p>
+        {l(
+          "Projects で使えないスキル名のため、デッキに追加できません。",
+          "Cannot add to deck: Projects does not support this skill name."
+        )}
+      </p>
+    );
+  }
   const options = Object.entries(metadata?.deckSkills ?? {}).filter(
     ([, skills]) => !skills.includes(row.name)
   );

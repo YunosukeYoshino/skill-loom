@@ -28,6 +28,7 @@ import {
 } from "./domain/custom";
 import {
   addSkillsToProjectDeck,
+  addGlobalSkillsToProjectDeck,
   createEmptyProjectDeck,
   deckPath,
   loadDeck,
@@ -1426,12 +1427,12 @@ app.post("/api/project-decks/:deckName/:action", async (c) => {
     try {
       savedCount =
         action === "add"
-          ? addSkillsToProjectDeck(deckName, selected)
+          ? addGlobalSkillsToProjectDeck(deckName, selected)
           : saveProjectDeckSelection(deckName, selected);
     } catch (error) {
       return errorResponse(
         `Save failed: ${errorText(error)}`,
-        500,
+        error instanceof ValueError ? 400 : 500,
         projectDeckPayload(loadLock(), deckName)
       );
     }
