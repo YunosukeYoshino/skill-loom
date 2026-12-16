@@ -336,6 +336,10 @@ function useCatalogPage(all: SkillRow[], states: Record<string, Tristate>) {
   const [page, setPage] = useState(0);
 
   const [lastFilter, setLastFilter] = useState(filter);
+  if (source && !all.some((row) => row.source === source)) {
+    setSource("");
+    setPage(0);
+  }
   if (filter !== lastFilter) {
     setLastFilter(filter);
     setPage(0);
