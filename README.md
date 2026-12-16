@@ -1,6 +1,11 @@
-# Skill Loom
+<h1 align="center">
+  <img src="app/frontend/public/icon-192.png" width="64" height="64" alt=""><br>
+  Skill Loom
+</h1>
 
-Skill Loom is a local-first control plane for Agent Skills. It resolves a versioned Catalog of Custom, External, Vendor, and Draft Skills into a deliberate local Projection that coding agents can see.
+<p align="center">
+  A local-first CLI and web UI for choosing which skills your coding agents can use on macOS.
+</p>
 
 <p align="center">
   <a href="https://github.com/YunosukeYoshino/skill-loom/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/YunosukeYoshino/skill-loom/ci.yml?branch=main&label=CI"></a>
@@ -9,19 +14,22 @@ Skill Loom is a local-first control plane for Agent Skills. It resolves a versio
 </p>
 
 <p align="center">
-  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#getting-started">Usage</a> ·
   <a href="docs/catalog-contract.md">Catalog contract</a> ·
-  <a href="docs/security-model.md">Security model</a> ·
-  <a href="docs/migration.md">Migration guide</a>
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/security-model.md">Security</a>
 </p>
+
+[![Global skills showing code-review selected, its source repository, and Active, Off and Archive controls](docs/assets/global-skills.png)](docs/assets/global-skills.png)
 
 ## Quick examples
 
-Select a Catalog explicitly, then inspect its Inventory and Projections:
+In **Global skills**, select a skill to see its source and the decks that include it. Choose **Active**, **Off**, or **Archive**, then **Sync** to apply your changes or **Reset** to discard them.
+
+To open the same view from a checkout, point the CLI at your catalog:
 
 ```bash
-./skill-loom --catalog-dir /path/to/catalog status
-./skill-loom --catalog-dir /path/to/catalog list
 ./skill-loom --catalog-dir /path/to/catalog ui
 ```
 
@@ -34,10 +42,6 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 ```
 
 State-changing commands print their targets and require confirmation. Use `--yes` only after reviewing the selected Catalog and target names.
-
-To install a skill in Hermes Agent, select it in **Global skills** and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove that profile's copy. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`. Hermes controls appear only when the home directory already exists.
-
-Under **Hermes Agent bulk sync**, preview and apply the saved Global Active skills to one profile at a time. Each profile has its own **Exclude from bulk sync** settings, stored in the Catalog's `.hermes-skills.json`. Turning a skill's install switch off also excludes it; turning it on clears the exclusion. Bulk sync skips existing skills and removes excluded copies only when the same installation was recorded by Skill Loom. Copies made before this feature are left alone by bulk sync.
 
 ## Why should I use it?
 
@@ -113,9 +117,18 @@ Common command families:
 | `project`        | Register project checkouts and manage committed project Skill copies |
 | `preset`         | Save and reapply named subsets of active global Skills               |
 | `plugin`         | Export a Deck as an installable agent plugin package                 |
-| `ui`             | Open the local checklist UI                                          |
+| `ui`             | Open the local web UI                                                |
 
 Run `./skill-loom --help` or `./skill-loom COMMAND --help` for exact arguments.
+
+<details>
+<summary>Hermes Agent profiles and bulk sync</summary>
+
+To install a skill in Hermes Agent, select it in **Global skills**, expand **Projection targets and more**, and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove that profile's copy. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`. Hermes controls appear only when the home directory already exists.
+
+Under **Hermes Agent bulk sync**, preview and apply the saved Global Active skills to one profile at a time. Each profile has its own **Exclude from bulk sync** settings, stored in the Catalog's `.hermes-skills.json`. Turning a skill's install switch off also excludes it; turning it on clears the exclusion. Bulk sync skips existing skills and removes excluded copies only when the same installation was recorded by Skill Loom. Copies made before this feature are left alone by bulk sync.
+
+</details>
 
 ## Resources
 
