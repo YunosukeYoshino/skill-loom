@@ -20,6 +20,18 @@ describe("global projection", () => {
   const projected = (dir: "active" | "archive", skill: string) =>
     existsSync(join(sandbox, dir, skill));
 
+  test("shows an unavailable description without reactivating an external skill", async ({
+    screen,
+  }) => {
+    await screen.getByRole("button", "ext-one").tap();
+    const details = screen.getByRole("complementary", "Skill details");
+    await expect(details.getByText("E2E external skill one")).toBeVisible();
+    await changeState(screen, "ext-one", "Off");
+    await expect(details.getByText("No description available.")).toBeVisible();
+    await expect(stateRadio(screen, "ext-one", "Off")).toBeChecked();
+    expect(projected("active", "ext-one")).toBe(false);
+  });
+
   test("turns an off custom skill active on Sync", async ({ screen }) => {
     await changeState(screen, "gamma", "Active");
 

@@ -549,7 +549,10 @@ function SkillInspector({
     <>
       <div className="catalog-threads" />
       <h2>{row.name}</h2>
-      <p className="catalog-description">{row.description}</p>
+      <p className="catalog-description">
+        {row.description.trim() ||
+          l("説明文を取得できません", "No description available.")}
+      </p>
       <section>
         <h3>{l("グローバル投影", "Global projection")}</h3>
         {control}
