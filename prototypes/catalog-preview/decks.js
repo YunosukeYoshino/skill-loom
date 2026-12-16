@@ -131,13 +131,7 @@ const STYLES = `
 @media(max-width:850px){.sl-decks{height:auto;min-height:100%;flex-direction:column}.sl-decks .sd-main{margin:12px;overflow:visible;flex:auto}.sl-decks .sd-inspector{width:auto;padding:0 36px 30px;overflow:visible}.sl-decks .sd-inspector-top{height:60px}.sl-decks .sd-weave{max-height:132px}.sl-decks .sd-search input{width:100%}.sl-decks .sd-toolbar .sd-button{padding:0 10px}.sl-decks .sd-deck{height:auto;min-height:80px}.sl-decks .sd-skill{flex-wrap:wrap}.sl-decks .sd-status{margin-left:auto}.sl-decks .sd-picker{max-width:190px}.sl-decks .sd-project>.sd-button{font-size:0;padding:0;width:36px;flex-shrink:0}.sl-decks .sd-project>.sd-button svg{width:18px}.sl-decks .sd-modal-backdrop{position:fixed}.sl-decks .sd-description{font-size:13px}.sl-decks .sd-main{padding-inline:16px}.sl-decks .sd-tab-group{gap:18px}.sl-decks .sd-tabs>.sd-button{padding-inline:9px;font-size:12px}.sl-decks .sd-search{gap:7px}.sl-decks .sd-search input{font-size:13px}.sl-decks .sd-toolbar{gap:8px}}
 `;
 
-export default function mount(root, ctx) {
-  ctx.state ||= {};
-  const state = ctx.state;
-  const availableDecks = DECKS.map((deck) => ({
-    ...deck,
-    skills: [...(state.deckMembership?.[deck.name] || deck.skills)],
-  }));
+const initializeProjects = (state) => {
   state.projectsDemo ||= {};
   const projects = state.projectsDemo;
   projects.projects ||= [
@@ -178,24 +172,27 @@ export default function mount(root, ctx) {
     },
   ];
   projects.selectedProjectId ||= "skill-loom";
+  return projects;
+};
+
+const initializeSkillCatalog = (projects) => {
   projects.skillCatalog ||= {};
   for (const [id, [description, source]] of Object.entries(SKILLS))
     projects.skillCatalog[id] ||= { id, name: id, description, source };
-  for (const skill of [
-    ...(state.skills || []),
-    ...(state.promotedSkills || []),
-    ...(state.importedSkills || []),
-  ])
+};
+
+const sharedGlobalSkills = (state) => [
+  ...(state.skills || []),
+  ...(state.promotedSkills || []),
+  ...(state.importedSkills || []),
+];
+
+const importGlobalSkills = (projects, skills) => {
+  for (const skill of skills)
     projects.skillCatalog[skill.id || skill.name] ||= skill;
-  state.decksDemo ||= {
-    phase: "choose",
-    selectedDeckId: "code-quality",
-    selectedSkillIds: [],
-    addedSkillIds: [],
-    addedDeckName: "",
-    inspectorOpen: true,
-  };
-  const flow = state.decksDemo;
+};
+
+const consumePendingDeck = (projects, flow, availableDecks) => {
   if (projects.pendingDeckId) {
     flow.selectedDeckId = availableDecks.some(
       (deck) => deck.id === projects.pendingDeckId
@@ -206,6 +203,28 @@ export default function mount(root, ctx) {
     flow.inspectorOpen = true;
     delete projects.pendingDeckId;
   }
+};
+
+export default function mount(root, ctx) {
+  ctx.state ||= {};
+  const state = ctx.state;
+  const availableDecks = DECKS.map((deck) => ({
+    ...deck,
+    skills: [...(state.deckMembership?.[deck.name] || deck.skills)],
+  }));
+  const projects = initializeProjects(state);
+  initializeSkillCatalog(projects);
+  importGlobalSkills(projects, sharedGlobalSkills(state));
+  state.decksDemo ||= {
+    phase: "choose",
+    selectedDeckId: "code-quality",
+    selectedSkillIds: [],
+    addedSkillIds: [],
+    addedDeckName: "",
+    inspectorOpen: true,
+  };
+  const flow = state.decksDemo;
+  consumePendingDeck(projects, flow, availableDecks);
   let query = "";
   let modal = null;
   let disposed = false;
@@ -236,24 +255,40 @@ export default function mount(root, ctx) {
   const metric = (name, value) =>
     `<div class="sd-metric"><span>${escapeHtml(name)}</span><span>${escapeHtml(value)}</span></div>`;
 
+  const compactSkillRow = (skill, existing) =>
+    `<div class="sd-compact-row"><span class="sd-mono">${escapeHtml(skill.name)}</span><span class="sd-status ${existing ? "" : "sd-blue"}">${existing ? "In project" : "New"}</span></div>`;
+
+  const reviewSkillStatus = (existing, selected) =>
+    existing ? "Already in project" : selected ? "Selected" : "Not selected";
+
+  const skillStatus = (id, mode, existing, selected) =>
+    mode === "review"
+      ? reviewSkillStatus(existing, selected)
+      : flow.addedSkillIds.includes(id)
+        ? "Just added"
+        : "In project";
+
+  const skillCheckbox = (id, skill, selectable, selected) => {
+    if (!selectable) return "";
+    return `<input data-skill="${escapeHtml(id)}" type="checkbox" ${selected ? "checked" : ""} aria-label="Select ${escapeHtml(skill.name)}">`;
+  };
+
+  const skillStatusClass = (selected, status) =>
+    selected || status === "Just added" ? "sd-blue" : "";
+
+  const fullSkillRow = (id, skill, selectable, selected, status) => {
+    const tag = selectable ? "label" : "div";
+    return `<${tag} class="sd-skill ${selected ? "is-selected" : ""}">${skillCheckbox(id, skill, selectable, selected)}<span class="sd-skill-copy"><span class="sd-skill-name">${escapeHtml(skill.name)}</span><span class="sd-description">${escapeHtml(skill.description)}</span></span><span class="sd-status ${skillStatusClass(selected, status)}">${status}</span></${tag}>`;
+  };
+
   const skillRow = (id, mode) => {
     const skill = skillInfo(id);
     const existing = selectedProject().skillIds.includes(id);
-    if (mode === "compact")
-      return `<div class="sd-compact-row"><span class="sd-mono">${escapeHtml(skill.name)}</span><span class="sd-status ${existing ? "" : "sd-blue"}">${existing ? "In project" : "New"}</span></div>`;
+    if (mode === "compact") return compactSkillRow(skill, existing);
     const selectable = mode === "review" && !existing;
     const selected = selectable && flow.selectedSkillIds.includes(id);
-    const status =
-      mode === "review"
-        ? existing
-          ? "Already in project"
-          : selected
-            ? "Selected"
-            : "Not selected"
-        : flow.addedSkillIds.includes(id)
-          ? "Just added"
-          : "In project";
-    return `<${selectable ? "label" : "div"} class="sd-skill ${selected ? "is-selected" : ""}">${selectable ? `<input data-skill="${escapeHtml(id)}" type="checkbox" ${selected ? "checked" : ""} aria-label="Select ${escapeHtml(skill.name)}">` : ""}<span class="sd-skill-copy"><span class="sd-skill-name">${escapeHtml(skill.name)}</span><span class="sd-description">${escapeHtml(skill.description)}</span></span><span class="sd-status ${selected || status === "Just added" ? "sd-blue" : ""}">${status}</span></${selectable ? "label" : "div"}>`;
+    const status = skillStatus(id, mode, existing, selected);
+    return fullSkillRow(id, skill, selectable, selected, status);
   };
 
   const chooseContent = () => {
@@ -290,6 +325,60 @@ export default function mount(root, ctx) {
     }`;
   };
 
+  const projectSummary = () =>
+    flow.addedSkillIds.length
+      ? `Added ${flow.addedSkillIds.length} skills from ${flow.addedDeckName}. The ${flow.skippedCount || 0} skills already in this project were left untouched.`
+      : "Skills in this project stay separate from your global projection.";
+
+  const inspectorSummary = (choosing, reviewing, project, existingCount) => {
+    if (choosing)
+      return `Only new skills will be added to ${project.name}. Existing files stay unchanged.`;
+    if (reviewing)
+      return `Only the selected skills will be copied. The ${existingCount} already in this project will be skipped.`;
+    return projectSummary();
+  };
+
+  const inspectorLabel = (choosing, reviewing) =>
+    choosing
+      ? "Deck preview"
+      : reviewing
+        ? "Project changes"
+        : "Project updated";
+
+  const inspectorCopyRow = (id, reviewing) =>
+    `<div class="sd-copy-row">${icon("check")}<span>${escapeHtml(skillInfo(id).name)}</span>${reviewing ? `<button class="sd-icon-button" data-action="remove-skill" data-id="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(id)}">${icon("close", 16)}</button>` : ""}</div>`;
+
+  const inspectorImpact = (
+    choosing,
+    reviewing,
+    project,
+    missing,
+    existingCount,
+    list
+  ) => {
+    if (choosing)
+      return `<section class="sd-inspector-section"><span class="sd-label">Project impact</span>${metric("New skills", missing.length)}${metric("Already in project", existingCount)}${metric("Project skills", `${project.skillIds.length} → ${project.skillIds.length + missing.length}`)}</section>`;
+    return `<section class="sd-inspector-section"><span class="sd-label">${reviewing ? "Add to project" : "Added to project"} / ${String(list.length).padStart(2, "0")}</span><div class="sd-copy-list">${list.map((id) => inspectorCopyRow(id, reviewing)).join("") || '<p class="sd-muted">No skills selected.</p>'}</div></section>`;
+  };
+
+  const inspectorDestination = (choosing, reviewing, project, adding) =>
+    `<section class="sd-inspector-section"><span class="sd-label">Destination</span><div class="sd-destination">${icon("folder")}<span>.agents/skills/</span></div>${choosing ? "" : metric("Project skills", reviewing ? `${project.skillIds.length} → ${project.skillIds.length + adding.length}` : project.skillIds.length)}${metric("Global projection", "Unchanged")}</section>`;
+
+  const reviewDeckButton = (missing) =>
+    `<button class="sd-primary" data-action="review" ${missing.length ? "" : "disabled"}>${missing.length ? `Review ${missing.length} new skills` : "All skills already in project"}</button>`;
+
+  const applyDeckButton = (adding) =>
+    `<button class="sd-primary" data-action="apply" ${adding.length ? "" : "disabled"}>${icon("plus", 16)} Add ${adding.length} ${adding.length === 1 ? "skill" : "skills"} to project</button>`;
+
+  const inspectorAction = (choosing, reviewing, missing, adding) => {
+    if (choosing) return reviewDeckButton(missing);
+    if (reviewing) return applyDeckButton(adding);
+    return `<button class="sd-primary" data-action="open-folder">${icon("arrow", 16)} Open project folder</button>`;
+  };
+
+  const inspectorFooter = (choosing, reviewing) =>
+    `${choosing ? "" : `<p class="sd-commit-note">${icon("branch", 20)}<span>Commit the new files to share these skills with collaborators.</span></p>`}${!choosing && !reviewing ? '<button class="sd-button sd-footer-link" data-action="view-project">View in Projects</button>' : ""}`;
+
   const inspector = () => {
     const project = selectedProject();
     const deck = selectedDeck();
@@ -299,14 +388,14 @@ export default function mount(root, ctx) {
     const missing = newSkillIds();
     const existingCount = deck.skills.length - missing.length;
     const list = reviewing ? adding : flow.addedSkillIds;
-    const summary = choosing
-      ? `Only new skills will be added to ${project.name}. Existing files stay unchanged.`
-      : reviewing
-        ? `Only the selected skills will be copied. The ${existingCount} already in this project will be skipped.`
-        : flow.addedSkillIds.length
-          ? `Added ${flow.addedSkillIds.length} skills from ${flow.addedDeckName}. The ${flow.skippedCount || 0} skills already in this project were left untouched.`
-          : "Skills in this project stay separate from your global projection.";
-    return `<aside class="sd-inspector" aria-label="${choosing ? "Deck preview" : reviewing ? "Project changes" : "Project updated"}"><div class="sd-inspector-top"><span class="sd-label">${choosing ? "Deck preview" : reviewing ? "Project changes" : "Project updated"}</span><button class="sd-icon-button" data-action="close-inspector" aria-label="Close inspector">${icon("close")}</button></div>${weave()}<div class="sd-summary"><h2>${escapeHtml(choosing ? deck.name : project.name)}</h2><p>${escapeHtml(summary)}</p></div>${choosing ? `<section class="sd-inspector-section"><span class="sd-label">Project impact</span>${metric("New skills", missing.length)}${metric("Already in project", existingCount)}${metric("Project skills", `${project.skillIds.length} → ${project.skillIds.length + missing.length}`)}</section>` : `<section class="sd-inspector-section"><span class="sd-label">${reviewing ? "Add to project" : "Added to project"} / ${String(list.length).padStart(2, "0")}</span><div class="sd-copy-list">${list.map((id) => `<div class="sd-copy-row">${icon("check")}<span>${escapeHtml(skillInfo(id).name)}</span>${reviewing ? `<button class="sd-icon-button" data-action="remove-skill" data-id="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(id)}">${icon("close", 16)}</button>` : ""}</div>`).join("") || '<p class="sd-muted">No skills selected.</p>'}</div></section>`}<section class="sd-inspector-section"><span class="sd-label">Destination</span><div class="sd-destination">${icon("folder")}<span>.agents/skills/</span></div>${choosing ? "" : metric("Project skills", reviewing ? `${project.skillIds.length} → ${project.skillIds.length + adding.length}` : project.skillIds.length)}${metric("Global projection", "Unchanged")}</section>${choosing ? `<button class="sd-primary" data-action="review" ${missing.length ? "" : "disabled"}>${missing.length ? `Review ${missing.length} new skills` : "All skills already in project"}</button>` : reviewing ? `<button class="sd-primary" data-action="apply" ${adding.length ? "" : "disabled"}>${icon("plus", 16)} Add ${adding.length} ${adding.length === 1 ? "skill" : "skills"} to project</button>` : `<button class="sd-primary" data-action="open-folder">${icon("arrow", 16)} Open project folder</button>`}${choosing ? "" : `<p class="sd-commit-note">${icon("branch", 20)}<span>Commit the new files to share these skills with collaborators.</span></p>`}${!choosing && !reviewing ? '<button class="sd-button sd-footer-link" data-action="view-project">View in Projects</button>' : ""}</aside>`;
+    const summary = inspectorSummary(
+      choosing,
+      reviewing,
+      project,
+      existingCount
+    );
+    const label = inspectorLabel(choosing, reviewing);
+    return `<aside class="sd-inspector" aria-label="${label}"><div class="sd-inspector-top"><span class="sd-label">${label}</span><button class="sd-icon-button" data-action="close-inspector" aria-label="Close inspector">${icon("close")}</button></div>${weave()}<div class="sd-summary"><h2>${escapeHtml(choosing ? deck.name : project.name)}</h2><p>${escapeHtml(summary)}</p></div>${inspectorImpact(choosing, reviewing, project, missing, existingCount, list)}${inspectorDestination(choosing, reviewing, project, adding)}${inspectorAction(choosing, reviewing, missing, adding)}${inspectorFooter(choosing, reviewing)}</aside>`;
   };
 
   const dialog = () =>
@@ -314,26 +403,65 @@ export default function mount(root, ctx) {
       ? ""
       : `<div class="sd-modal-backdrop" data-action="dismiss-backdrop"><section class="sd-dialog" role="dialog" aria-modal="true" aria-labelledby="sd-dialog-title"><div class="sd-dialog-head"><h2 id="sd-dialog-title">${modal === "add-project" ? "Add a demo project" : "Project folder"}</h2><button class="sd-icon-button" data-action="close-modal" aria-label="Close dialog">${icon("close")}</button></div>${modal === "add-project" ? '<form data-form="add-project"><label for="sd-project-name">Project name</label><input id="sd-project-name" name="name" placeholder="my-project" required maxlength="60" autocomplete="off"><p>This adds a project to the preview only.</p><div class="sd-dialog-actions"><button type="button" class="sd-button" data-action="close-modal">Cancel</button><button class="sd-primary" type="submit">Add project</button></div></form>' : `<p>This is a standalone preview. No folders or files are opened or changed.</p><code>${escapeHtml(selectedProject().path)}/.agents/skills/</code><div class="sd-dialog-actions"><button class="sd-button" data-action="close-modal">Close</button><button class="sd-primary" data-action="view-project">View in Projects</button></div>`}</section></div>`;
 
-  const render = () => {
-    if (disposed) return;
+  const captureFocus = () => {
     const focusedSkill = root.querySelector("input[data-skill]:focus")?.dataset
       .skill;
     const searchFocused =
       root.querySelector("[data-search]") === root.ownerDocument.activeElement;
     const cursor = root.querySelector("[data-search]")?.selectionStart;
-    const project = selectedProject();
-    project.skillIds ||= [];
-    const inProject = flow.phase === "project";
-    root.innerHTML = `<style>${STYLES}</style><div class="sl-decks"><main class="sd-main"><header class="sd-toolbar"><label class="sd-search">${icon("search")}<input data-search type="search" aria-label="Search projects and skills" placeholder="Search projects and skills" value="${escapeHtml(query)}"><kbd>⌘ K</kbd></label><button class="sd-button" data-action="add-project">${icon("plus", 16)} Add project</button></header><div class="sd-title"><h1>Projects</h1><span class="sd-muted">${projects.projects.length}</span>${flow.inspectorOpen ? "" : '<button class="sd-button sd-show-inspector" data-action="show-inspector">Show preview</button>'}</div><section class="sd-project"><div class="sd-project-name"><span class="sd-folder">${icon("folder", 26)}</span><div><div style="display:flex;gap:8px;align-items:center"><select class="sd-picker" aria-label="Project" data-project>${projects.projects.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === project.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select>${icon("chevron", 16)}</div><div class="sd-path">${escapeHtml(project.path)}</div></div></div><button class="sd-button" data-action="open-folder">${icon("arrow", 16)} Open folder</button></section><nav class="sd-tabs" aria-label="Project skill views"><div class="sd-tab-group" role="tablist"><button class="sd-tab" role="tab" aria-selected="${inProject}" data-action="project-tab">In project ${project.skillIds.length}</button><button class="sd-tab" role="tab" aria-selected="${!inProject}" data-action="add-tab">Add skills</button></div><button class="sd-button" data-action="${flow.phase === "choose" ? "browse-all" : "change-deck"}">${flow.phase === "choose" ? "" : icon("layers", 17)}${flow.phase === "choose" ? "Browse all skills" : inProject ? "Use a deck" : "Change deck"}</button></nav><section aria-label="${inProject ? "Project skills" : flow.phase === "review" ? "Review deck skills" : "Choose a deck"}">${inProject ? projectContent() : flow.phase === "review" ? reviewContent() : chooseContent()}</section></main>${flow.inspectorOpen ? inspector() : ""}${dialog()}</div>`;
+    return { focusedSkill, searchFocused, cursor };
+  };
+
+  const restoreSearchFocus = ({ searchFocused, cursor }) => {
     if (searchFocused) {
       const input = root.querySelector("[data-search]");
       input.focus();
       input.setSelectionRange?.(cursor, cursor);
     }
+  };
+
+  const restoreSkillFocus = ({ focusedSkill }) => {
     if (focusedSkill)
       [...root.querySelectorAll("[data-skill]")]
         .find((input) => input.dataset.skill === focusedSkill)
         ?.focus();
+  };
+
+  const projectHeader = () =>
+    `<header class="sd-toolbar"><label class="sd-search">${icon("search")}<input data-search type="search" aria-label="Search projects and skills" placeholder="Search projects and skills" value="${escapeHtml(query)}"><kbd>⌘ K</kbd></label><button class="sd-button" data-action="add-project">${icon("plus", 16)} Add project</button></header><div class="sd-title"><h1>Projects</h1><span class="sd-muted">${projects.projects.length}</span>${flow.inspectorOpen ? "" : '<button class="sd-button sd-show-inspector" data-action="show-inspector">Show preview</button>'}</div>`;
+
+  const projectPicker = (project) =>
+    `<section class="sd-project"><div class="sd-project-name"><span class="sd-folder">${icon("folder", 26)}</span><div><div style="display:flex;gap:8px;align-items:center"><select class="sd-picker" aria-label="Project" data-project>${projects.projects.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === project.id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select>${icon("chevron", 16)}</div><div class="sd-path">${escapeHtml(project.path)}</div></div></div><button class="sd-button" data-action="open-folder">${icon("arrow", 16)} Open folder</button></section>`;
+
+  const deckNavigationLabel = (choosing, inProject) =>
+    choosing ? "Browse all skills" : inProject ? "Use a deck" : "Change deck";
+
+  const deckNavigation = (inProject) => {
+    const choosing = flow.phase === "choose";
+    return `<button class="sd-button" data-action="${choosing ? "browse-all" : "change-deck"}">${choosing ? "" : icon("layers", 17)}${deckNavigationLabel(choosing, inProject)}</button>`;
+  };
+
+  const projectTabs = (project, inProject) =>
+    `<nav class="sd-tabs" aria-label="Project skill views"><div class="sd-tab-group" role="tablist"><button class="sd-tab" role="tab" aria-selected="${inProject}" data-action="project-tab">In project ${project.skillIds.length}</button><button class="sd-tab" role="tab" aria-selected="${!inProject}" data-action="add-tab">Add skills</button></div>${deckNavigation(inProject)}</nav>`;
+
+  const skillContent = (inProject) => {
+    if (inProject)
+      return { label: "Project skills", content: projectContent() };
+    if (flow.phase === "review")
+      return { label: "Review deck skills", content: reviewContent() };
+    return { label: "Choose a deck", content: chooseContent() };
+  };
+
+  const render = () => {
+    if (disposed) return;
+    const focus = captureFocus();
+    const project = selectedProject();
+    project.skillIds ||= [];
+    const inProject = flow.phase === "project";
+    const content = skillContent(inProject);
+    root.innerHTML = `<style>${STYLES}</style><div class="sl-decks"><main class="sd-main">${projectHeader()}${projectPicker(project)}${projectTabs(project, inProject)}<section aria-label="${content.label}">${content.content}</section></main>${flow.inspectorOpen ? inspector() : ""}${dialog()}</div>`;
+    restoreSearchFocus(focus);
+    restoreSkillFocus(focus);
   };
 
   const openModal = (name) => {
@@ -342,64 +470,123 @@ export default function mount(root, ctx) {
     root.querySelector(".sd-dialog input, .sd-dialog button")?.focus();
   };
 
-  const onClick = (event) => {
+  const selectDeck = (button) => {
+    flow.selectedDeckId = button.dataset.id;
+    flow.selectedSkillIds = [];
+    flow.inspectorOpen = true;
+  };
+
+  const reviewDeck = () => {
+    flow.phase = "review";
+    flow.selectedSkillIds = newSkillIds();
+    flow.inspectorOpen = true;
+    query = "";
+  };
+
+  const chooseDeck = () => {
+    flow.phase = "choose";
+    flow.inspectorOpen = true;
+    query = "";
+  };
+
+  const showProjectSkills = () => {
+    flow.phase = "project";
+    query = "";
+  };
+
+  const removeSkill = (button) => {
+    flow.selectedSkillIds = flow.selectedSkillIds.filter(
+      (id) => id !== button.dataset.id
+    );
+  };
+
+  const viewProject = () => {
+    projects.view = "in-project";
+    modal = null;
+    return navigate("projects");
+  };
+
+  const applySkills = () => {
+    const adding = selectedNewSkillIds();
+    if (!adding.length) return;
+    const project = selectedProject();
+    flow.skippedCount = selectedDeck().skills.filter((id) =>
+      project.skillIds.includes(id)
+    ).length;
+    project.skillIds = [...new Set([...project.skillIds, ...adding])];
+    flow.addedSkillIds = [...adding];
+    flow.addedDeckName = selectedDeck().name;
+    flow.phase = "project";
+    projects.view = "in-project";
+    projects.pendingSkillIds = [];
+    projects.recentlyAddedSkillIds = [...adding];
+    flow.selectedSkillIds = [];
+    query = "";
+    render();
+  };
+
+  const immediateActions = new Map([
+    ["add-project", () => openModal("add-project")],
+    ["open-folder", () => openModal("folder")],
+    ["browse-all", () => navigate("global")],
+    ["view-project", viewProject],
+    ["apply", applySkills],
+  ]);
+
+  const updateActions = new Map([
+    [
+      "close-modal",
+      () => {
+        modal = null;
+      },
+    ],
+    [
+      "dismiss-backdrop",
+      () => {
+        modal = null;
+      },
+    ],
+    ["select-deck", selectDeck],
+    ["review", reviewDeck],
+    ["change-deck", chooseDeck],
+    ["add-tab", chooseDeck],
+    ["project-tab", showProjectSkills],
+    [
+      "close-inspector",
+      () => {
+        flow.inspectorOpen = false;
+      },
+    ],
+    [
+      "show-inspector",
+      () => {
+        flow.inspectorOpen = true;
+      },
+    ],
+    ["remove-skill", removeSkill],
+  ]);
+
+  const dispatchAction = (button) => {
+    const immediate = immediateActions.get(button.dataset.action);
+    if (immediate) return immediate();
+    updateActions.get(button.dataset.action)?.(button);
+    render();
+  };
+
+  const actionButton = (event) => {
     const button = event.target.closest("[data-action]");
     if (!button || !root.contains(button)) return;
-    const action = button.dataset.action;
-    if (action === "dismiss-backdrop" && event.target !== button) return;
-    if (action === "add-project") return openModal("add-project");
-    if (action === "open-folder") return openModal("folder");
-    if (action === "close-modal" || action === "dismiss-backdrop") modal = null;
-    if (action === "select-deck") {
-      flow.selectedDeckId = button.dataset.id;
-      flow.selectedSkillIds = [];
-      flow.inspectorOpen = true;
-    }
-    if (action === "review") {
-      flow.phase = "review";
-      flow.selectedSkillIds = newSkillIds();
-      flow.inspectorOpen = true;
-      query = "";
-    }
-    if (action === "change-deck" || action === "add-tab") {
-      flow.phase = "choose";
-      flow.inspectorOpen = true;
-      query = "";
-    }
-    if (action === "project-tab") {
-      flow.phase = "project";
-      query = "";
-    }
-    if (action === "close-inspector") flow.inspectorOpen = false;
-    if (action === "show-inspector") flow.inspectorOpen = true;
-    if (action === "remove-skill")
-      flow.selectedSkillIds = flow.selectedSkillIds.filter(
-        (id) => id !== button.dataset.id
-      );
-    if (action === "browse-all") return navigate("global");
-    if (action === "view-project") {
-      projects.view = "in-project";
-      modal = null;
-      return navigate("projects");
-    }
-    if (action === "apply") {
-      const adding = selectedNewSkillIds();
-      if (!adding.length) return;
-      const project = selectedProject();
-      flow.skippedCount = selectedDeck().skills.filter((id) =>
-        project.skillIds.includes(id)
-      ).length;
-      project.skillIds = [...new Set([...project.skillIds, ...adding])];
-      flow.addedSkillIds = [...adding];
-      flow.addedDeckName = selectedDeck().name;
-      flow.phase = "project";
-      projects.view = "in-project";
-      projects.pendingSkillIds = [];
-      projects.recentlyAddedSkillIds = [...adding];
-      flow.selectedSkillIds = [];
-      query = "";
-    }
-    render();
+    return button;
+  };
+
+  const isBackdropChild = (event, button) =>
+    button.dataset.action === "dismiss-backdrop" && event.target !== button;
+
+  const onClick = (event) => {
+    const button = actionButton(event);
+    if (!button) return;
+    if (isBackdropChild(event, button)) return;
+    return dispatchAction(button);
   };
 
   const onChange = (event) => {
@@ -425,11 +612,7 @@ export default function mount(root, ctx) {
       render();
     }
   };
-  const onSubmit = (event) => {
-    if (!event.target.matches('[data-form="add-project"]')) return;
-    event.preventDefault();
-    const name = new FormData(event.target).get("name").trim();
-    if (!name) return;
+  const addDemoProject = (name) => {
     const slug =
       name
         .toLowerCase()
@@ -447,36 +630,61 @@ export default function mount(root, ctx) {
     modal = null;
     render();
   };
-  const onKeydown = (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+
+  const onSubmit = (event) => {
+    if (!event.target.matches('[data-form="add-project"]')) return;
+    event.preventDefault();
+    const name = new FormData(event.target).get("name").trim();
+    if (!name) return;
+    addDemoProject(name);
+  };
+
+  const isSearchShortcut = (event) =>
+    (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+
+  const handleSearchShortcut = (event) => {
+    if (isSearchShortcut(event)) {
       event.preventDefault();
       root.querySelector("[data-search]")?.focus();
     }
-    if (event.key === "Escape" && modal) {
+  };
+
+  const dismissModal = (event) => {
+    event.preventDefault();
+    modal = null;
+    render();
+    root
+      .querySelector('[data-action="open-folder"], [data-action="add-project"]')
+      ?.focus();
+  };
+
+  const isBackwardWrap = (event, first) =>
+    event.shiftKey && event.target === first;
+
+  const isForwardWrap = (event, last) =>
+    !event.shiftKey && event.target === last;
+
+  const trapModalFocus = (event) => {
+    const controls = [
+      ...root.querySelectorAll(".sd-dialog button, .sd-dialog input"),
+    ];
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (isBackwardWrap(event, first)) {
       event.preventDefault();
-      modal = null;
-      render();
-      root
-        .querySelector(
-          '[data-action="open-folder"], [data-action="add-project"]'
-        )
-        ?.focus();
+      last.focus();
     }
-    if (event.key === "Tab" && modal) {
-      const controls = [
-        ...root.querySelectorAll(".sd-dialog button, .sd-dialog input"),
-      ];
-      const first = controls[0];
-      const last = controls.at(-1);
-      if (event.shiftKey && event.target === first) {
-        event.preventDefault();
-        last.focus();
-      }
-      if (!event.shiftKey && event.target === last) {
-        event.preventDefault();
-        first.focus();
-      }
+    if (isForwardWrap(event, last)) {
+      event.preventDefault();
+      first.focus();
     }
+  };
+
+  const onKeydown = (event) => {
+    handleSearchShortcut(event);
+    if (!modal) return;
+    if (event.key === "Escape") dismissModal(event);
+    if (event.key === "Tab") trapModalFocus(event);
   };
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);

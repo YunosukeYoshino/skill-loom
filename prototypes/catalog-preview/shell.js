@@ -43,20 +43,24 @@ const notify = (message) => {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 3600);
 };
+const sharedSource = (skill) =>
+  skill.external ? "External" : skill.source || "External";
+const normalizeSharedSkill = (skill) => ({
+  ...skill,
+  id: skill.id || skill.name,
+  source: sharedSource(skill),
+  projection: (skill.projection || "off").toLowerCase(),
+  category: skill.category || "imported",
+});
+const sharedSkills = () => [
+  ...(state.promotedSkills || []),
+  ...(state.importedSkills || []),
+];
 const allSkills = () => {
   const byName = new Map(state.skills.map((skill) => [skill.name, skill]));
-  for (const skill of [
-    ...(state.promotedSkills || []),
-    ...(state.importedSkills || []),
-  ]) {
+  for (const skill of sharedSkills()) {
     if (!byName.has(skill.name))
-      byName.set(skill.name, {
-        ...skill,
-        id: skill.id || skill.name,
-        source: skill.external ? "External" : skill.source || "External",
-        projection: (skill.projection || "off").toLowerCase(),
-        category: skill.category || "imported",
-      });
+      byName.set(skill.name, normalizeSharedSkill(skill));
   }
   return [...byName.values()];
 };
@@ -71,19 +75,40 @@ const counts = () =>
     },
     { all: 0, active: 0, off: 0, archive: 0 }
   );
+const deckIsSelected = (deck) =>
+  !deck ||
+  (state.decksDemo?.selectedDeckId || "code-quality") ===
+    deck.toLowerCase().replaceAll(" ", "-");
 const navButton = (id, label, glyph, count, deck = "") =>
-  `<button class="nav-button ${currentPage === id && (!deck || (state.decksDemo?.selectedDeckId || "code-quality") === deck.toLowerCase().replaceAll(" ", "-")) ? "active" : ""}" data-page="${id}" ${deck ? `data-deck="${escape(deck)}"` : ""}>${icon(glyph)}${label}<span class="count">${count}</span></button>`;
-const renderSidebar = () => {
-  const focused = sidebar.contains(document.activeElement)
-    ? document.activeElement
-    : null;
-  const focusTarget = focused && {
+  `<button class="nav-button ${currentPage === id && deckIsSelected(deck) ? "active" : ""}" data-page="${id}" ${deck ? `data-deck="${escape(deck)}"` : ""}>${icon(glyph)}${label}<span class="count">${count}</span></button>`;
+const sidebarFocus = () => {
+  if (!sidebar.contains(document.activeElement)) return null;
+  const focused = document.activeElement;
+  return {
     id: focused.id,
     page: focused.dataset.page,
     deck: focused.dataset.deck,
   };
+};
+const restoreSidebarFocus = (focusTarget) => {
+  if (!focusTarget) return;
+  const target = focusTarget.id
+    ? sidebar.querySelector(`#${CSS.escape(focusTarget.id)}`)
+    : [...sidebar.querySelectorAll("[data-page]")].find(
+        (button) =>
+          button.dataset.page === focusTarget.page &&
+          button.dataset.deck === focusTarget.deck
+      );
+  target?.focus({ preventScroll: true });
+};
+const draftCount = () =>
+  state.draftsDemo?.items?.filter((item) => item.status !== "promoted")
+    .length ?? 3;
+const projectCount = () => state.projectsDemo?.projects?.length ?? 5;
+const renderSidebar = () => {
+  const focusTarget = sidebarFocus();
   const totals = counts();
-  sidebar.innerHTML = `<div class="brand">${logo}<span>Skill Loom</span></div><button class="catalog-button full" id="catalog">${icon("branch")}<span>my-skills</span>${icon("chevron")}</button><div class="nav-label eyebrow">Workspace</div><nav class="workspace-nav" aria-label="Workspace">${navButton("global", "Global skills", "grid", totals.all)}${navButton("external", "External", "box", state.external?.installed?.length ?? 12)}${navButton("drafts", "Drafts", "pencil", state.draftsDemo?.items?.filter((item) => item.status !== "promoted").length ?? 3)}${navButton("projects", "Projects", "folder", state.projectsDemo?.projects?.length ?? 5)}<div class="mobile-decks">${navButton("decks", "Decks", "layers", Object.keys(state.deckMembership).length)}</div></nav><div class="nav-label row between"><span class="eyebrow">Decks</span><button class="text" data-page="decks" aria-label="Open decks">${icon("plus")}</button></div><nav class="deck-nav" aria-label="Decks">${Object.entries(
+  sidebar.innerHTML = `<div class="brand">${logo}<span>Skill Loom</span></div><button class="catalog-button full" id="catalog">${icon("branch")}<span>my-skills</span>${icon("chevron")}</button><div class="nav-label eyebrow">Workspace</div><nav class="workspace-nav" aria-label="Workspace">${navButton("global", "Global skills", "grid", totals.all)}${navButton("external", "External", "box", state.external?.installed?.length ?? 12)}${navButton("drafts", "Drafts", "pencil", draftCount())}${navButton("projects", "Projects", "folder", projectCount())}<div class="mobile-decks">${navButton("decks", "Decks", "layers", Object.keys(state.deckMembership).length)}</div></nav><div class="nav-label row between"><span class="eyebrow">Decks</span><button class="text" data-page="decks" aria-label="Open decks">${icon("plus")}</button></div><nav class="deck-nav" aria-label="Decks">${Object.entries(
     state.deckMembership
   )
     .map(([name, members]) =>
@@ -117,16 +142,7 @@ const renderSidebar = () => {
           );
       }
     );
-  if (focusTarget) {
-    const target = focusTarget.id
-      ? sidebar.querySelector(`#${CSS.escape(focusTarget.id)}`)
-      : [...sidebar.querySelectorAll("[data-page]")].find(
-          (button) =>
-            button.dataset.page === focusTarget.page &&
-            button.dataset.deck === focusTarget.deck
-        );
-    target?.focus({ preventScroll: true });
-  }
+  restoreSidebarFocus(focusTarget);
 };
 const showDialog = (title, body, onOpen) => {
   dialog.innerHTML = `<div class="dialog-top"><h2>${escape(title)}</h2><button class="text" data-close aria-label="Close dialog">${icon("close")}</button></div>${body}`;
@@ -136,17 +152,17 @@ const showDialog = (title, body, onOpen) => {
   if (!dialog.open) dialog.showModal();
   onOpen?.(dialog);
 };
+const outsideBounds = (event, bounds) =>
+  event.clientX < bounds.left ||
+  event.clientX > bounds.right ||
+  event.clientY < bounds.top ||
+  event.clientY > bounds.bottom;
 dialog.addEventListener("click", (event) => {
-  if (event.target === dialog) {
-    const bounds = dialog.getBoundingClientRect();
-    if (
-      event.clientX < bounds.left ||
-      event.clientX > bounds.right ||
-      event.clientY < bounds.top ||
-      event.clientY > bounds.bottom
-    )
-      dialog.close();
-  }
+  if (
+    event.target === dialog &&
+    outsideBounds(event, dialog.getBoundingClientRect())
+  )
+    dialog.close();
 });
 const woven = () =>
   `<div class="woven-banner" aria-hidden="true"><svg viewBox="0 0 362 132" preserveAspectRatio="none">${Array.from(
@@ -159,19 +175,22 @@ const woven = () =>
 const selectedSkill = () =>
   allSkills().find((skill) => skill.id === state.global.selectedId) ||
   allSkills()[0];
+const matchesFilter = (filter, value) => filter === "all" || filter === value;
+const matchesSearch = (skill, query) =>
+  !query ||
+  `${skill.name} ${skill.description} ${skill.source} ${skill.category} ${repositoryOf(skill)}`
+    .toLowerCase()
+    .includes(query);
 const filterSkills = () => {
   const global = state.global;
   const query = global.query.trim().toLowerCase();
   return allSkills()
     .filter(
       (skill) =>
-        (global.filter === "all" || projectionOf(skill) === global.filter) &&
-        (global.source === "all" || skill.source === global.source) &&
-        (global.category === "all" || skill.category === global.category) &&
-        (!query ||
-          `${skill.name} ${skill.description} ${skill.source} ${skill.category} ${repositoryOf(skill)}`
-            .toLowerCase()
-            .includes(query))
+        matchesFilter(global.filter, projectionOf(skill)) &&
+        matchesFilter(global.source, skill.source) &&
+        matchesFilter(global.category, skill.category) &&
+        matchesSearch(skill, query)
     )
     .sort((first, second) =>
       global.ascending
@@ -179,14 +198,16 @@ const filterSkills = () => {
         : second.name.localeCompare(first.name)
     );
 };
+const repositoriesBySource = {
+  __proto__: null,
+  External: "mattpocock/skills",
+  Vendor: "anthropics/skills",
+};
 const repositoryOf = (skill) =>
   skill.repository ||
   skill.repo ||
-  (skill.source === "External"
-    ? "mattpocock/skills"
-    : skill.source === "Vendor"
-      ? "anthropics/skills"
-      : "YunosukeYoshino/my-skills");
+  repositoriesBySource[skill.source] ||
+  "YunosukeYoshino/my-skills";
 const changeProjection = (ids, projection) => {
   for (const id of ids) {
     const skill = allSkills().find((item) => item.id === id);
@@ -296,12 +317,53 @@ const showInList = () => {
   row?.scrollIntoView({ block: "center", behavior: "smooth" });
   row?.focus({ preventScroll: true });
 };
+const allFilteredChecked = (filtered, checked) =>
+  filtered.length && filtered.every((skill) => checked.has(skill.id));
+const globalHeading = (global, totals) =>
+  `<div class="title-bar"><div class="row"><h1>Global skills</h1><span class="total">${totals.all}</span></div><div class="pills">${["all", "active", "off", "archive"].map((filter) => `<button class="pill ${global.filter === filter ? "selected" : ""}" data-filter="${filter}" aria-pressed="${global.filter === filter}">${filter[0].toUpperCase() + filter.slice(1)} <small>${totals[filter]}</small></button>`).join("")}<button class="text" id="filters" aria-label="Filter by source and category">${icon("sliders")}</button></div></div>`;
+const selectionControls = (global, checked, visibleChecked) =>
+  `<div class="selection-bar"><div class="row"><strong>${checked.size} selected</strong><span class="muted selection-visible">${visibleChecked} in view</span><button class="text" id="clear-selection">Clear</button>${global.source !== "all" || global.category !== "all" ? '<span class="badge">Filtered</span>' : ""}</div><div class="row actions"><select id="bulk" aria-label="Bulk actions"><option value="">Bulk actions</option><option value="active">Set Active</option><option value="off">Set Off</option><option value="archive">Archive</option><option value="deck">Add to deck</option></select><select id="hermes" aria-label="Hermes Agent"><option value="">Hermes Agent</option><option value="install">Install selected</option><option value="remove">Remove selected</option><option value="preview">Preview profile</option></select><select id="presets" aria-label="Presets"><option value="">Presets</option><option value="save">Save current selection</option>${global.presets.map((preset, index) => `<option value="${index}">${escape(preset.name)}</option>`).join("")}</select></div></div>`;
+const listColumns = (global, filtered, checked) =>
+  `<div class="skill-columns"><input type="checkbox" id="select-all" aria-label="Select all filtered skills" ${allFilteredChecked(filtered, checked) ? "checked" : ""}><button id="sort" aria-label="Sort skills ${global.ascending ? "descending" : "ascending"}">SKILL ${global.ascending ? "↑" : "↓"}</button><span class="source-column">SOURCE</span><span>PROJECTION</span></div>`;
+const pendingChangesMarkup = (pending) =>
+  pending
+    ? `<div class="pending-bar"><span>${pending} pending projection change${pending === 1 ? "" : "s"}</span><div class="row"><button id="reset">Reset</button><button class="primary" id="sync">Sync demo</button></div></div>`
+    : "";
+const savedListScroll = () =>
+  pageRoot.querySelector(".skill-scroll")?.scrollTop || 0;
+const listMetrics = (scroll, filtered, limit) => {
+  const rowHeight = pageRoot.querySelector(".skill-row")?.offsetHeight || 45;
+  return {
+    loaded: Math.min(limit, filtered.length),
+    first: filtered.length
+      ? Math.min(filtered.length, Math.floor(scroll.scrollTop / rowHeight) + 1)
+      : 0,
+    last: Math.min(
+      filtered.length,
+      Math.floor((scroll.scrollTop + scroll.clientHeight) / rowHeight)
+    ),
+  };
+};
+const showHermesProfile = (global) =>
+  showDialog(
+    "Hermes Agent · default profile",
+    `<p>Demo profile only. No files are installed on your Mac.</p><pre>${escape(
+      Object.entries(global.hermes)
+        .filter(([, installed]) => installed)
+        .map(([name]) => name)
+        .join("\n") || "No demo skills installed yet."
+    )}</pre><div class="dialog-actions"><button class="primary" data-close>Done</button></div>`
+  );
+const setHermesProfile = (checked, action) => {
+  for (const id of checked) state.global.hermes[id] = action === "install";
+  notify(
+    `${checked.size} skills ${action === "install" ? "installed in" : "removed from"} the demo Hermes profile.`
+  );
+};
 let observer;
 const renderGlobal = (preserveScroll = false) => {
   observer?.disconnect();
-  const scrollTop = preserveScroll
-    ? pageRoot.querySelector(".skill-scroll")?.scrollTop || 0
-    : 0;
+  const scrollTop = preserveScroll ? savedListScroll() : 0;
   const global = state.global;
   const totals = counts();
   const filtered = filterSkills();
@@ -310,18 +372,10 @@ const renderGlobal = (preserveScroll = false) => {
   const visibleChecked = filtered.filter((skill) =>
     checked.has(skill.id)
   ).length;
-  pageRoot.innerHTML = `<section class="global-center" aria-label="Global skills"><div class="search-bar"><div class="search-field">${icon("search")}<input id="skill-search" aria-label="Search skills, sources or categories" placeholder="Search skills, sources or categories" value="${escape(global.query)}"><kbd>⌘ K</kbd></div><button class="primary" id="add-skill">${icon("plus")}Add skill</button></div><div class="title-bar"><div class="row"><h1>Global skills</h1><span class="total">${totals.all}</span></div><div class="pills">${["all", "active", "off", "archive"].map((filter) => `<button class="pill ${global.filter === filter ? "selected" : ""}" data-filter="${filter}" aria-pressed="${global.filter === filter}">${filter[0].toUpperCase() + filter.slice(1)} <small>${totals[filter]}</small></button>`).join("")}<button class="text" id="filters" aria-label="Filter by source and category">${icon("sliders")}</button></div></div><div class="selection-bar"><div class="row"><strong>${checked.size} selected</strong><span class="muted selection-visible">${visibleChecked} in view</span><button class="text" id="clear-selection">Clear</button>${global.source !== "all" || global.category !== "all" ? '<span class="badge">Filtered</span>' : ""}</div><div class="row actions"><select id="bulk" aria-label="Bulk actions"><option value="">Bulk actions</option><option value="active">Set Active</option><option value="off">Set Off</option><option value="archive">Archive</option><option value="deck">Add to deck</option></select><select id="hermes" aria-label="Hermes Agent"><option value="">Hermes Agent</option><option value="install">Install selected</option><option value="remove">Remove selected</option><option value="preview">Preview profile</option></select><select id="presets" aria-label="Presets"><option value="">Presets</option><option value="save">Save current selection</option>${global.presets.map((preset, index) => `<option value="${index}">${escape(preset.name)}</option>`).join("")}</select></div></div><div class="skill-columns"><input type="checkbox" id="select-all" aria-label="Select all filtered skills" ${filtered.length && filtered.every((skill) => checked.has(skill.id)) ? "checked" : ""}><button id="sort" aria-label="Sort skills ${global.ascending ? "descending" : "ascending"}">SKILL ${global.ascending ? "↑" : "↓"}</button><span class="source-column">SOURCE</span><span>PROJECTION</span></div><div class="skill-scroll" tabindex="0" aria-label="Scrollable skills list"><div id="skill-rows"></div><div id="sentinel" style="height:1px"></div></div><footer class="list-footer"><span class="mono" id="visible-range"></span><span class="mini-progress"><span id="scroll-progress"></span></span><span id="loaded-count"></span><span class="spacer"></span><span id="scroll-hint">Scroll for more ↓</span></footer>${pending ? `<div class="pending-bar"><span>${pending} pending projection change${pending === 1 ? "" : "s"}</span><div class="row"><button id="reset">Reset</button><button class="primary" id="sync">Sync demo</button></div></div>` : ""}</section><aside class="global-inspector" aria-label="Selected skill details"></aside>`;
+  pageRoot.innerHTML = `<section class="global-center" aria-label="Global skills"><div class="search-bar"><div class="search-field">${icon("search")}<input id="skill-search" aria-label="Search skills, sources or categories" placeholder="Search skills, sources or categories" value="${escape(global.query)}"><kbd>⌘ K</kbd></div><button class="primary" id="add-skill">${icon("plus")}Add skill</button></div>${globalHeading(global, totals)}${selectionControls(global, checked, visibleChecked)}${listColumns(global, filtered, checked)}<div class="skill-scroll" tabindex="0" aria-label="Scrollable skills list"><div id="skill-rows"></div><div id="sentinel" style="height:1px"></div></div><footer class="list-footer"><span class="mono" id="visible-range"></span><span class="mini-progress"><span id="scroll-progress"></span></span><span id="loaded-count"></span><span class="spacer"></span><span id="scroll-hint">Scroll for more ↓</span></footer>${pendingChangesMarkup(pending)}</section><aside class="global-inspector" aria-label="Selected skill details"></aside>`;
   const scroll = pageRoot.querySelector(".skill-scroll");
   const updateFooter = () => {
-    const loaded = Math.min(global.limit, filtered.length);
-    const rowHeight = pageRoot.querySelector(".skill-row")?.offsetHeight || 45;
-    const first = filtered.length
-      ? Math.min(filtered.length, Math.floor(scroll.scrollTop / rowHeight) + 1)
-      : 0;
-    const last = Math.min(
-      filtered.length,
-      Math.floor((scroll.scrollTop + scroll.clientHeight) / rowHeight)
-    );
+    const { loaded, first, last } = listMetrics(scroll, filtered, global.limit);
     pageRoot.querySelector("#visible-range").textContent =
       `${first}–${Math.max(first, last)} / ${filtered.length}`;
     pageRoot.querySelector("#loaded-count").textContent = `${loaded} loaded`;
@@ -464,25 +518,14 @@ const renderGlobal = (preserveScroll = false) => {
     const action = event.target.value;
     event.target.value = "";
     if (action === "preview") {
-      showDialog(
-        "Hermes Agent · default profile",
-        `<p>Demo profile only. No files are installed on your Mac.</p><pre>${escape(
-          Object.entries(global.hermes)
-            .filter(([, installed]) => installed)
-            .map(([name]) => name)
-            .join("\n") || "No demo skills installed yet."
-        )}</pre><div class="dialog-actions"><button class="primary" data-close>Done</button></div>`
-      );
+      showHermesProfile(global);
       return;
     }
     if (!checked.size) {
       notify("Select skills to change the demo Hermes profile.");
       return;
     }
-    for (const id of checked) global.hermes[id] = action === "install";
-    notify(
-      `${checked.size} skills ${action === "install" ? "installed in" : "removed from"} the demo Hermes profile.`
-    );
+    setHermesProfile(checked, action);
   };
   pageRoot.querySelector("#presets").onchange = (event) => {
     const value = event.target.value;
@@ -602,43 +645,42 @@ const renderGlobal = (preserveScroll = false) => {
   renderInspector();
   renderSidebar();
 };
-const navigate = (page) => {
-  const hadFocus =
-    sidebar.contains(document.activeElement) ||
-    pageRoot.contains(document.activeElement);
-  cleanup?.();
-  cleanup = undefined;
-  observer?.disconnect();
-  currentPage = page;
-  pageRoot.dataset.page = page;
-  renderSidebar();
-  if (page === "global") {
-    const requestedSkill = state.external?.requestedGlobalSkill;
-    if (requestedSkill) {
-      state.global.selectedId =
-        allSkills().find((skill) => skill.name === requestedSkill)?.id ||
-        state.global.selectedId;
-      state.global.query = "";
-      state.global.filter = "all";
-      state.global.source = "all";
-      state.global.category = "all";
-      delete state.external.requestedGlobalSkill;
-    }
-    const promoted = state.draftPromotion;
-    if (promoted) {
-      state.global.selectedId = promoted.id || promoted.name;
-      state.global.query = "";
-      state.global.filter = "all";
-      state.global.source = "all";
-      state.global.category = "all";
-      state.draftPromotion = null;
-      renderGlobal();
-      showInList();
-    } else {
-      renderGlobal();
-      if (requestedSkill) showInList();
-    }
-  } else if (modules[page])
+
+const clearGlobalFilters = () => {
+  state.global.query = "";
+  state.global.filter = "all";
+  state.global.source = "all";
+  state.global.category = "all";
+};
+const requestedSkillId = (name) =>
+  allSkills().find((skill) => skill.name === name)?.id ||
+  state.global.selectedId;
+const applyExternalNavigation = () => {
+  const requestedSkill = state.external?.requestedGlobalSkill;
+  if (requestedSkill) {
+    state.global.selectedId = requestedSkillId(requestedSkill);
+    clearGlobalFilters();
+    delete state.external.requestedGlobalSkill;
+  }
+  return requestedSkill;
+};
+const renderGlobalPage = () => {
+  const requestedSkill = applyExternalNavigation();
+  const promoted = state.draftPromotion;
+  if (promoted) {
+    state.global.selectedId = promoted.id || promoted.name;
+    clearGlobalFilters();
+    state.draftPromotion = null;
+    renderGlobal();
+    showInList();
+  } else {
+    renderGlobal();
+    if (requestedSkill) showInList();
+  }
+};
+const mountPreviewPage = (page) => {
+  if (page === "global") renderGlobalPage();
+  else if (modules[page])
     cleanup = modules[page](pageRoot, {
       state,
       navigate,
@@ -649,32 +691,53 @@ const navigate = (page) => {
     });
   else
     pageRoot.innerHTML = `<section class="page-placeholder"><div class="eyebrow">Preview in progress</div><h1>${escape(page[0].toUpperCase() + page.slice(1))}</h1><p>This page is being integrated into the shared catalog preview.</p><button id="back-global">Explore Global skills</button></section>`;
+};
+const appHasFocus = () =>
+  sidebar.contains(document.activeElement) ||
+  pageRoot.contains(document.activeElement);
+const focusPageHeading = () => {
+  const heading = pageRoot.querySelector("h1");
+  heading?.setAttribute("tabindex", "-1");
+  heading?.focus({ preventScroll: true });
+};
+const restorePageFocus = (hadFocus) => {
+  if (hadFocus && !appHasFocus()) focusPageHeading();
+};
+const updatePageLocation = (page) => {
   pageRoot
     .querySelector("#back-global")
     ?.addEventListener("click", () => navigate("global"));
-  if (location.hash !== `#${page}`) history.replaceState(null, "", `#${page}`);
-  if (
-    hadFocus &&
-    !sidebar.contains(document.activeElement) &&
-    !pageRoot.contains(document.activeElement)
-  ) {
-    const heading = pageRoot.querySelector("h1");
-    heading?.setAttribute("tabindex", "-1");
-    heading?.focus({ preventScroll: true });
+  if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+};
+const navigate = (page) => {
+  const hadFocus = appHasFocus();
+  cleanup?.();
+  cleanup = undefined;
+  observer?.disconnect();
+  currentPage = page;
+  pageRoot.dataset.page = page;
+  renderSidebar();
+  mountPreviewPage(page);
+  updatePageLocation(page);
+  restorePageFocus(hadFocus);
+};
+const isSearchShortcut = (event) =>
+  (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+const focusGlobalSearch = () =>
+  pageRoot.querySelector("#skill-search")?.focus();
+const handleGlobalSearchShortcut = (event) => {
+  if (currentPage === "global" && !dialog.open && isSearchShortcut(event)) {
+    event.preventDefault();
+    focusGlobalSearch();
   }
 };
-document.addEventListener("keydown", (event) => {
-  if (
-    currentPage === "global" &&
-    !dialog.open &&
-    (event.metaKey || event.ctrlKey) &&
-    event.key.toLowerCase() === "k"
-  ) {
-    event.preventDefault();
-    pageRoot.querySelector("#skill-search")?.focus();
-  }
+const blurSearchOnEscape = (event) => {
   if (event.key === "Escape" && !dialog.open)
     pageRoot.querySelector("#skill-search")?.blur();
+};
+document.addEventListener("keydown", (event) => {
+  handleGlobalSearchShortcut(event);
+  blurSearchOnEscape(event);
 });
 window.addEventListener("hashchange", () =>
   navigate(location.hash.slice(1) || "global")

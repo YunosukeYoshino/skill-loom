@@ -158,6 +158,57 @@ export default function mount(root, ctx) {
   const toolbar = () =>
     `<div class="ext-toolbar"><label class="ext-search">${icon("search")}<input aria-label="Search external skills or sources" data-field="query" value="${escapeHtml(state.query)}" placeholder="Search external skills or sources" autocomplete="off"><kbd class="ext-key">⌘ K</kbd></label>${state.view === "list" ? button("start-import", "Import skills", "plus", true) : button("check-updates", "Check updates", "branch")}</div>${state.notice ? `<div role="status" class="ext-update-note">${escapeHtml(state.notice)}</div>` : ""}<div class="ext-title"><h1>External</h1><span class="ext-mono ext-count" aria-label="${state.installed.length} external skills">${state.installed.length}</span></div>`;
 
+  const isPreviewSelected = (skill, installed, conflict) =>
+    state.selected.includes(skill.name) && !installed && !conflict;
+
+  const availableStatus = (selected) => (selected ? "Selected" : "Available");
+
+  const previewStatus = (installed, skipped, conflict, selected) =>
+    installed
+      ? "Installed"
+      : skipped
+        ? "Skipped"
+        : conflict
+          ? "Name conflict"
+          : availableStatus(selected);
+
+  const checkboxLabel = (skill, installed, conflict) =>
+    installed
+      ? `${skill.name}, already installed`
+      : conflict
+        ? `${skill.name}, local copy preserved`
+        : `Select ${skill.name}`;
+
+  const previewCheckbox = (skill, selected, installed, conflict) =>
+    `<input type="checkbox" data-skill="${escapeHtml(skill.name)}" aria-label="${escapeHtml(checkboxLabel(skill, installed, conflict))}"${selected ? " checked" : ""}${installed || conflict ? " disabled hidden" : ""}>`;
+
+  const previewSelectionClasses = (selected, conflict, skipped) =>
+    `${selected ? " is-selected" : ""}${conflict && !skipped ? " is-conflict" : ""}`;
+
+  const previewStatusIcon = (installed, skipped, conflict) =>
+    installed
+      ? icon("check")
+      : skipped
+        ? icon("close")
+        : conflict
+          ? icon("alert")
+          : "";
+
+  const previewInstalledClasses = (installed, skipped) =>
+    `${installed ? " is-installed" : ""}${skipped ? " is-skipped" : ""}`;
+
+  const previewRow = (skill) => {
+    const installed = isInstalled(skill.name);
+    const conflict = skill.name === "docx" && state.conflict;
+    const skipped = conflict && state.phase === "failed";
+    const selected = isPreviewSelected(skill, installed, conflict);
+    const status = previewStatus(installed, skipped, conflict, selected);
+    return `<label class="ext-preview-row${previewSelectionClasses(selected, conflict, skipped)}${previewInstalledClasses(installed, skipped)}">${previewStatusIcon(installed, skipped, conflict)}${previewCheckbox(skill, selected, installed, conflict)}<span class="ext-row-copy"><span class="ext-skill-name">${escapeHtml(skill.name)}</span><span class="ext-description" style="display:block">${escapeHtml(skipped ? "Kept your active custom skill." : skill.description)}</span></span><span class="ext-status">${status}</span></label>`;
+  };
+
+  const selectionFooter = () =>
+    `<div class="ext-selection-footer"><span class="ext-small ext-mono">${selectedSkills().length} selected${state.conflict ? (state.phase === "failed" ? " · 0 imported" : " · 1 conflict skipped") : ""}</span><button class="ext-link" data-action="clear-selection">Clear selection</button></div>${!state.inspectorOpen ? button("open-inspector", `Review selection (${selectedSkills().length})`, "right") : ""}`;
+
   const previewRows = () => {
     const query = state.query.trim().toLowerCase();
     const filter = state.filter.trim().toLowerCase();
@@ -168,31 +219,24 @@ export default function mount(root, ctx) {
     );
     return `<div class="ext-results-heading"><div class="ext-results-label"><h2>Repository preview</h2><span class="ext-small ext-mono">${visible.length} shown</span></div><label class="ext-search ext-filter">${icon("search")}<input aria-label="Filter by skill name" data-field="filter" value="${escapeHtml(state.filter)}" placeholder="Filter by skill name" autocomplete="off"></label></div><div aria-label="Repository skills">${
       visible.length
-        ? visible
-            .map((skill) => {
-              const installed = isInstalled(skill.name);
-              const conflict = skill.name === "docx" && state.conflict;
-              const skipped = conflict && state.phase === "failed";
-              const selected =
-                state.selected.includes(skill.name) && !installed && !conflict;
-              const status = installed
-                ? "Installed"
-                : skipped
-                  ? "Skipped"
-                  : conflict
-                    ? "Name conflict"
-                    : selected
-                      ? "Selected"
-                      : "Available";
-              return `<label class="ext-preview-row${selected ? " is-selected" : ""}${conflict && !skipped ? " is-conflict" : ""}${installed ? " is-installed" : ""}${skipped ? " is-skipped" : ""}">${installed ? icon("check") : skipped ? icon("close") : conflict ? icon("alert") : ""}<input type="checkbox" data-skill="${escapeHtml(skill.name)}" aria-label="${escapeHtml(installed ? `${skill.name}, already installed` : conflict ? `${skill.name}, local copy preserved` : `Select ${skill.name}`)}"${selected ? " checked" : ""}${installed || conflict ? " disabled hidden" : ""}><span class="ext-row-copy"><span class="ext-skill-name">${escapeHtml(skill.name)}</span><span class="ext-description" style="display:block">${escapeHtml(skipped ? "Kept your active custom skill." : skill.description)}</span></span><span class="ext-status">${status}</span></label>`;
-            })
-            .join("")
+        ? visible.map(previewRow).join("")
         : '<div class="ext-empty">No skills match your search. Try a different name.</div>'
-    }</div><div class="ext-selection-footer"><span class="ext-small ext-mono">${selectedSkills().length} selected${state.conflict ? (state.phase === "failed" ? " · 0 imported" : " · 1 conflict skipped") : ""}</span><button class="ext-link" data-action="clear-selection">Clear selection</button></div>${!state.inspectorOpen ? button("open-inspector", `Review selection (${selectedSkills().length})`, "right") : ""}`;
+    }</div>${selectionFooter()}`;
   };
 
   const preview = () =>
     `<section class="ext-import-box" aria-labelledby="ext-import-title"><h2 id="ext-import-title">Import from GitHub</h2><form class="ext-source-form"><label class="ext-source-input">${icon("branch")}<input aria-label="GitHub repository" data-field="sourceInput" value="${escapeHtml(state.sourceInput)}" placeholder="owner/repository" spellcheck="false" autocomplete="off"${state.sourceError ? ' aria-invalid="true" aria-describedby="ext-source-error"' : ""}></label><button type="submit" class="ext-button ext-primary">${icon("search")}Preview</button></form>${state.sourceError ? `<p id="ext-source-error" class="ext-error" role="alert">${escapeHtml(state.sourceError)}</p>` : ""}</section>${previewRows()}`;
+
+  const importSuccess = () =>
+    state.success
+      ? `<div class="ext-success" role="status"><span class="ext-success-check">${icon("check")}</span><div><strong>${state.newNames.length} ${state.newNames.length === 1 ? "skill" : "skills"} imported</strong><p>${escapeHtml(state.success)}</p></div><button class="ext-icon-button" data-action="dismiss-success" aria-label="Dismiss import success">${icon("close")}</button></div>`
+      : "";
+
+  const importedListTools = () =>
+    `<div class="ext-list-tools"><select class="ext-sort" aria-label="Sort external skills" data-field="sort"><option value="recent"${state.sort === "recent" ? " selected" : ""}>Recently added</option><option value="name"${state.sort === "name" ? " selected" : ""}>Name A–Z</option></select>${button("check-updates", "Check updates", "branch")}</div>`;
+
+  const importedPagination = (filtered, start, pages) =>
+    `<div class="ext-pagination"><span class="ext-small ext-mono">${filtered.length ? `${start + 1}–${Math.min(start + 7, filtered.length)}` : "0"} of ${filtered.length}</span><div class="ext-page-controls"><span>Page ${state.page} of ${pages}</span><button class="ext-icon-button" data-action="previous-page" aria-label="Previous page"${state.page === 1 ? " disabled" : ""}>${icon("left")}</button><button class="ext-icon-button" data-action="next-page" aria-label="Next page"${state.page === pages ? " disabled" : ""}>${icon("right")}</button></div></div>`;
 
   const importedList = () => {
     const query = state.query.trim().toLowerCase();
@@ -205,23 +249,55 @@ export default function mount(root, ctx) {
     state.page = Math.max(1, Math.min(state.page, pages));
     const start = (state.page - 1) * 7;
     const visible = filtered.slice(start, start + 7);
-    return `${state.success ? `<div class="ext-success" role="status"><span class="ext-success-check">${icon("check")}</span><div><strong>${state.newNames.length} ${state.newNames.length === 1 ? "skill" : "skills"} imported</strong><p>${escapeHtml(state.success)}</p></div><button class="ext-icon-button" data-action="dismiss-success" aria-label="Dismiss import success">${icon("close")}</button></div>` : ""}<div class="ext-list-tools"><select class="ext-sort" aria-label="Sort external skills" data-field="sort"><option value="recent"${state.sort === "recent" ? " selected" : ""}>Recently added</option><option value="name"${state.sort === "name" ? " selected" : ""}>Name A–Z</option></select>${button("check-updates", "Check updates", "branch")}</div><div class="ext-columns" aria-hidden="true"><span>SKILL</span><span>SOURCE</span><span>ADDED</span></div><div aria-label="Installed external skills">${visible.length ? visible.map((skill) => `<button class="ext-list-row" data-inspect="${escapeHtml(skill.name)}" aria-pressed="${state.inspected === skill.name && state.inspectorOpen}"><span class="ext-list-name">${icon("box")}<span class="ext-skill-name">${escapeHtml(skill.name)}</span>${state.newNames.includes(skill.name) ? '<span class="ext-new">New</span>' : ""}</span><span class="ext-source-cell">${escapeHtml(skill.source)}</span><span class="ext-added-cell">${escapeHtml(skill.added)}</span></button>`).join("") : '<div class="ext-empty">No external skills match your search.</div>'}</div><div class="ext-pagination"><span class="ext-small ext-mono">${filtered.length ? `${start + 1}–${Math.min(start + 7, filtered.length)}` : "0"} of ${filtered.length}</span><div class="ext-page-controls"><span>Page ${state.page} of ${pages}</span><button class="ext-icon-button" data-action="previous-page" aria-label="Previous page"${state.page === 1 ? " disabled" : ""}>${icon("left")}</button><button class="ext-icon-button" data-action="next-page" aria-label="Next page"${state.page === pages ? " disabled" : ""}>${icon("right")}</button></div></div>`;
+    return `${importSuccess()}${importedListTools()}<div class="ext-columns" aria-hidden="true"><span>SKILL</span><span>SOURCE</span><span>ADDED</span></div><div aria-label="Installed external skills">${visible.length ? visible.map((skill) => `<button class="ext-list-row" data-inspect="${escapeHtml(skill.name)}" aria-pressed="${state.inspected === skill.name && state.inspectorOpen}"><span class="ext-list-name">${icon("box")}<span class="ext-skill-name">${escapeHtml(skill.name)}</span>${state.newNames.includes(skill.name) ? '<span class="ext-new">New</span>' : ""}</span><span class="ext-source-cell">${escapeHtml(skill.source)}</span><span class="ext-added-cell">${escapeHtml(skill.added)}</span></button>`).join("") : '<div class="ext-empty">No external skills match your search.</div>'}</div>${importedPagination(filtered, start, pages)}`;
   };
 
   const demoTools = () =>
     `<details class="ext-demo-tools"><summary>Demo scenarios</summary><div class="ext-demo-options">${button("demo-conflict", "Name conflict")}${button("demo-failed", "Import failed")}${button("demo-reset", "Reset preview")}</div></details>`;
 
+  const selectionHeading = (failed, conflict) =>
+    failed ? "NOT IMPORTED" : conflict ? "READY TO IMPORT" : "SELECTED SKILLS";
+
+  const reviewSummary = (failed) =>
+    `<div class="ext-summary"><h2>${escapeHtml(state.source)}</h2><p>${failed ? "Check your connection and try again. Your selection is saved." : "Review the upstream files before adding these skills to your local catalog."}</p></div>`;
+
+  const reviewStatus = (failed, conflict) =>
+    failed ? " / FAILED" : conflict ? " / 1 CONFLICT" : "";
+
+  const reviewNotice = (failed, conflict, summary) =>
+    failed
+      ? `<div class="ext-notice ext-danger" role="alert">${icon("alert")}<div><strong>Import failed</strong><p>GitHub timed out while fetching the files. Nothing was added to your catalog.</p></div></div>${summary}`
+      : conflict
+        ? `<div class="ext-notice" role="status">${icon("alert")}<div><strong>“docx” already exists</strong><p>Your custom skill will stay intact. The incoming copy is excluded from this import.</p></div></div><section class="ext-inspector-section ext-conflict-info"><h3 class="ext-eyebrow">NAME CONFLICT</h3>${rowData("Local: Active", "my-skills / docx")}${rowData("Skip incoming", `${state.source} / docx`)}<button class="ext-link" data-action="view-local">${icon("file")}View local skill</button></section>`
+        : weave() + summary;
+
+  const selectedSkillMarkup = (selection) =>
+    selection.length
+      ? selection
+          .map(
+            (skill) =>
+              `<div class="ext-selected-item">${icon("check")}<span class="ext-mono">${escapeHtml(skill.name)}</span><button class="ext-icon-button" data-remove="${escapeHtml(skill.name)}" aria-label="Remove ${escapeHtml(skill.name)} from selection">${icon("close")}</button></div>`
+          )
+          .join("")
+      : '<span class="ext-small">Select skills in the repository preview.</span>';
+
+  const reviewDetails = (failed) =>
+    `<section class="ext-inspector-section"><h3 class="ext-eyebrow">${failed ? "ATTEMPT" : "IMPORT"} DETAILS</h3>${failed ? rowData("Destination", "my-skills") : rowData("Source", "GitHub")}${rowData("Branch", "main")}${failed ? rowData("Error", "ETIMEDOUT") : rowData("Destination", "my-skills")}</section>`;
+
+  const skillNoun = (count) => (count === 1 ? "skill" : "skills");
+
+  const importButtonLabel = (failed, conflict, selection) =>
+    failed
+      ? `Retry import of ${selection.length} ${skillNoun(selection.length)}`
+      : `Import ${selection.length} ${skillNoun(selection.length)}${conflict ? " and skip docx" : ""}`;
+
   const reviewInspector = () => {
     const failed = state.phase === "failed";
     const conflict = state.conflict && !failed;
     const selection = selectedSkills();
-    const selectedLabel = failed
-      ? "NOT IMPORTED"
-      : conflict
-        ? "READY TO IMPORT"
-        : "SELECTED SKILLS";
-    const summary = `<div class="ext-summary"><h2>${escapeHtml(state.source)}</h2><p>${failed ? "Check your connection and try again. Your selection is saved." : "Review the upstream files before adding these skills to your local catalog."}</p></div>`;
-    return `<div class="ext-inspector-heading"><span class="ext-eyebrow">IMPORT REVIEW${failed ? " / FAILED" : conflict ? " / 1 CONFLICT" : ""}</span><button class="ext-icon-button" data-action="close-inspector" aria-label="Close import review">${icon("close")}</button></div>${failed ? `<div class="ext-notice ext-danger" role="alert">${icon("alert")}<div><strong>Import failed</strong><p>GitHub timed out while fetching the files. Nothing was added to your catalog.</p></div></div>${summary}` : conflict ? `<div class="ext-notice" role="status">${icon("alert")}<div><strong>“docx” already exists</strong><p>Your custom skill will stay intact. The incoming copy is excluded from this import.</p></div></div><section class="ext-inspector-section ext-conflict-info"><h3 class="ext-eyebrow">NAME CONFLICT</h3>${rowData("Local: Active", "my-skills / docx")}${rowData("Skip incoming", `${state.source} / docx`)}<button class="ext-link" data-action="view-local">${icon("file")}View local skill</button></section>` : weave() + summary}<section class="ext-inspector-section"><h3 class="ext-eyebrow">${selectedLabel} / ${String(selection.length).padStart(2, "0")}</h3><div class="ext-selected-list">${selection.length ? selection.map((skill) => `<div class="ext-selected-item">${icon("check")}<span class="ext-mono">${escapeHtml(skill.name)}</span><button class="ext-icon-button" data-remove="${escapeHtml(skill.name)}" aria-label="Remove ${escapeHtml(skill.name)} from selection">${icon("close")}</button></div>`).join("") : '<span class="ext-small">Select skills in the repository preview.</span>'}</div></section><section class="ext-inspector-section"><h3 class="ext-eyebrow">${failed ? "ATTEMPT" : "IMPORT"} DETAILS</h3>${failed ? rowData("Destination", "my-skills") : rowData("Source", "GitHub")}${rowData("Branch", "main")}${failed ? rowData("Error", "ETIMEDOUT") : rowData("Destination", "my-skills")}</section><div class="ext-inspector-actions">${failed ? button("change-source", "Change source", "branch") : button("review-source", "Review source on GitHub", "arrow")}${button("import", failed ? `Retry import of ${selection.length} ${selection.length === 1 ? "skill" : "skills"}` : `Import ${selection.length} ${selection.length === 1 ? "skill" : "skills"}${conflict ? " and skip docx" : ""}`, "download", true, selection.length === 0)}</div>${demoTools()}`;
+    const selectedLabel = selectionHeading(failed, conflict);
+    const summary = reviewSummary(failed);
+    return `<div class="ext-inspector-heading"><span class="ext-eyebrow">IMPORT REVIEW${reviewStatus(failed, conflict)}</span><button class="ext-icon-button" data-action="close-inspector" aria-label="Close import review">${icon("close")}</button></div>${reviewNotice(failed, conflict, summary)}<section class="ext-inspector-section"><h3 class="ext-eyebrow">${selectedLabel} / ${String(selection.length).padStart(2, "0")}</h3><div class="ext-selected-list">${selectedSkillMarkup(selection)}</div></section>${reviewDetails(failed)}<div class="ext-inspector-actions">${failed ? button("change-source", "Change source", "branch") : button("review-source", "Review source on GitHub", "arrow")}${button("import", importButtonLabel(failed, conflict, selection), "download", true, selection.length === 0)}</div>${demoTools()}`;
   };
 
   const skillInspector = () => {
@@ -233,35 +309,58 @@ export default function mount(root, ctx) {
     return `<div class="ext-inspector-heading"><span class="ext-eyebrow">EXTERNAL SKILL</span><button class="ext-icon-button" data-action="close-inspector" aria-label="Close skill inspector">${icon("close")}</button></div>${weave()}<div class="ext-summary"><h2>${escapeHtml(skill.name)}</h2><p>${escapeHtml(skill.detail || skill.description)}</p></div><section class="ext-inspector-section"><h3 class="ext-eyebrow">SOURCE</h3>${rowData("Repository", skill.source)}${rowData("Branch", skill.branch)}${rowData("Added", skill.added)}</section><section class="ext-inspector-section"><h3 class="ext-eyebrow">GLOBAL PROJECTION</h3><div class="ext-active">${icon("check")}Active</div><span class="ext-description">Available to agents on this Mac.</span></section><div class="ext-inspector-actions">${button("review-source", "View source on GitHub", "arrow")}${button("open-skill", "Open SKILL.md", "file", true)}</div>${demoTools()}`;
   };
 
+  const sourceFiles = (source) =>
+    REPOSITORIES[source] ||
+    state.installed.filter((candidate) => candidate.source === source);
+
+  const sourceBody = (skill, files, source) =>
+    skill
+      ? `<pre>${escapeHtml(`---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n# ${skill.name}\n\n${skill.detail || skill.description}\n\n## Workflow\n\n1. Clarify the goal and required inputs.\n2. Inspect the relevant files and constraints.\n3. Complete the work and verify the result.\n\nThis is read-only demo content. No local files are read or modified.`)}</pre>`
+      : `<div class="ext-file-tree">${files.map((candidate) => `<button data-file="${escapeHtml(candidate.name)}" data-repository="${escapeHtml(source)}">${icon("file")}<span class="ext-mono">${escapeHtml(candidate.name)}/SKILL.md</span></button>`).join("")}</div>`;
+
   const modalMarkup = () => {
     if (!modal) return "";
     const source = modal.source || state.source;
     const skill = modal.skill;
-    const files =
-      REPOSITORIES[source] ||
-      state.installed.filter((candidate) => candidate.source === source);
-    const body = skill
-      ? `<pre>${escapeHtml(`---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n# ${skill.name}\n\n${skill.detail || skill.description}\n\n## Workflow\n\n1. Clarify the goal and required inputs.\n2. Inspect the relevant files and constraints.\n3. Complete the work and verify the result.\n\nThis is read-only demo content. No local files are read or modified.`)}</pre>`
-      : `<div class="ext-file-tree">${files.map((candidate) => `<button data-file="${escapeHtml(candidate.name)}" data-repository="${escapeHtml(source)}">${icon("file")}<span class="ext-mono">${escapeHtml(candidate.name)}/SKILL.md</span></button>`).join("")}</div>`;
+    const files = sourceFiles(source);
+    const body = sourceBody(skill, files, source);
     return `<div class="ext-dialog-backdrop"><section class="ext-dialog" role="dialog" aria-modal="true" aria-labelledby="ext-dialog-title" tabindex="-1"><div class="ext-dialog-header"><h2 id="ext-dialog-title">${escapeHtml(skill ? `${skill.name} / SKILL.md` : source)}</h2><button class="ext-icon-button" data-action="close-modal" aria-label="Close source preview">${icon("close")}</button></div><p>Demo source preview. No GitHub connection or external action.</p>${body}</section></div>`;
+  };
+
+  const inspectorMarkup = () =>
+    state.inspectorOpen
+      ? state.view === "list"
+        ? skillInspector()
+        : reviewInspector()
+      : `<div class="ext-closed"><span class="ext-eyebrow">EXTERNAL</span><p>${state.view === "list" ? "Choose a skill to inspect its source." : "Review your selection before importing."}</p>${button("open-inspector", "Open inspector", "left")}</div>`;
+
+  const focusedField = (active, preserveFocus) =>
+    preserveFocus && root.contains(active) ? active.dataset.field : null;
+
+  const selectionCursor = (active, field) =>
+    field && typeof active.selectionStart === "number"
+      ? active.selectionStart
+      : null;
+
+  const restoreCursor = (input, cursor) => {
+    if (cursor !== null && input?.setSelectionRange)
+      input.setSelectionRange(cursor, cursor);
+  };
+
+  const restoreFieldFocus = (field, cursor) => {
+    if (!field) return;
+    const input = root.querySelector(`[data-field="${field}"]`);
+    input?.focus();
+    restoreCursor(input, cursor);
   };
 
   const render = (preserveFocus = false) => {
     if (destroyed) return;
     const active = document.activeElement;
-    const field =
-      preserveFocus && root.contains(active) ? active.dataset.field : null;
-    const cursor =
-      field && typeof active.selectionStart === "number"
-        ? active.selectionStart
-        : null;
-    root.innerHTML = `<style>${STYLES}</style><div class="sl-external"><div class="ext-layout"><main class="ext-main" aria-label="External skills">${toolbar()}${state.view === "list" ? importedList() : preview()}</main><aside class="ext-inspector" aria-label="External inspector">${state.inspectorOpen ? (state.view === "list" ? skillInspector() : reviewInspector()) : `<div class="ext-closed"><span class="ext-eyebrow">EXTERNAL</span><p>${state.view === "list" ? "Choose a skill to inspect its source." : "Review your selection before importing."}</p>${button("open-inspector", "Open inspector", "left")}</div>`}</aside></div><div role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">${escapeHtml(announcement)}</div>${modalMarkup()}</div>`;
-    if (field) {
-      const input = root.querySelector(`[data-field="${field}"]`);
-      input?.focus();
-      if (cursor !== null && input?.setSelectionRange)
-        input.setSelectionRange(cursor, cursor);
-    }
+    const field = focusedField(active, preserveFocus);
+    const cursor = selectionCursor(active, field);
+    root.innerHTML = `<style>${STYLES}</style><div class="sl-external"><div class="ext-layout"><main class="ext-main" aria-label="External skills">${toolbar()}${state.view === "list" ? importedList() : preview()}</main><aside class="ext-inspector" aria-label="External inspector">${inspectorMarkup()}</aside></div><div role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">${escapeHtml(announcement)}</div>${modalMarkup()}</div>`;
+    restoreFieldFocus(field, cursor);
   };
 
   const showModal = (nextModal) => {
@@ -288,15 +387,52 @@ export default function mount(root, ctx) {
     state.failNextImport = false;
   };
 
+  const failImport = () => {
+    state.failNextImport = false;
+    state.phase = "failed";
+    state.inspectorOpen = true;
+    announcement = "Import failed. Nothing was added. Your selection is saved.";
+  };
+
+  const appendSharedImports = (additions) => {
+    for (const skill of additions)
+      if (
+        !shared.importedSkills.some(
+          (candidate) => candidate.name === skill.name
+        )
+      )
+        shared.importedSkills.push({ ...skill });
+  };
+
+  const completeImport = (additions) => {
+    state.installed.unshift(...additions);
+    appendSharedImports(additions);
+    state.newNames = additions.map((skill) => skill.name);
+    state.success = `Added ${state.newNames.join(" and ")} to my-skills.${state.conflict ? " Your local docx was kept." : ""}`;
+    state.view = "list";
+    state.phase = "complete";
+    state.selected = [];
+    state.inspected = additions[0].name;
+    state.inspectorOpen = true;
+    state.page = 1;
+    state.query = "";
+    state.filter = "";
+    state.sort = "recent";
+    state.notice = "";
+    announcement = `${additions.length} ${skillNoun(additions.length)} imported into the demo catalog.`;
+    root.dispatchEvent(
+      new CustomEvent("skill-loom:demo-change", {
+        bubbles: true,
+        detail: { page: "external", importedSkills: additions },
+      })
+    );
+  };
+
   const importSelection = () => {
     const selection = selectedSkills();
     if (!selection.length) return;
     if (state.failNextImport) {
-      state.failNextImport = false;
-      state.phase = "failed";
-      state.inspectorOpen = true;
-      announcement =
-        "Import failed. Nothing was added. Your selection is saved.";
+      failImport();
       return;
     }
     const additions = selection.map((skill) => ({
@@ -311,33 +447,7 @@ export default function mount(root, ctx) {
       added: "Just now",
       branch: "main",
     }));
-    state.installed.unshift(...additions);
-    for (const skill of additions)
-      if (
-        !shared.importedSkills.some(
-          (candidate) => candidate.name === skill.name
-        )
-      )
-        shared.importedSkills.push({ ...skill });
-    state.newNames = additions.map((skill) => skill.name);
-    state.success = `Added ${state.newNames.join(" and ")} to my-skills.${state.conflict ? " Your local docx was kept." : ""}`;
-    state.view = "list";
-    state.phase = "complete";
-    state.selected = [];
-    state.inspected = additions[0].name;
-    state.inspectorOpen = true;
-    state.page = 1;
-    state.query = "";
-    state.filter = "";
-    state.sort = "recent";
-    state.notice = "";
-    announcement = `${additions.length} ${additions.length === 1 ? "skill" : "skills"} imported into the demo catalog.`;
-    root.dispatchEvent(
-      new CustomEvent("skill-loom:demo-change", {
-        bubbles: true,
-        detail: { page: "external", importedSkills: additions },
-      })
-    );
+    completeImport(additions);
   };
 
   const actions = {
@@ -408,6 +518,177 @@ export default function mount(root, ctx) {
     "demo-reset": resetPreview,
   };
 
+  const changeSort = (target) => {
+    if (target.dataset.field !== "sort") return false;
+    state.sort = target.value;
+    state.page = 1;
+    render();
+    return true;
+  };
+
+  const updateSelection = (name, checked) => {
+    if (name === "docx") {
+      state.conflict = true;
+      state.phase = "review";
+      announcement = "Name conflict. Your custom docx will be preserved.";
+    } else
+      state.selected = checked
+        ? [...new Set([...state.selected, name])]
+        : state.selected.filter((candidate) => candidate !== name);
+  };
+
+  const focusSkillCheckbox = (name) => {
+    root.querySelector(`[data-skill="${name}"]:not([disabled])`)?.focus();
+  };
+
+  const changeSkillSelection = (target) => {
+    const name = target.dataset.skill;
+    if (!name || isInstalled(name)) return;
+    updateSelection(name, target.checked);
+    state.inspectorOpen = true;
+    render();
+    focusSkillCheckbox(name);
+  };
+
+  const sourceValidationError = (source) => {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(source))
+      return "Enter a GitHub repository as owner/repository.";
+    if (!Object.hasOwn(REPOSITORIES, source))
+      return "This demo includes anthropics/skills and mattpocock/skills. Try either source.";
+    return "";
+  };
+
+  const previewSource = (source) => {
+    if (state.source !== source) {
+      state.source = source;
+      state.selected = [];
+      state.conflict = false;
+    }
+    state.sourceInput = source;
+    state.sourceError = "";
+    state.phase = "review";
+    state.filter = "";
+    state.query = "";
+    state.inspectorOpen = true;
+    announcement = `${repositorySkills().length} skills in the demo repository preview.`;
+  };
+
+  const focusSourceInput = () => {
+    root.querySelector('[data-field="sourceInput"]')?.focus();
+  };
+
+  const isClickableButton = (target) => {
+    if (!target || !root.contains(target) || target.disabled) return false;
+    return true;
+  };
+
+  const removeSelectedSkill = (target) => {
+    if (!target.dataset.remove) return false;
+    state.selected = state.selected.filter(
+      (name) => name !== target.dataset.remove
+    );
+    render();
+    return true;
+  };
+
+  const inspectInstalledSkill = (target) => {
+    if (!target.dataset.inspect) return false;
+    state.inspected = target.dataset.inspect;
+    state.inspectorOpen = true;
+    render();
+    return true;
+  };
+
+  const previewSourceFile = (target) => {
+    if (!target.dataset.file) return false;
+    const source = target.dataset.repository;
+    const skill = (REPOSITORIES[source] || state.installed).find(
+      (candidate) => candidate.name === target.dataset.file
+    );
+    if (skill) showModal({ source, skill });
+    return true;
+  };
+
+  const handleSkillClick = (target) => {
+    if (removeSelectedSkill(target)) return true;
+    if (inspectInstalledSkill(target)) return true;
+    return previewSourceFile(target);
+  };
+
+  const actionManagesRendering = (action) =>
+    action === "view-local" ||
+    action === "review-source" ||
+    action === "open-skill";
+
+  const restoreModalOpener = (openerAction) => {
+    root
+      .querySelector(`[data-action="${openerAction || "review-source"}"]`)
+      ?.focus();
+  };
+
+  const restoreActionFocus = (action, hadModal, openerAction) => {
+    if (hadModal && !modal) restoreModalOpener(openerAction);
+    if (action === "change-source") focusSourceInput();
+  };
+
+  const runAction = (action) => {
+    const hadModal = Boolean(modal);
+    const openerAction = modalOpener?.dataset.action;
+    actions[action]();
+    if (actionManagesRendering(action)) return;
+    render();
+    restoreActionFocus(action, hadModal, openerAction);
+  };
+
+  const handleActionClick = (target) => {
+    const action = target.dataset.action;
+    if (!action || !actions[action]) return;
+    runAction(action);
+  };
+
+  const wrapBackwardTab = (event, first, last) => {
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+      return true;
+    }
+    return false;
+  };
+
+  const wrapForwardTab = (event, first, last) => {
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
+
+  const trapModalFocus = (event) => {
+    const focusable = [
+      ...root.querySelectorAll(
+        '.ext-dialog button:not(:disabled), .ext-dialog [tabindex="0"]'
+      ),
+    ];
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (wrapBackwardTab(event, first, last)) return;
+    wrapForwardTab(event, first, last);
+  };
+
+  const closeModalFromKeyboard = (event) => {
+    event.preventDefault();
+    modal = null;
+    render();
+    restoreModalOpener(modalOpener?.dataset.action);
+  };
+
+  const handleModalKeydown = (event) => {
+    if (event.key === "Escape") closeModalFromKeyboard(event);
+    if (event.key === "Tab") trapModalFocus(event);
+  };
+
+  const isSearchShortcut = (event) =>
+    (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+
   root.addEventListener(
     "input",
     (event) => {
@@ -424,25 +705,8 @@ export default function mount(root, ctx) {
     "change",
     (event) => {
       const target = event.target;
-      if (target.dataset.field === "sort") {
-        state.sort = target.value;
-        state.page = 1;
-        render();
-        return;
-      }
-      const name = target.dataset.skill;
-      if (!name || isInstalled(name)) return;
-      if (name === "docx") {
-        state.conflict = true;
-        state.phase = "review";
-        announcement = "Name conflict. Your custom docx will be preserved.";
-      } else
-        state.selected = target.checked
-          ? [...new Set([...state.selected, name])]
-          : state.selected.filter((candidate) => candidate !== name);
-      state.inspectorOpen = true;
-      render();
-      root.querySelector(`[data-skill="${name}"]:not([disabled])`)?.focus();
+      if (changeSort(target)) return;
+      changeSkillSelection(target);
     },
     { signal }
   );
@@ -457,28 +721,10 @@ export default function mount(root, ctx) {
         .replace(/^https:\/\/github\.com\//, "")
         .replace(/\.git\/?$/, "")
         .replace(/\/$/, "");
-      if (!/^[\w.-]+\/[\w.-]+$/.test(source))
-        state.sourceError = "Enter a GitHub repository as owner/repository.";
-      else if (!Object.hasOwn(REPOSITORIES, source))
-        state.sourceError =
-          "This demo includes anthropics/skills and mattpocock/skills. Try either source.";
-      else {
-        if (state.source !== source) {
-          state.source = source;
-          state.selected = [];
-          state.conflict = false;
-        }
-        state.sourceInput = source;
-        state.sourceError = "";
-        state.phase = "review";
-        state.filter = "";
-        state.query = "";
-        state.inspectorOpen = true;
-        announcement = `${repositorySkills().length} skills in the demo repository preview.`;
-      }
+      state.sourceError = sourceValidationError(source);
+      if (!state.sourceError) previewSource(source);
       render();
-      if (state.sourceError)
-        root.querySelector('[data-field="sourceInput"]')?.focus();
+      if (state.sourceError) focusSourceInput();
     },
     { signal }
   );
@@ -487,46 +733,9 @@ export default function mount(root, ctx) {
     "click",
     (event) => {
       const target = event.target.closest("button");
-      if (!target || !root.contains(target) || target.disabled) return;
-      if (target.dataset.remove) {
-        state.selected = state.selected.filter(
-          (name) => name !== target.dataset.remove
-        );
-        render();
-        return;
-      }
-      if (target.dataset.inspect) {
-        state.inspected = target.dataset.inspect;
-        state.inspectorOpen = true;
-        render();
-        return;
-      }
-      if (target.dataset.file) {
-        const source = target.dataset.repository;
-        const skill = (REPOSITORIES[source] || state.installed).find(
-          (candidate) => candidate.name === target.dataset.file
-        );
-        if (skill) showModal({ source, skill });
-        return;
-      }
-      const action = target.dataset.action;
-      if (!action || !actions[action]) return;
-      const hadModal = Boolean(modal);
-      const openerAction = modalOpener?.dataset.action;
-      actions[action]();
-      if (
-        action === "view-local" ||
-        action === "review-source" ||
-        action === "open-skill"
-      )
-        return;
-      render();
-      if (hadModal && !modal)
-        root
-          .querySelector(`[data-action="${openerAction || "review-source"}"]`)
-          ?.focus();
-      if (action === "change-source")
-        root.querySelector('[data-field="sourceInput"]')?.focus();
+      if (!isClickableButton(target)) return;
+      if (handleSkillClick(target)) return;
+      handleActionClick(target);
     },
     { signal }
   );
@@ -535,35 +744,10 @@ export default function mount(root, ctx) {
     "keydown",
     (event) => {
       if (modal) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          modal = null;
-          render();
-          root
-            .querySelector(
-              `[data-action="${modalOpener?.dataset.action || "review-source"}"]`
-            )
-            ?.focus();
-        }
-        if (event.key === "Tab") {
-          const focusable = [
-            ...root.querySelectorAll(
-              '.ext-dialog button:not(:disabled), .ext-dialog [tabindex="0"]'
-            ),
-          ];
-          const first = focusable[0];
-          const last = focusable.at(-1);
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last?.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first?.focus();
-          }
-        }
+        handleModalKeydown(event);
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (isSearchShortcut(event)) {
         event.preventDefault();
         root.querySelector('[data-field="query"]')?.focus();
       }

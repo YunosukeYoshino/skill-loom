@@ -108,7 +108,45 @@ const seedProjects = [
     skillIds: [],
   },
 ];
-export default function mount(root, ctx) {
+const mergeSeedProjects = (state) => {
+  state.projects ??= structuredClone(seedProjects);
+  for (const entry of seedProjects) {
+    if (!state.projects.some((current) => current.id === entry.id))
+      state.projects.push(structuredClone(entry));
+  }
+};
+
+const mergeSkillCatalog = (state) => {
+  for (const entry of state.skills ?? seedSkills)
+    state.skillCatalog[entry.id] ??= entry;
+};
+
+const skillIdentity = (id, entry) => ({
+  id: entry.id ?? id,
+  name: entry.name ?? id,
+});
+
+const catalogSkill = ([id, entry]) => ({
+  ...entry,
+  ...skillIdentity(id, entry),
+  description: entry.description ?? "A skill from your catalog.",
+  source: entry.source ?? "External",
+});
+
+const initializeSkillCatalog = (state) => {
+  state.skillCatalog ??= {};
+  mergeSkillCatalog(state);
+  for (const entry of seedSkills) state.skillCatalog[entry.id] ??= entry;
+  state.skills = Object.entries(state.skillCatalog).map(catalogSkill);
+};
+
+const normalizeProjectSelection = (state) => {
+  state.selectedProjectId ??= "skill-loom";
+  state.view ??= "add";
+  state.pendingSkillIds ??= [];
+};
+
+const initializeDemoState = (ctx) => {
   ctx.state ??= {};
   const state = (ctx.state.projectsDemo ??= {
     projects: structuredClone(seedProjects),
@@ -117,25 +155,19 @@ export default function mount(root, ctx) {
     pendingSkillIds: ["code-review", "tdd"],
     view: "add",
   });
-  state.projects ??= structuredClone(seedProjects);
-  for (const entry of seedProjects) {
-    if (!state.projects.some((current) => current.id === entry.id))
-      state.projects.push(structuredClone(entry));
-  }
-  state.skillCatalog ??= {};
-  for (const entry of state.skills ?? seedSkills)
-    state.skillCatalog[entry.id] ??= entry;
-  for (const entry of seedSkills) state.skillCatalog[entry.id] ??= entry;
-  state.skills = Object.entries(state.skillCatalog).map(([id, entry]) => ({
-    ...entry,
-    id: entry.id ?? id,
-    name: entry.name ?? id,
-    description: entry.description ?? "A skill from your catalog.",
-    source: entry.source ?? "External",
-  }));
-  state.selectedProjectId ??= "skill-loom";
-  state.view ??= "add";
-  state.pendingSkillIds ??= [];
+  mergeSeedProjects(state);
+  initializeSkillCatalog(state);
+  normalizeProjectSelection(state);
+  return state;
+};
+
+const deckNotice = (state) =>
+  state.recentlyAddedSkillIds?.length
+    ? `${state.recentlyAddedSkillIds.length} skill${state.recentlyAddedSkillIds.length === 1 ? "" : "s"} added from your deck. Global skills are unchanged.`
+    : "";
+
+export default function mount(root, ctx) {
+  const state = initializeDemoState(ctx);
   let query = "";
   let source = "All sources";
   let page = 0;
@@ -143,9 +175,7 @@ export default function mount(root, ctx) {
   let inspectorOpen = true;
   let dialog = null;
   let projectMenuOpen = false;
-  let notice = state.recentlyAddedSkillIds?.length
-    ? `${state.recentlyAddedSkillIds.length} skill${state.recentlyAddedSkillIds.length === 1 ? "" : "s"} added from your deck. Global skills are unchanged.`
-    : "";
+  let notice = deckNotice(state);
   state.recentlyAddedSkillIds = [];
   const host = document.createElement("div");
   host.className = "sl-projects";
@@ -174,7 +204,95 @@ export default function mount(root, ctx) {
   const weave = `<svg viewBox="0 0 360 132" role="img" aria-label="Blue woven threads" class="sp-weave"><rect width="360" height="132" rx="14" fill="#E6EFFF"/>${Array.from({ length: 32 }, (_, index) => `<path d="M0 ${18 + index * 3} C120 ${index * 3} 165 ${195 - index * 5} 360 ${25 + index * 1.8}" fill="none" stroke="${index % 4 === 0 ? "#113F92" : "#3476DF"}" stroke-width="1.3"/>`).join("")}</svg>`;
   const button = (action, label, symbol, extra = "") =>
     `<button type="button" class="sp-button" data-action="${action}" ${extra}>${symbol ? icon(symbol, 16) : ""}${label}</button>`;
-  const render = () => {
+  const renderSkillRow = (entry, isAdd) =>
+    `<label class="sp-skill ${pickedIds().includes(entry.id) ? "is-selected" : ""}"><input type="checkbox" data-action="skill" data-id="${escapeHtml(entry.id)}" ${pickedIds().includes(entry.id) ? "checked" : ""} aria-label="${isAdd ? "Add" : "Remove"} ${escapeHtml(entry.name)}"><span class="sp-skill-copy"><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(entry.description)}</span></span><span class="sp-skill-source">${escapeHtml(entry.source)}</span></label>`;
+
+  const emptySkillCopy = (isAdd, filtersApplied) => ({
+    title: filtersApplied
+      ? "No matching skills"
+      : isAdd
+        ? "All skills are in this project"
+        : "No project skills yet",
+    description: filtersApplied
+      ? "Try another search or source."
+      : "Add skills from your catalog or choose a deck.",
+  });
+
+  const renderEmptySkills = (isAdd) => {
+    const filtersApplied = query || source !== "All sources";
+    const copy = emptySkillCopy(isAdd, filtersApplied);
+    return `<div class="sp-empty"><span class="sp-folder">${icon("folder", 24)}</span><h2>${copy.title}</h2><p>${copy.description}</p>${button("clear-filters", filtersApplied ? "Clear filters" : "Browse available skills")}</div>`;
+  };
+
+  const renderSkillList = (rows, isAdd) =>
+    `<div class="sp-skill-list" role="tabpanel" aria-label="${isAdd ? "Available skills" : "Installed project skills"}">${rows.map((entry) => renderSkillRow(entry, isAdd)).join("") || renderEmptySkills(isAdd)}</div>`;
+
+  const renderProjectMenu = (current) =>
+    `<div class="sp-project-menu" aria-label="Choose project">${
+      state.projects
+        .filter((entry) =>
+          `${entry.name} ${entry.path}`
+            .toLowerCase()
+            .includes(query.toLowerCase())
+        )
+        .map(
+          (entry) =>
+            `<button data-action="choose-project" data-id="${escapeHtml(entry.id)}" aria-pressed="${entry.id === current.id}">${icon("folder")}<span><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.path)}</small></span>${entry.id === current.id ? icon("check") : ""}</button>`
+        )
+        .join("") || "<p>No matching projects.</p>"
+    }</div>`;
+
+  const renderProjectPicker = (
+    current
+  ) => `<div class="sp-project-picker"><div class="sp-checkout"><span class="sp-folder">${icon("folder", 24)}</span><div><button class="sp-project-name" data-action="toggle-projects" aria-expanded="${projectMenuOpen}">${escapeHtml(current.name)}${icon("down")}</button><div class="sp-path">${escapeHtml(current.path)}</div></div></div>${button("open-folder", "Open folder", "arrow")}
+        ${projectMenuOpen ? renderProjectMenu(current) : ""}</div>`;
+
+  const renderViewActions = (selected) =>
+    `<div class="sp-view-actions">${!inspectorOpen ? button("review", `Review ${selected.length || ""}`, "check") : ""}${button("use-deck", "Use a deck", "deck")}</div>`;
+
+  const renderViews = (current, isAdd, selected) =>
+    `<div class="sp-views"><div class="sp-tabs" role="tablist" aria-label="Project skills"><button role="tab" aria-selected="${!isAdd}" data-action="tab" data-id="in-project" class="${!isAdd ? "is-active" : ""}">In project ${current.skillIds.length}</button><button role="tab" aria-selected="${isAdd}" data-action="tab" data-id="add" class="${isAdd ? "is-active" : ""}">Add skills</button></div>${renderViewActions(selected)}</div>`;
+
+  const renderListHeading = (isAdd) =>
+    `<div class="sp-list-heading"><span class="sp-eyebrow">${isAdd ? "FROM MY-SKILLS" : "IN THIS PROJECT"}</span><label class="sp-source"><select aria-label="Filter by source" data-control="source">${["All sources", "Custom", "External", "Vendor"].map((entry) => `<option ${entry === source ? "selected" : ""}>${entry}</option>`).join("")}</select>${icon("down", 14)}</label></div>`;
+
+  const skillRange = (available) =>
+    available.length
+      ? `${page * 6 + 1}–${Math.min((page + 1) * 6, available.length)}`
+      : "0";
+
+  const renderPagination = (available, isAdd, pages) =>
+    `<footer class="sp-pagination"><span class="sp-mono">${skillRange(available)} of ${available.length} ${isAdd ? "available" : "in project"}</span><div><span>Page ${page + 1} of ${pages}</span><button data-action="previous" aria-label="Previous page" ${page === 0 ? "disabled" : ""}>‹</button><button data-action="next" aria-label="Next page" ${page >= pages - 1 ? "disabled" : ""}>›</button></div></footer>`;
+
+  const renderNotice = () =>
+    notice
+      ? `<div class="sp-notice" role="status">${icon("check")}<span>${escapeHtml(notice)}</span><button aria-label="Dismiss notification" data-action="dismiss">${icon("close", 14)}</button></div>`
+      : "";
+
+  const selectedActionLabel = (selected, isAdd) =>
+    `${isAdd ? "Add" : "Remove"} ${selected.length} skill${selected.length === 1 ? "" : "s"} ${isAdd ? "to" : "from"} project`;
+
+  const applyLabel = (selected, isAdd) =>
+    selected.length
+      ? selectedActionLabel(selected, isAdd)
+      : "Choose skills to continue";
+
+  const renderApplyButton = (selected, isAdd) =>
+    `<button class="sp-primary ${!isAdd ? "sp-danger" : ""}" data-action="apply" ${selected.length ? "" : "disabled"}>${icon(isAdd ? "plus" : "close", 16)}${applyLabel(selected, isAdd)}</button>`;
+
+  const renderDestination = (current, isAdd, selected) =>
+    `<section class="sp-destination"><h3 class="sp-eyebrow">DESTINATION</h3><p class="sp-mono">${icon("folder")} .agents/skills/</p><dl><div><dt>Project skills</dt><dd>${current.skillIds.length}${selected.length ? ` → ${current.skillIds.length + (isAdd ? selected.length : -selected.length)}` : ""}</dd></div><div><dt>Global projection</dt><dd>Unchanged</dd></div></dl>${renderApplyButton(selected, isAdd)}<p class="sp-commit">${icon("branch", 18)}<span>Commit the ${isAdd ? "new files" : "changes"} to share these skills with collaborators.</span></p></section>`;
+
+  const renderPendingSkills = (selected, title) =>
+    `<section class="sp-pending"><h3 class="sp-eyebrow">${title} / ${String(selected.length).padStart(2, "0")}</h3>${selected.length ? selected.map((entry) => `<div class="sp-pending-row"><span>${icon("check")}<span class="sp-mono">${escapeHtml(entry.name)}</span></span><button data-action="unpick" data-id="${escapeHtml(entry.id)}" aria-label="Deselect ${escapeHtml(entry.name)}">${icon("close", 15)}</button></div>`).join("") : '<p class="sp-muted">Select skills from the list to review your changes.</p>'}</section>`;
+
+  const renderProjectSummary = (current, isAdd) =>
+    `<div class="sp-summary"><h2>${escapeHtml(current.name)}</h2><p>${isAdd ? "Add copies to this repository only. Your global skills stay unchanged." : "Remove copies from this repository only. Your catalog and global skills stay unchanged."}</p></div>`;
+
+  const renderInspector = (current, isAdd, selected, title) =>
+    `<aside class="sp-inspector" aria-label="Project changes"><div class="sp-inspector-heading"><span class="sp-eyebrow">PROJECT CHANGES</span><button aria-label="Close project changes" data-action="close-inspector">${icon("close")}</button></div>${weave}${renderProjectSummary(current, isAdd)}${renderPendingSkills(selected, title)}${renderDestination(current, isAdd, selected)}</aside>`;
+
+  const captureFocus = () => {
     const focus = host.contains(document.activeElement)
       ? document.activeElement
       : null;
@@ -182,18 +300,60 @@ export default function mount(root, ctx) {
     const focusedAction = focus?.dataset.action;
     const focusedId = focus?.dataset.id;
     const caret = focus?.selectionStart;
+    return { control, focusedAction, focusedId, caret };
+  };
+
+  const restoreControlFocus = (control, caret) => {
+    const next = host.querySelector(`[data-control="${control}"]`);
+    next?.focus();
+    if (next?.type === "search" && caret !== null)
+      next.setSelectionRange(caret, caret);
+  };
+
+  const restoreActionFocus = (focusedAction, focusedId) => {
+    Array.from(host.querySelectorAll("[data-action]"))
+      .find(
+        (entry) =>
+          entry.dataset.action === focusedAction &&
+          entry.dataset.id === focusedId
+      )
+      ?.focus();
+  };
+
+  const restoreFocus = ({ control, focusedAction, focusedId, caret }) => {
+    if (control) restoreControlFocus(control, caret);
+    else if (focusedAction) restoreActionFocus(focusedAction, focusedId);
+  };
+
+  const openDialog = () => {
+    const activeDialog = host.querySelector("dialog");
+    if (activeDialog) {
+      activeDialog.addEventListener("cancel", () => {
+        dialog = null;
+      });
+      activeDialog.showModal();
+    }
+  };
+
+  const belongsToView = (entry, current, isAdd) =>
+    isAdd
+      ? !current.skillIds.includes(entry.id)
+      : current.skillIds.includes(entry.id);
+
+  const matchesSkillFilters = (entry) =>
+    (source === "All sources" || entry.source === source) &&
+    `${entry.name} ${entry.description}`
+      .toLowerCase()
+      .includes(query.toLowerCase());
+
+  const render = () => {
+    const focus = captureFocus();
     const current = project();
     const isAdd = state.view === "add";
     const selected = selectedSkills();
     const available = state.skills.filter(
       (entry) =>
-        (isAdd
-          ? !current.skillIds.includes(entry.id)
-          : current.skillIds.includes(entry.id)) &&
-        (source === "All sources" || entry.source === source) &&
-        `${entry.name} ${entry.description}`
-          .toLowerCase()
-          .includes(query.toLowerCase())
+        belongsToView(entry, current, isAdd) && matchesSkillFilters(entry)
     );
     const pages = Math.max(1, Math.ceil(available.length / 6));
     page = Math.min(page, pages - 1);
@@ -203,113 +363,151 @@ export default function mount(root, ctx) {
       <section class="sp-workspace" aria-label="Projects workspace">
         <header class="sp-toolbar"><label class="sp-search">${icon("search")}<input data-control="search" type="search" aria-label="Search projects and skills" placeholder="Search projects and skills" value="${escapeHtml(query)}"><kbd>⌘ K</kbd></label>${button("add-project", "Add project", "plus")}</header>
         <div class="sp-title"><h1>Projects</h1><span class="sp-mono">${state.projects.length}</span></div>
-        <div class="sp-project-picker"><div class="sp-checkout"><span class="sp-folder">${icon("folder", 24)}</span><div><button class="sp-project-name" data-action="toggle-projects" aria-expanded="${projectMenuOpen}">${escapeHtml(current.name)}${icon("down")}</button><div class="sp-path">${escapeHtml(current.path)}</div></div></div>${button("open-folder", "Open folder", "arrow")}
-        ${
-          projectMenuOpen
-            ? `<div class="sp-project-menu" aria-label="Choose project">${
-                state.projects
-                  .filter((entry) =>
-                    `${entry.name} ${entry.path}`
-                      .toLowerCase()
-                      .includes(query.toLowerCase())
-                  )
-                  .map(
-                    (entry) =>
-                      `<button data-action="choose-project" data-id="${escapeHtml(entry.id)}" aria-pressed="${entry.id === current.id}">${icon("folder")}<span><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(entry.path)}</small></span>${entry.id === current.id ? icon("check") : ""}</button>`
-                  )
-                  .join("") || "<p>No matching projects.</p>"
-              }</div>`
-            : ""
-        }</div>
-        <div class="sp-views"><div class="sp-tabs" role="tablist" aria-label="Project skills"><button role="tab" aria-selected="${!isAdd}" data-action="tab" data-id="in-project" class="${!isAdd ? "is-active" : ""}">In project ${current.skillIds.length}</button><button role="tab" aria-selected="${isAdd}" data-action="tab" data-id="add" class="${isAdd ? "is-active" : ""}">Add skills</button></div><div class="sp-view-actions">${!inspectorOpen ? button("review", `Review ${selected.length || ""}`, "check") : ""}${button("use-deck", "Use a deck", "deck")}</div></div>
-        <div class="sp-list-heading"><span class="sp-eyebrow">${isAdd ? "FROM MY-SKILLS" : "IN THIS PROJECT"}</span><label class="sp-source"><select aria-label="Filter by source" data-control="source">${["All sources", "Custom", "External", "Vendor"].map((entry) => `<option ${entry === source ? "selected" : ""}>${entry}</option>`).join("")}</select>${icon("down", 14)}</label></div>
-        <div class="sp-skill-list" role="tabpanel" aria-label="${isAdd ? "Available skills" : "Installed project skills"}">${rows.map((entry) => `<label class="sp-skill ${pickedIds().includes(entry.id) ? "is-selected" : ""}"><input type="checkbox" data-action="skill" data-id="${escapeHtml(entry.id)}" ${pickedIds().includes(entry.id) ? "checked" : ""} aria-label="${isAdd ? "Add" : "Remove"} ${escapeHtml(entry.name)}"><span class="sp-skill-copy"><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(entry.description)}</span></span><span class="sp-skill-source">${escapeHtml(entry.source)}</span></label>`).join("") || `<div class="sp-empty"><span class="sp-folder">${icon("folder", 24)}</span><h2>${query || source !== "All sources" ? "No matching skills" : isAdd ? "All skills are in this project" : "No project skills yet"}</h2><p>${query || source !== "All sources" ? "Try another search or source." : "Add skills from your catalog or choose a deck."}</p>${button("clear-filters", query || source !== "All sources" ? "Clear filters" : "Browse available skills")}</div>`}</div>
-        <footer class="sp-pagination"><span class="sp-mono">${available.length ? `${page * 6 + 1}–${Math.min((page + 1) * 6, available.length)}` : "0"} of ${available.length} ${isAdd ? "available" : "in project"}</span><div><span>Page ${page + 1} of ${pages}</span><button data-action="previous" aria-label="Previous page" ${page === 0 ? "disabled" : ""}>‹</button><button data-action="next" aria-label="Next page" ${page >= pages - 1 ? "disabled" : ""}>›</button></div></footer>
-        ${notice ? `<div class="sp-notice" role="status">${icon("check")}<span>${escapeHtml(notice)}</span><button aria-label="Dismiss notification" data-action="dismiss">${icon("close", 14)}</button></div>` : ""}
+        ${renderProjectPicker(current)}
+        ${renderViews(current, isAdd, selected)}
+        ${renderListHeading(isAdd)}
+        ${renderSkillList(rows, isAdd)}
+        ${renderPagination(available, isAdd, pages)}
+        ${renderNotice()}
       </section>
-      ${inspectorOpen ? `<aside class="sp-inspector" aria-label="Project changes"><div class="sp-inspector-heading"><span class="sp-eyebrow">PROJECT CHANGES</span><button aria-label="Close project changes" data-action="close-inspector">${icon("close")}</button></div>${weave}<div class="sp-summary"><h2>${escapeHtml(current.name)}</h2><p>${isAdd ? "Add copies to this repository only. Your global skills stay unchanged." : "Remove copies from this repository only. Your catalog and global skills stay unchanged."}</p></div><section class="sp-pending"><h3 class="sp-eyebrow">${title} / ${String(selected.length).padStart(2, "0")}</h3>${selected.length ? selected.map((entry) => `<div class="sp-pending-row"><span>${icon("check")}<span class="sp-mono">${escapeHtml(entry.name)}</span></span><button data-action="unpick" data-id="${escapeHtml(entry.id)}" aria-label="Deselect ${escapeHtml(entry.name)}">${icon("close", 15)}</button></div>`).join("") : '<p class="sp-muted">Select skills from the list to review your changes.</p>'}</section><section class="sp-destination"><h3 class="sp-eyebrow">DESTINATION</h3><p class="sp-mono">${icon("folder")} .agents/skills/</p><dl><div><dt>Project skills</dt><dd>${current.skillIds.length}${selected.length ? ` → ${current.skillIds.length + (isAdd ? selected.length : -selected.length)}` : ""}</dd></div><div><dt>Global projection</dt><dd>Unchanged</dd></div></dl><button class="sp-primary ${!isAdd ? "sp-danger" : ""}" data-action="apply" ${selected.length ? "" : "disabled"}>${icon(isAdd ? "plus" : "close", 16)}${selected.length ? `${isAdd ? "Add" : "Remove"} ${selected.length} skill${selected.length === 1 ? "" : "s"} ${isAdd ? "to" : "from"} project` : "Choose skills to continue"}</button><p class="sp-commit">${icon("branch", 18)}<span>Commit the ${isAdd ? "new files" : "changes"} to share these skills with collaborators.</span></p></section></aside>` : ""}
+      ${inspectorOpen ? renderInspector(current, isAdd, selected, title) : ""}
       ${dialog ? renderDialog(dialog, current) : ""}`;
     host.classList.toggle("sp-inspector-closed", !inspectorOpen);
-    if (control) {
-      const next = host.querySelector(`[data-control="${control}"]`);
-      next?.focus();
-      if (next?.type === "search" && caret !== null)
-        next.setSelectionRange(caret, caret);
-    } else if (focusedAction) {
-      Array.from(host.querySelectorAll("[data-action]"))
-        .find(
-          (entry) =>
-            entry.dataset.action === focusedAction &&
-            entry.dataset.id === focusedId
-        )
-        ?.focus();
-    }
-    const activeDialog = host.querySelector("dialog");
-    if (activeDialog) {
-      activeDialog.addEventListener("cancel", () => {
-        dialog = null;
-      });
-      activeDialog.showModal();
-    }
+    restoreFocus(focus);
+    openDialog();
   };
   const renderDialog = (kind, current) =>
     `<dialog class="sp-dialog" aria-labelledby="sp-dialog-title"><div class="sp-dialog-heading"><h2 id="sp-dialog-title">${kind === "add" ? "Add a project" : "Project folder"}</h2><button data-action="close-dialog" aria-label="Close dialog">${icon("close")}</button></div>${kind === "add" ? `<p>Choose a name and path for your demo project.</p><form data-form="project"><label>Project name<input name="name" required maxlength="80" placeholder="my-new-project" autocomplete="off"></label><label>Repository path<input name="path" required placeholder="~/repos/my-new-project" autocomplete="off"></label><p class="sp-form-error" role="alert"></p><p class="sp-muted">This preview won’t create or change any files.</p><div class="sp-dialog-actions">${button("close-dialog", "Cancel")}<button type="submit" class="sp-primary">Add project</button></div></form>` : `<p class="sp-mono">${escapeHtml(current.path)}</p><div class="sp-file-tree"><p>${icon("folder")} .agents / skills</p>${current.skillIds.map((id) => `<div>${icon("folder", 16)} ${escapeHtml(state.skills.find((entry) => entry.id === id)?.name ?? id)} / SKILL.md</div>`).join("") || "<div>No skill copies yet.</div>"}</div><p class="sp-muted">Folder preview only. No local folders were opened.</p><div class="sp-dialog-actions">${button("close-dialog", "Done")}</div>`}</dialog>`;
-  host.addEventListener("click", (event) => {
+  const changeView = (id) => {
+    state.view = id;
+    removing = [];
+    page = 0;
+    notice = "";
+  };
+  const clearFilters = () => {
+    query = "";
+    source = "All sources";
+    state.view = "add";
+    page = 0;
+  };
+  const unpickSkill = (id) => {
+    if (state.view === "add")
+      state.pendingSkillIds = state.pendingSkillIds.filter(
+        (entry) => entry !== id
+      );
+    else removing = removing.filter((entry) => entry !== id);
+  };
+  const updateProjectSkills = (ids, isAdd) => {
+    project().skillIds = isAdd
+      ? [...new Set([...project().skillIds, ...ids])]
+      : project().skillIds.filter((entry) => !ids.includes(entry));
+  };
+  const projectChangeNotice = (ids, isAdd) =>
+    `${ids.length} skill${ids.length === 1 ? "" : "s"} ${isAdd ? "added to" : "removed from"} ${project().name}. Global skills are unchanged.`;
+  const applySelection = () => {
+    const ids = pickedIds();
+    if (!ids.length) return true;
+    const isAdd = state.view === "add";
+    updateProjectSkills(ids, isAdd);
+    notice = projectChangeNotice(ids, isAdd);
+    state.pendingSkillIds = [];
+    removing = [];
+    state.view = "in-project";
+    page = 0;
+    query = "";
+    source = "All sources";
+  };
+  const useDeck = () => {
+    state.selectedProjectId = project().id;
+    state.pendingDeckId = "code-quality";
+    ctx.navigate?.("decks");
+    return true;
+  };
+  const clickActions = new Map([
+    [
+      "toggle-projects",
+      () => {
+        projectMenuOpen = !projectMenuOpen;
+      },
+    ],
+    ["choose-project", changeProject],
+    [
+      "add-project",
+      () => {
+        dialog = "add";
+      },
+    ],
+    [
+      "open-folder",
+      () => {
+        dialog = "folder";
+      },
+    ],
+    ["use-deck", useDeck],
+    [
+      "close-dialog",
+      () => {
+        dialog = null;
+      },
+    ],
+    ["tab", changeView],
+    [
+      "close-inspector",
+      () => {
+        inspectorOpen = false;
+      },
+    ],
+    [
+      "review",
+      () => {
+        inspectorOpen = true;
+      },
+    ],
+    [
+      "dismiss",
+      () => {
+        notice = "";
+      },
+    ],
+    [
+      "previous",
+      () => {
+        page = Math.max(0, page - 1);
+      },
+    ],
+    [
+      "next",
+      () => {
+        page++;
+      },
+    ],
+    ["clear-filters", clearFilters],
+    ["unpick", unpickSkill],
+    ["apply", applySelection],
+  ]);
+  const clickTarget = (event) => {
     const target = event.target.closest("[data-action]");
     if (!target || target.disabled || target.dataset.action === "skill") return;
+    return target;
+  };
+  host.addEventListener("click", (event) => {
+    const target = clickTarget(event);
+    if (!target) return;
     const { action, id } = target.dataset;
-    if (action === "toggle-projects") projectMenuOpen = !projectMenuOpen;
-    if (action === "choose-project") changeProject(id);
-    if (action === "add-project") dialog = "add";
-    if (action === "open-folder") dialog = "folder";
-    if (action === "use-deck") {
-      state.selectedProjectId = project().id;
-      state.pendingDeckId = "code-quality";
-      ctx.navigate?.("decks");
-      return;
-    }
-    if (action === "close-dialog") dialog = null;
-    if (action === "tab") {
-      state.view = id;
-      removing = [];
-      page = 0;
-      notice = "";
-    }
-    if (action === "close-inspector") inspectorOpen = false;
-    if (action === "review") inspectorOpen = true;
-    if (action === "dismiss") notice = "";
-    if (action === "previous") page = Math.max(0, page - 1);
-    if (action === "next") page++;
-    if (action === "clear-filters") {
-      query = "";
-      source = "All sources";
-      state.view = "add";
-      page = 0;
-    }
-    if (action === "unpick") {
-      if (state.view === "add")
-        state.pendingSkillIds = state.pendingSkillIds.filter(
-          (entry) => entry !== id
-        );
-      else removing = removing.filter((entry) => entry !== id);
-    }
-    if (action === "apply") {
-      const ids = pickedIds();
-      if (!ids.length) return;
-      const isAdd = state.view === "add";
-      project().skillIds = isAdd
-        ? [...new Set([...project().skillIds, ...ids])]
-        : project().skillIds.filter((entry) => !ids.includes(entry));
-      notice = `${ids.length} skill${ids.length === 1 ? "" : "s"} ${isAdd ? "added to" : "removed from"} ${project().name}. Global skills are unchanged.`;
-      state.pendingSkillIds = [];
-      removing = [];
-      state.view = "in-project";
-      page = 0;
-      query = "";
-      source = "All sources";
-    }
+    if (clickActions.get(action)?.(id)) return;
     render();
   });
+  const updateSkillSelection = (target) => {
+    const id = target.dataset.id;
+    if (state.view === "add")
+      state.pendingSkillIds = target.checked
+        ? [...new Set([...state.pendingSkillIds, id])]
+        : state.pendingSkillIds.filter((entry) => entry !== id);
+    else
+      removing = target.checked
+        ? [...new Set([...removing, id])]
+        : removing.filter((entry) => entry !== id);
+  };
   host.addEventListener("change", (event) => {
     if (event.target.dataset.control === "source") {
       source = event.target.value;
@@ -318,15 +516,7 @@ export default function mount(root, ctx) {
       return;
     }
     if (event.target.dataset.action !== "skill") return;
-    const id = event.target.dataset.id;
-    if (state.view === "add")
-      state.pendingSkillIds = event.target.checked
-        ? [...new Set([...state.pendingSkillIds, id])]
-        : state.pendingSkillIds.filter((entry) => entry !== id);
-    else
-      removing = event.target.checked
-        ? [...new Set([...removing, id])]
-        : removing.filter((entry) => entry !== id);
+    updateSkillSelection(event.target);
     inspectorOpen = true;
     notice = "";
     render();
@@ -345,30 +535,38 @@ export default function mount(root, ctx) {
       render();
     }
   });
-  host.addEventListener("keydown", (event) => {
+  const focusSearchShortcut = (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       host.querySelector('[data-control="search"]')?.focus();
     }
+  };
+  host.addEventListener("keydown", (event) => {
+    focusSearchShortcut(event);
     if (event.key === "Escape" && projectMenuOpen) {
       projectMenuOpen = false;
       render();
     }
   });
+  const duplicatePathError = (path) =>
+    state.projects.some((entry) => entry.path === path)
+      ? "This project path is already registered."
+      : "";
+  const projectPathError = (path) =>
+    !path.startsWith("~/") && !path.startsWith("/")
+      ? "Use an absolute path or a path starting with ~/."
+      : duplicatePathError(path);
+  const projectRegistrationError = (name, path) =>
+    !name || !path
+      ? "Enter a project name and repository path."
+      : projectPathError(path);
   host.addEventListener("submit", (event) => {
     if (event.target.dataset.form !== "project") return;
     event.preventDefault();
     const form = new FormData(event.target);
     const name = String(form.get("name")).trim();
     const path = String(form.get("path")).trim().replace(/\/$/, "");
-    const error =
-      !name || !path
-        ? "Enter a project name and repository path."
-        : !path.startsWith("~/") && !path.startsWith("/")
-          ? "Use an absolute path or a path starting with ~/."
-          : state.projects.some((entry) => entry.path === path)
-            ? "This project path is already registered."
-            : "";
+    const error = projectRegistrationError(name, path);
     if (error) {
       host.querySelector(".sp-form-error").textContent = error;
       return;

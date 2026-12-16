@@ -164,16 +164,50 @@ export default function mount(root, ctx) {
       })
     );
 
+  const emptyInspector = () =>
+    `<aside class="sld-inspector sld-inspector-empty"><div class="sld-empty"><h2>${demo.items.length ? "Select a draft" : "Ready for something new"}</h2><p>${demo.items.length ? "Choose a skill to review its content and promotion settings." : "New drafts will appear here for review."}</p></div></aside>`;
+
   const renderInspector = (draft) => {
-    if (!draft || !inspectorOpen)
-      return `<aside class="sld-inspector sld-inspector-empty"><div class="sld-empty"><h2>${demo.items.length ? "Select a draft" : "Ready for something new"}</h2><p>${demo.items.length ? "Choose a skill to review its content and promotion settings." : "New drafts will appear here for review."}</p></div></aside>`;
+    if (!draft || !inspectorOpen) return emptyInspector();
     return `<aside class="sld-inspector" aria-label="Draft details"><div class="sld-inspector-header"><span class="sld-eyebrow">DRAFT DETAILS</span><button class="sld-icon-button" data-action="close-inspector" aria-label="Close draft details">${icon("close")}</button></div>${wovenThreads()}<div class="sld-selected"><h2>${escapeHtml(draft.name)}</h2><p>${escapeHtml(draft.detail)}</p></div><div class="sld-destination"><h3 class="sld-section-label">AFTER PROMOTION</h3><div class="sld-metadata"><span>Source</span><span>Custom</span></div><div class="sld-metadata"><span>Folder</span><span class="sld-folder">skills/${escapeHtml(draft.category)}/${escapeHtml(draft.name)}</span></div></div><fieldset class="sld-projection" aria-label="Global projection"><div class="sld-section-label sld-projection-title">GLOBAL PROJECTION</div>${["active", "off"].map((projection) => `<label class="sld-option"><input type="radio" name="draft-projection" value="${projection}" ${demo.projection === projection ? "checked" : ""}/><span><strong>${projection === "active" ? "Active" : "Off"}</strong><small>${projection === "active" ? "Make available to agents on this Mac." : "Save in Global skills without enabling it."}</small></span></label>`).join("")}</fieldset><button class="sld-primary sld-promote" data-action="promote">${demo.projection === "active" ? "Promote and activate" : "Promote to Global skills"}</button><div class="sld-note">Leaves Drafts. Project files stay unchanged.</div></aside>`;
   };
+
+  const promotionBanner = () =>
+    promotionMessage
+      ? `<div class="sld-banner" role="status">${icon("check")}<span>${escapeHtml(promotionMessage)}</span><button class="sld-link" data-action="global">View in Global skills ${icon("arrow")}</button></div>`
+      : "";
+  const sortHeading = () =>
+    `<div class="sld-columns"><button class="sld-sort" data-action="sort" aria-label="${sortDirection === 1 ? "Sort skills descending" : "Sort skills ascending"}">SKILL ${sortDirection === -1 ? "↓" : "↑"}</button><span>CATEGORY</span></div>`;
+  const emptyDraftCopy = () =>
+    query
+      ? {
+          title: "No drafts found",
+          text: "Try a different name or category.",
+          action: "clear-search",
+          button: "Clear search",
+        }
+      : {
+          title: "All drafts reviewed",
+          text: "Promoted skills are saved in Global skills.",
+          action: "add",
+          button: "Create a new draft",
+        };
+  const emptyDraftsMarkup = () => {
+    const copy = emptyDraftCopy();
+    return `<div class="sld-empty"><h2>${copy.title}</h2><p>${copy.text}</p><button class="sld-link" data-action="${copy.action}">${copy.button}</button></div>`;
+  };
+  const renderDraftList = (visible) =>
+    visible
+      .map(
+        (item) =>
+          `<button class="sld-row" data-draft="${escapeHtml(item.id)}" aria-pressed="${item.id === demo.selectedId && inspectorOpen}"><span class="sld-summary"><span class="sld-draft-icon">${icon("pencil")}</span><span><span class="sld-name">${escapeHtml(item.name)}</span><span class="sld-description">${escapeHtml(item.description)}</span></span></span><span class="sld-category">${escapeHtml(item.category)}</span></button>`
+      )
+      .join("") || emptyDraftsMarkup();
 
   const render = () => {
     const draft = selectedDraft();
     const visible = visibleDrafts();
-    instance.innerHTML = `<style>${styles}</style><div class="sld-browser"><div class="sld-toolbar"><label class="sld-search">${icon("search")}<span class="sld-sr-only">Search drafts or categories</span><input type="search" data-role="search" placeholder="Search drafts or categories" value="${escapeHtml(query)}" autocomplete="off"/><kbd>⌘ K</kbd></label><button class="sld-primary" data-action="add">${icon("plus")} Add skill</button></div><div class="sld-heading"><h1>Drafts</h1><span class="sld-count" aria-label="${demo.items.length} drafts">${demo.items.length}</span></div>${promotionMessage ? `<div class="sld-banner" role="status">${icon("check")}<span>${escapeHtml(promotionMessage)}</span><button class="sld-link" data-action="global">View in Global skills ${icon("arrow")}</button></div>` : ""}<div class="sld-columns"><button class="sld-sort" data-action="sort" aria-label="${sortDirection === 1 ? "Sort skills descending" : "Sort skills ascending"}">SKILL ${sortDirection === -1 ? "↓" : "↑"}</button><span>CATEGORY</span></div><div class="sld-list" aria-label="Draft skills">${visible.map((item) => `<button class="sld-row" data-draft="${escapeHtml(item.id)}" aria-pressed="${item.id === demo.selectedId && inspectorOpen}"><span class="sld-summary"><span class="sld-draft-icon">${icon("pencil")}</span><span><span class="sld-name">${escapeHtml(item.name)}</span><span class="sld-description">${escapeHtml(item.description)}</span></span></span><span class="sld-category">${escapeHtml(item.category)}</span></button>`).join("") || `<div class="sld-empty"><h2>${query ? "No drafts found" : "All drafts reviewed"}</h2><p>${query ? "Try a different name or category." : "Promoted skills are saved in Global skills."}</p><button class="sld-link" data-action="${query ? "clear-search" : "add"}">${query ? "Clear search" : "Create a new draft"}</button></div>`}</div>${draft ? `<div class="sld-pathbar"><span class="sld-path">drafts/skills/${escapeHtml(draft.category)}/${escapeHtml(draft.name)}/SKILL.md</span><button class="sld-link" data-action="open-file">Open file ↗</button></div><article class="sld-document" aria-label="Skill document">${renderDocument(draft)}</article>` : ""}</div>${renderInspector(draft)}<dialog aria-labelledby="sld-dialog-title"></dialog>`;
+    instance.innerHTML = `<style>${styles}</style><div class="sld-browser"><div class="sld-toolbar"><label class="sld-search">${icon("search")}<span class="sld-sr-only">Search drafts or categories</span><input type="search" data-role="search" placeholder="Search drafts or categories" value="${escapeHtml(query)}" autocomplete="off"/><kbd>⌘ K</kbd></label><button class="sld-primary" data-action="add">${icon("plus")} Add skill</button></div><div class="sld-heading"><h1>Drafts</h1><span class="sld-count" aria-label="${demo.items.length} drafts">${demo.items.length}</span></div>${promotionBanner()}${sortHeading()}<div class="sld-list" aria-label="Draft skills">${renderDraftList(visible)}</div>${draft ? `<div class="sld-pathbar"><span class="sld-path">drafts/skills/${escapeHtml(draft.category)}/${escapeHtml(draft.name)}/SKILL.md</span><button class="sld-link" data-action="open-file">Open file ↗</button></div><article class="sld-document" aria-label="Skill document">${renderDocument(draft)}</article>` : ""}</div>${renderInspector(draft)}<dialog aria-labelledby="sld-dialog-title"></dialog>`;
   };
 
   const openDialog = (content) => {
@@ -189,6 +223,26 @@ export default function mount(root, ctx) {
   };
 
   const closeDialog = () => instance.querySelector("dialog").close();
+
+  const nextDraftId = () => demo.items[0]?.id ?? null;
+  const selectDraft = (id) => {
+    demo.selectedId = id;
+    inspectorOpen = true;
+    demo.projection = "active";
+    render();
+    instance.querySelector(`[data-draft="${CSS.escape(id)}"]`)?.focus();
+  };
+  const draftButtonFor = (event) => {
+    const button = event.target.closest("button");
+    return button && instance.contains(button) ? button : null;
+  };
+  const draftFormError = (name, description, duplicate) => {
+    if (duplicate) return "A skill with this name already exists in the demo.";
+    if (!name || !description) return "Enter a skill name and description.";
+    return "";
+  };
+  const isSearchShortcut = (event) =>
+    (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
 
   const actions = {
     add: () =>
@@ -254,7 +308,7 @@ export default function mount(root, ctx) {
       sharedState.draftPromotion = promoted;
       sharedState.selectedSkill = draft.id;
       demo.items = demo.items.filter((item) => item.id !== draft.id);
-      demo.selectedId = demo.items[0]?.id ?? null;
+      demo.selectedId = nextDraftId();
       promotionMessage = `${draft.name} ${demo.projection === "active" ? "promoted and activated." : "promoted with projection off."}`;
       demo.projection = "active";
       notifyChange();
@@ -266,16 +320,10 @@ export default function mount(root, ctx) {
   instance.addEventListener(
     "click",
     (event) => {
-      const button = event.target.closest("button");
-      if (!button || !instance.contains(button)) return;
+      const button = draftButtonFor(event);
+      if (!button) return;
       if (button.dataset.draft) {
-        demo.selectedId = button.dataset.draft;
-        inspectorOpen = true;
-        demo.projection = "active";
-        render();
-        instance
-          .querySelector(`[data-draft="${CSS.escape(demo.selectedId)}"]`)
-          ?.focus();
+        selectDraft(button.dataset.draft);
         return;
       }
       actions[button.dataset.action]?.();
@@ -321,10 +369,9 @@ export default function mount(root, ctx) {
       const duplicate = [...demo.items, ...sharedState.promotedSkills].some(
         (skill) => skill.name === name
       );
-      if (!name || !description || duplicate) {
-        form.querySelector('[role="alert"]').textContent = duplicate
-          ? "A skill with this name already exists in the demo."
-          : "Enter a skill name and description.";
+      const error = draftFormError(name, description, duplicate);
+      if (error) {
+        form.querySelector('[role="alert"]').textContent = error;
         return;
       }
       demo.items.push({
@@ -359,8 +406,7 @@ export default function mount(root, ctx) {
     "keydown",
     (event) => {
       if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === "k" &&
+        isSearchShortcut(event) &&
         instance.isConnected &&
         !instance.querySelector("dialog[open]")
       ) {
