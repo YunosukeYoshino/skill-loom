@@ -42,8 +42,8 @@ export function NordicSkills({
   const confirm = useConfirm();
   const metadata = useWorkbenchMetadata().data;
   const all = useMemo(() => [...rows, ...archivedRows], [rows, archivedRows]);
-  const { states, setChanges, dirty } = useProjectionChanges(all);
-  const catalog = useCatalogPage(all, states);
+  const { initial, states, setChanges, dirty } = useProjectionChanges(all);
+  const catalog = useCatalogPage(all, initial);
   const {
     descending,
     setDescending,
@@ -154,7 +154,7 @@ export function NordicSkills({
   }
   return (
     <>
-      <CatalogFilters catalog={catalog} all={all} states={states} l={l} />
+      <CatalogFilters catalog={catalog} all={all} states={initial} l={l} />
       <form
         id="global-projection"
         onSubmit={(event) => {
@@ -324,7 +324,7 @@ function useProjectionChanges(all: SkillRow[]) {
   const dirty = Object.keys(changes).some(
     (name) => changes[name] !== initial[name]
   );
-  return { states, setChanges, dirty };
+  return { initial, states, setChanges, dirty };
 }
 
 function useCatalogPage(all: SkillRow[], states: Record<string, Tristate>) {

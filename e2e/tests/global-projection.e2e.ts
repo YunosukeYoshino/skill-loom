@@ -133,6 +133,18 @@ describe("global projection", () => {
     await expect.poll(() => projected("active", "ext-two")).toBe(false);
   });
 
+  test("keeps an active skill in the inspector until Sync", async ({
+    screen,
+  }) => {
+    await screen.getByRole("button", "Active 3").tap();
+    await screen.getByRole("button", "beta").tap();
+    const details = screen.getByRole("radiogroup", "beta details state");
+    await details.getByRole("radio", "Off").check();
+    await expect(stateRadio(screen, "beta", "Off")).toBeChecked();
+    await details.getByRole("radio", "Active").check();
+    await expect(pendingChanges(screen)).toBeHidden();
+  });
+
   test("filters the list to archived skills", async ({ screen }) => {
     await screen.getByRole("button", "Archive 1").tap();
 
