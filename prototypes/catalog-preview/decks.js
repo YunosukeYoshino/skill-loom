@@ -369,7 +369,17 @@ export default function mount(root, ctx) {
       ? "Deck preview"
       : reviewing
         ? "Project changes"
-        : "Project updated";
+        : projectResultLabel();
+
+  const projectResultLabel = () =>
+    flow.addedSkillIds.length ? "Project updated" : "Project skills";
+
+  const inspectorListLabel = (reviewing) =>
+    reviewing
+      ? "Add to project"
+      : flow.addedSkillIds.length
+        ? "Added to project"
+        : "Recent additions";
 
   const inspectorCopyRow = (id, reviewing) =>
     `<div class="sd-copy-row">${icon("check")}<span>${escapeHtml(skillInfo(id).name)}</span>${reviewing ? `<button class="sd-icon-button" data-action="remove-skill" data-id="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(id)}">${icon("close", 16)}</button>` : ""}</div>`;
@@ -384,7 +394,7 @@ export default function mount(root, ctx) {
   ) => {
     if (choosing)
       return `<section class="sd-inspector-section"><span class="sd-label">Project impact</span>${metric("New skills", missing.length)}${metric("Already in project", existingCount)}${metric("Project skills", `${project.skillIds.length} → ${project.skillIds.length + missing.length}`)}</section>`;
-    return `<section class="sd-inspector-section"><span class="sd-label">${reviewing ? "Add to project" : "Added to project"} / ${String(list.length).padStart(2, "0")}</span><div class="sd-copy-list">${list.map((id) => inspectorCopyRow(id, reviewing)).join("") || '<p class="sd-muted">No skills selected.</p>'}</div></section>`;
+    return `<section class="sd-inspector-section"><span class="sd-label">${inspectorListLabel(reviewing)} / ${String(list.length).padStart(2, "0")}</span><div class="sd-copy-list">${list.map((id) => inspectorCopyRow(id, reviewing)).join("") || '<p class="sd-muted">No skills selected.</p>'}</div></section>`;
   };
 
   const inspectorDestination = (choosing, reviewing, project, adding) =>
@@ -402,8 +412,13 @@ export default function mount(root, ctx) {
     return `<button class="sd-primary" data-action="open-folder">${icon("arrow", 16)} Open project folder</button>`;
   };
 
+  const inspectorCommitNote = (reviewing) =>
+    reviewing || flow.addedSkillIds.length
+      ? `<p class="sd-commit-note">${icon("branch", 20)}<span>Commit the new files to share these skills with collaborators.</span></p>`
+      : "";
+
   const inspectorFooter = (choosing, reviewing) =>
-    `${choosing ? "" : `<p class="sd-commit-note">${icon("branch", 20)}<span>Commit the new files to share these skills with collaborators.</span></p>`}${!choosing && !reviewing ? '<button class="sd-button sd-footer-link" data-action="view-project">View in Projects</button>' : ""}`;
+    `${choosing ? "" : inspectorCommitNote(reviewing)}${!choosing && !reviewing ? '<button class="sd-button sd-footer-link" data-action="view-project">View in Projects</button>' : ""}`;
 
   const inspector = () => {
     const project = selectedProject();
