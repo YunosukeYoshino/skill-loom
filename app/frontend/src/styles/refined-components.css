@@ -1,0 +1,110 @@
+.refined-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: 600 15px/21px var(--font-body);
+  cursor: pointer;
+  transition:
+    background-color 100ms ease-out,
+    border-color 100ms ease-out;
+}
+.refined-button-primary {
+  background: #18202e;
+  color: #fff;
+}
+.refined-button-primary:hover:not(:disabled) {
+  background: #31415a;
+}
+.refined-button-primary:active:not(:disabled) {
+  background: #090f1a;
+}
+.refined-button-secondary {
+  background: #fff;
+  color: #18202e;
+  border-color: #dde3eb;
+}
+.refined-button-secondary:hover:not(:disabled) {
+  background: #f4f6f9;
+  border-color: #b1bdce;
+}
+.refined-button-secondary:active:not(:disabled) {
+  background: #dfe4eb;
+  border-color: #8996a9;
+}
+.refined-button-danger {
+  background: transparent;
+  color: var(--color-danger);
+  border-color: var(--color-rule);
+}
+.refined-button-danger:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+}
+.refined-button:focus-visible {
+  outline: 2px solid #135fce;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fff;
+}
+.refined-button:disabled {
+  cursor: not-allowed;
+  color: #69778b;
+  background: #f4f6f9;
+  border-color: #dde3eb;
+}
+.refined-button-primary:disabled {
+  background: #dfe4eb;
+  border-color: transparent;
+}
+.refined-row {
+  background: #fff;
+  border-bottom: 1px solid #dde3eb;
+}
+.refined-row:hover {
+  background: #f4f6f9;
+}
+.refined-row[data-selected="true"],
+.refined-row[aria-selected="true"] {
+  background: #e6efff;
+  box-shadow: inset 3px 0 #135fce;
+}
+.refined-row:focus-within {
+  outline: 2px solid #135fce;
+  outline-offset: -2px;
+}
+.refined-detail-panel {
+  min-width: 0;
+  padding: 28px;
+  border-left: 1px solid #dde3eb;
+  background: #fff;
+  color: #18202e;
+}
+.workbench-brand > span:has(svg[viewBox="0 0 512 512"]) {
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #18202e;
+}
+.workbench-brand > span svg[viewBox="0 0 512 512"] {
+  width: 34px;
+  height: 34px;
+  color: #18202e;
+}
+@media (max-width: 767px) {
+  .refined-detail-panel {
+    padding: 20px;
+    border-left: 0;
+    border-top: 1px solid #dde3eb;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refined-button {
+    transition: none;
+  }
+}
