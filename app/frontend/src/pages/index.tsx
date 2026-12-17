@@ -2265,6 +2265,24 @@ function formatSyncTime(at: number, locale: string): string {
   });
 }
 
+function externalSyncEntries(
+  data: ExternalSourcesPayload,
+  t: Translator,
+  at: number
+): { source?: string; message: ApiMessage; at: number }[] {
+  return data.sources.map((src) => ({
+    source: src.source,
+    message:
+      src.error ||
+      (src.updatable.length
+        ? t("sources.detected", { count: src.updatable.length })
+        : src.checked
+          ? t("sources.fetched")
+          : t("sources.notChecked")),
+    at,
+  }));
+}
+
 // fallow-ignore-next-line complexity
 export function ExternalSourcesPage() {
   const t = useT();
@@ -2284,9 +2302,12 @@ export function ExternalSourcesPage() {
   const [syncs, setSyncs] = useState<
     { source?: string; message: ApiMessage; at: number }[]
   >([]);
+  const recordedCheckAt = useRef<number | null>(null);
   const q = useQuery({
     queryKey: ["external-sources"],
     queryFn: () => api.externalSources(),
+    refetchInterval: (query) =>
+      query.state.data?.checkAll?.status === "running" ? 1000 : false,
   });
   const checkAll = useMutation({
     mutationFn: () => api.checkAllUpdates(),
@@ -2296,25 +2317,29 @@ export function ExternalSourcesPage() {
     },
     onSuccess: async (data) => {
       await writeSourcesList(qc, data);
-      const at = Date.now();
+      if (data.checkAll?.status === "running") return;
+      const at = data.checkAll?.finishedAt ?? Date.now();
+      recordedCheckAt.current = data.checkAll?.finishedAt ?? null;
       setSyncs((previous) =>
-        [
-          ...data.sources.map((src) => ({
-            source: src.source,
-            message:
-              src.error ||
-              (src.updatable.length
-                ? t("sources.detected", { count: src.updatable.length })
-                : src.checked
-                  ? t("sources.fetched")
-                  : t("sources.notChecked")),
-            at,
-          })),
-          ...previous,
-        ].slice(0, 12)
+        [...externalSyncEntries(data, t, at), ...previous].slice(0, 12)
       );
     },
   });
+  useEffect(() => {
+    const data = q.data;
+    const finishedAt = data?.checkAll?.finishedAt;
+    if (
+      !data ||
+      data.checkAll?.status === "running" ||
+      !finishedAt ||
+      recordedCheckAt.current === finishedAt
+    )
+      return;
+    recordedCheckAt.current = finishedAt;
+    setSyncs((previous) =>
+      [...externalSyncEntries(data, t, finishedAt), ...previous].slice(0, 12)
+    );
+  }, [q.data, t]);
   const updateAll = useMutation({
     mutationFn: (source?: string) => api.updateAll(source),
     onSuccess: async (data, source) => {
@@ -2378,7 +2403,10 @@ export function ExternalSourcesPage() {
           ? src.updatable.length > 0
           : settings.pinnedSources.includes(src.source)))
   );
-  const busy = checkAll.isPending || updateAll.isPending;
+  const checkAllRunning =
+    checkAll.isPending || data.checkAll?.status === "running";
+  const busy = checkAllRunning || updateAll.isPending;
+  const lastSyncAt = syncs[0]?.at ?? data.checkAll?.finishedAt;
   return (
     <WorkbenchShell
       title={t("sources.title")}
@@ -2393,7 +2421,7 @@ export function ExternalSourcesPage() {
       actions={
         <>
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
-            {checkAll.isPending ? t("common.checking") : t("sources.fetchAll")}
+            {checkAllRunning ? t("common.checking") : t("sources.fetchAll")}
           </Button>
           {data.totalUpdatable > 0 ? (
             <Button disabled={busy} onClick={() => updateAll.mutate(undefined)}>
@@ -2425,7 +2453,7 @@ export function ExternalSourcesPage() {
       />
       <ActionStatus
         text={
-          checkAll.isPending
+          checkAllRunning
             ? t("status.checkSources")
             : updateAll.isPending
               ? t("status.updateSources")
@@ -2462,8 +2490,8 @@ export function ExternalSourcesPage() {
         </button>
         <small>
           skills.lock.pins.json
-          {syncs[0]
-            ? ` · ${t("sources.lastSync", { time: formatSyncTime(syncs[0].at, settings.locale) })}`
+          {lastSyncAt
+            ? ` · ${t("sources.lastSync", { time: formatSyncTime(lastSyncAt, settings.locale) })}`
             : ` · ${t("sources.notFetched")}`}
         </small>
         <SegmentedControl

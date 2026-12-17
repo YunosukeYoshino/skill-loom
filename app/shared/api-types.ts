@@ -144,6 +144,12 @@ export type DiscoverSearchPayload = {
   message?: ApiMessage;
 };
 
+export type ExternalCheckAllState = {
+  status: "idle" | "running";
+  startedAt: number | null;
+  finishedAt: number | null;
+};
+
 export type ExternalSourcesPayload = {
   page: string;
   title: string;
@@ -155,6 +161,7 @@ export type ExternalSourcesPayload = {
     string,
     { checked?: boolean; updatable?: string[]; error?: string }
   >;
+  checkAll: ExternalCheckAllState;
 };
 
 export type InstalledExternal = {

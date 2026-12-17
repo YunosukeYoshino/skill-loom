@@ -112,6 +112,7 @@ const sourcesBody = {
   updateStatusBySource: {
     "owner/beta": { checked: true, updatable: ["beta"] },
   },
+  checkAll: { status: "idle" as const, startedAt: null, finishedAt: null },
 };
 
 test("updatedSourcesFromError returns the list a partial failure sends back", () => {

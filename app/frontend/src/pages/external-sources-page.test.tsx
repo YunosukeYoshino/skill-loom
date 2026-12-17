@@ -38,6 +38,7 @@ async function renderSources(
     })),
     totalUpdatable,
     updateStatusBySource: {},
+    checkAll: { status: "idle" as const, startedAt: null, finishedAt: null },
   });
   const rootRoute = createRootRoute();
   const route = createRoute({

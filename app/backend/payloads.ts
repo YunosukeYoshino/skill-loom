@@ -10,6 +10,7 @@ import type {
   ApiMessage,
   ApiNotice,
   DraftsPayload,
+  ExternalCheckAllState,
   ExternalPreviewPayload,
   ExternalSourceDetailPayload,
   ExternalSourcesPayload,
@@ -199,14 +200,21 @@ function replaceableRows(
 export function externalSourcesPayload(
   lock: Lock,
   message: ApiMessage = "",
-  updateStatusBySource: Record<string, SourceUpdateStatus> = {}
+  updateStatusBySource: Record<string, SourceUpdateStatus> = {},
+  checkAll: ExternalCheckAllState = {
+    status: "idle",
+    startedAt: null,
+    finishedAt: null,
+  }
 ): ExternalSourcesPayload {
   const rows = externalSourceSummary(lock).map((row) => {
     const status = updateStatusBySource[row.source];
     return {
       ...row,
       statusLabel: externalSourceStatusNotice(status),
-      updatable: [...(status?.updatable ?? [])],
+      updatable: (status?.updatable ?? []).filter((name) =>
+        row.skills.includes(name)
+      ),
       checked: Boolean(status?.checked),
       error: status?.error ?? null,
     };
@@ -222,6 +230,7 @@ export function externalSourcesPayload(
       0
     ),
     updateStatusBySource,
+    checkAll,
   };
 }
 

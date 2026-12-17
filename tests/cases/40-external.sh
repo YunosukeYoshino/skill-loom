@@ -329,12 +329,23 @@ JSON
     html=$(curl -s -X POST "http://localhost:${port}/api/external-sources/check-all-updates" \
       -H "Content-Type: application/json" -d '{}' 2>/dev/null || true)
 
-    assert_contains "$html" '"message":{"code":"api.updatesFound","params":{"count":1}}' \
-      && pass "test_external_check_all_updates_shows_status_on_sources_page: shows summary message" \
+    assert_contains "$html" '"checkAll":{"status":"running"' \
+      && pass "test_external_check_all_updates_shows_status_on_sources_page: starts asynchronously" \
+      || fail "test_external_check_all_updates_shows_status_on_sources_page: async state missing"
+
+    local body=""
+    for _ in $(seq 1 50); do
+      body=$(curl -s "http://localhost:${port}/api/external-sources" 2>/dev/null || true)
+      echo "$body" | grep -q '"checkAll":{"status":"idle"' && break
+      sleep 0.1
+    done
+
+    assert_contains "$body" '"message":{"code":"api.updatesFound","params":{"count":1}}' \
+      && pass "test_external_check_all_updates_shows_status_on_sources_page: keeps summary message" \
       || fail "test_external_check_all_updates_shows_status_on_sources_page: summary message missing"
 
-    assert_contains "$html" "totalUpdatable" \
-      && pass "test_external_check_all_updates_shows_status_on_sources_page: shows update count" \
+    assert_contains "$body" '"totalUpdatable":1' \
+      && pass "test_external_check_all_updates_shows_status_on_sources_page: keeps update count" \
       || fail "test_external_check_all_updates_shows_status_on_sources_page: update count missing"
   else
     fail "test_external_check_all_updates_shows_status_on_sources_page: server did not start"
