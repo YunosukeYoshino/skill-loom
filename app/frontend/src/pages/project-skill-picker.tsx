@@ -68,7 +68,7 @@ function ProjectSkillActions({
   return (
     <div className="flex items-center gap-0.5">
       {actions.map(({ label, icon, disabled, run }) => (
-        <button
+        <Button
           key={label}
           type="button"
           aria-label={ja ? `${skill.name}: ${label}` : `${label} ${skill.name}`}
@@ -90,7 +90,7 @@ function ProjectSkillActions({
           >
             <path d={icon} />
           </svg>
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -110,6 +110,7 @@ function ProjectSkillDetails({
   const ja = settings.locale === "ja";
   return (
     <>
+      <p className="projects-eyebrow">{ja ? "スキル詳細" : "Skill details"}</p>
       <header>
         <h2>{row.displayName || row.name}</h2>
       </header>
@@ -251,10 +252,10 @@ export function ProjectSkillPicker({
 
   return (
     <section
-      className="mb-6 min-w-0 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)]"
+      className="projects-skill-picker mb-6 min-w-0 bg-[var(--surface)]"
       aria-label={heading}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--color-rule)] p-3">
+      <div className="projects-skill-toolbar">
         <h3 className="mr-auto text-sm font-semibold">{heading}</h3>
         <label className="flex items-center gap-1.5 text-xs">
           <input
@@ -272,21 +273,6 @@ export function ProjectSkillPicker({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <Button
-          variant="primary"
-          disabled={busy || changed.length === 0}
-          onClick={() => void applySelection()}
-        >
-          {l("変更を適用", "Apply changes")}
-        </Button>
-        <span role="status" className="text-xs text-[var(--color-ink-2)]">
-          {busy
-            ? l("処理中…", "Working…")
-            : l(
-                `追加 ${add.length} · 削除 ${remove.length}`,
-                `${add.length} add · ${remove.length} remove`
-              )}
-        </span>
       </div>
       {failures.size ? (
         <div className="px-3">
@@ -298,7 +284,7 @@ export function ProjectSkillPicker({
         </div>
       ) : null}
       <div className="nordic-project-skill-body">
-        <div className="max-h-[55vh] overflow-auto">
+        <div className="projects-skill-list">
           {filtered.length ? (
             <NordicSkillList
               rows={filtered}
@@ -346,7 +332,7 @@ export function ProjectSkillPicker({
                 },
                 {
                   label: l("操作", "Actions"),
-                  width: 108,
+                  width: 156,
                   cellClassName: "nordic-project-skill-operations",
                   render: (row) =>
                     row.skill ? (
@@ -367,7 +353,7 @@ export function ProjectSkillPicker({
         </div>
         <aside
           ref={inspectorRef}
-          className="nordic-skill-inspector nordic-project-skill-inspector"
+          className="nordic-skill-inspector nordic-project-skill-inspector refined-detail-panel"
           tabIndex={-1}
           aria-label={l("スキル詳細", "Skill details")}
         >
@@ -376,6 +362,48 @@ export function ProjectSkillPicker({
           ) : (
             <p>{l("スキルを選択", "Select a skill")}</p>
           )}
+          <section
+            className="projects-selection-review"
+            aria-label={l("変更内容", "Project changes")}
+          >
+            <h3>{l("変更内容", "Project changes")}</h3>
+            <p role="status" aria-live="polite">
+              {busy
+                ? l("処理中…", "Working…")
+                : l(
+                    `追加 ${add.length} · 削除 ${remove.length}`,
+                    `${add.length} add · ${remove.length} remove`
+                  )}
+            </p>
+            {changed.length ? (
+              <ul>
+                {changed.map((row) => (
+                  <li key={row.name}>
+                    <span aria-hidden="true">{row.installed ? "−" : "+"}</span>{" "}
+                    <span className="sr-only">
+                      {row.installed
+                        ? l("削除", "Remove")
+                        : l("追加", "Add")}{" "}
+                    </span>
+                    {row.displayName || row.name}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Button
+              variant="primary"
+              disabled={busy || changed.length === 0}
+              onClick={() => void applySelection()}
+            >
+              {l("変更を適用", "Apply changes")}
+            </Button>
+            <p>
+              {l(
+                "このプロジェクトだけを変更します。グローバルのスキルは変わりません。",
+                "Only this project changes. Your global skills stay unchanged."
+              )}
+            </p>
+          </section>
         </aside>
       </div>
     </section>
