@@ -380,6 +380,11 @@ export function ProjectSkillPicker({
                 {changed.map((row) => (
                   <li key={row.name}>
                     <span aria-hidden="true">{row.installed ? "−" : "+"}</span>{" "}
+                    <span className="sr-only">
+                      {row.installed
+                        ? l("削除", "Remove")
+                        : l("追加", "Add")}{" "}
+                    </span>
                     {row.displayName || row.name}
                   </li>
                 ))}
