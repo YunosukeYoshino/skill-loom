@@ -78,6 +78,7 @@ export function NordicSkillList<T extends Row>({
         {rows.map((row) => (
           <tr
             key={row.name}
+            className="refined-row"
             data-selected={onSelect ? selected === row.name : undefined}
             data-state={state?.(row)}
           >
