@@ -54,7 +54,15 @@ import {
   removeExternalSkillFromManagement,
   resolveSelectedExternalSkills,
   runExternalSkillUpdate,
+  type SourceUpdateStatus,
 } from "./domain/external";
+import {
+  externalCheckSnapshot,
+  invalidateExternalUpdateStatus,
+  replaceExternalUpdateStatus,
+  replaceExternalUpdateStatuses,
+  startExternalCheckAll,
+} from "./external-check-state";
 import { commitRepoChanges } from "./infrastructure/git";
 import {
   externalSkillCandidates,
@@ -525,6 +533,19 @@ function updateCheckNotice(count: number, errors: string[] = []): ApiNotice {
   return count ? notice("api.updatesFound", { count }) : notice("api.upToDate");
 }
 
+function externalSourcesSnapshotPayload(
+  message?: ApiMessage,
+  updateStatusBySource?: Record<string, SourceUpdateStatus>
+) {
+  const snapshot = externalCheckSnapshot();
+  return externalSourcesPayload(
+    loadLock(),
+    message === undefined ? snapshot.message : message,
+    updateStatusBySource ?? snapshot.updateStatusBySource,
+    snapshot.checkAll
+  );
+}
+
 function errorResponse(
   message: ApiMessage,
   status: number,
@@ -924,7 +945,7 @@ function runExternalCommand(command: string[]): void {
 }
 
 app.get("/api/external-sources", () =>
-  jsonResponse(externalSourcesPayload(loadLock()), 200)
+  jsonResponse(externalSourcesSnapshotPayload(), 200)
 );
 
 /**
@@ -979,25 +1000,15 @@ app.post("/api/external-sources/check-updates", async (c) => {
   return await sourceDetailResponse(source, 200);
 });
 
-app.post("/api/external-sources/check-all-updates", async () => {
-  const [statusBySource, errors] =
-    await collectExternalUpdateStatus(loadLock());
-  const total = Object.values(statusBySource).reduce(
-    (sum, status) =>
-      sum + (status.checked ? (status.updatable?.length ?? 0) : 0),
-    0
-  );
-  const message = updateCheckNotice(total, errors);
-  return jsonResponse(
-    externalSourcesPayload(loadLock(), message, statusBySource),
-    200
-  );
+app.post("/api/external-sources/check-all-updates", () => {
+  startExternalCheckAll();
+  return jsonResponse(externalSourcesSnapshotPayload(), 200);
 });
 
 // fallow-ignore-next-line complexity
 app.post("/api/external-sources/update", async (c) => {
   const skill = bodyString(await readJson(c.req.raw), "skill");
-  const base = externalSourcesPayload(loadLock());
+  const base = externalSourcesSnapshotPayload();
   if (!skill) return errorResponse(notice("api.pickUpdate"), 400, base);
   // active でない skill を update しても projection には出ない。押させない。
   if (!activeExternalSkillNames(loadLock()).has(skill)) {
@@ -1011,7 +1022,7 @@ app.post("/api/external-sources/update", async (c) => {
     return errorResponse(
       notice("api.updateFailed", { detail: errorText(error) }),
       500,
-      externalSourcesPayload(loadLock())
+      externalSourcesSnapshotPayload()
     );
   } finally {
     releaseApply();
@@ -1022,8 +1033,9 @@ app.post("/api/external-sources/update", async (c) => {
     ? externalUpdateNotices([], [skill], [])
     : externalUpdateNotices([skill], [], []);
   const [statusBySource] = await collectExternalUpdateStatus(loadLock());
+  replaceExternalUpdateStatuses(statusBySource);
   return jsonResponse(
-    externalSourcesPayload(loadLock(), message, statusBySource),
+    externalSourcesSnapshotPayload(message, statusBySource),
     200
   );
 });
@@ -1076,6 +1088,10 @@ app.post("/api/external-sources/update-all", async (c) => {
   if (sourceFilter) {
     try {
       const candidates = externalSkillCandidates(sourceFilter);
+      replaceExternalUpdateStatus(normalizeGithubSource(sourceFilter), {
+        checked: true,
+        updatable: [...unchanged, ...failed],
+      });
       return jsonResponse(
         await externalSourceDetailPayload(
           loadLock(),
@@ -1089,13 +1105,14 @@ app.post("/api/external-sources/update-all", async (c) => {
       return errorResponse(
         [...message, notice("api.recheckFailed", { detail: errorText(error) })],
         500,
-        externalSourcesPayload(loadLock())
+        externalSourcesSnapshotPayload()
       );
     }
   }
   const [statusBySource] = await collectExternalUpdateStatus(loadLock());
+  replaceExternalUpdateStatuses(statusBySource);
   return jsonResponse(
-    externalSourcesPayload(loadLock(), message, statusBySource),
+    externalSourcesSnapshotPayload(message, statusBySource),
     status
   );
 });
@@ -1107,7 +1124,7 @@ app.post("/api/external-sources/update-all", async (c) => {
 // fallow-ignore-next-line complexity
 app.post("/api/external-sources/remove", async (c) => {
   const skill = bodyString(await readJson(c.req.raw), "skill");
-  const base = externalSourcesPayload(loadLock());
+  const base = externalSourcesSnapshotPayload();
   if (!skill) return errorResponse(notice("api.pickRemove"), 400, base);
   if (!isArgvSafeSkillName(skill))
     return errorResponse(
@@ -1135,13 +1152,13 @@ app.post("/api/external-sources/remove", async (c) => {
     return errorResponse(
       notice("api.removeFailed", { detail: errorText(error) }),
       500,
-      externalSourcesPayload(loadLock())
+      externalSourcesSnapshotPayload()
     );
   } finally {
     releaseApply();
   }
   const message = `removed: ${skill} (project decks ${removedDecks})${commitNote}`;
-  return jsonResponse(externalSourcesPayload(loadLock(), message), 200);
+  return jsonResponse(externalSourcesSnapshotPayload(message), 200);
 });
 
 /**
@@ -1152,7 +1169,7 @@ app.post("/api/external-sources/remove", async (c) => {
 // fallow-ignore-next-line complexity
 app.post("/api/external-sources/remove-source", async (c) => {
   const raw = bodyString(await readJson(c.req.raw), "source");
-  const base = externalSourcesPayload(loadLock());
+  const base = externalSourcesSnapshotPayload();
   if (!raw) return errorResponse(notice("api.pickRemoveSource"), 400, base);
   let source: string;
   try {
@@ -1201,13 +1218,13 @@ app.post("/api/external-sources/remove-source", async (c) => {
     return errorResponse(
       notice("api.removeSourceFailed", { detail: failure }),
       500,
-      externalSourcesPayload(loadLock())
+      externalSourcesSnapshotPayload()
     );
   const kept = plan.keepVendor.length
     ? ` · vendor kept: ${plan.keepVendor.join(", ")}`
     : "";
   const message = `removed: ${source} (skills ${plan.remove.length}, project decks ${removedDecks})${kept}${commitNote}`;
-  return jsonResponse(externalSourcesPayload(loadLock(), message), 200);
+  return jsonResponse(externalSourcesSnapshotPayload(message), 200);
 });
 
 /** GET の source 詳細。POST の check-updates と同じ本体なので、下のヘルパに寄せてある。 */
@@ -1230,13 +1247,19 @@ async function sourceDetailResponse(
     return errorResponse(
       notice("api.candidateFailed", { detail: errorText(error) }),
       400,
-      externalSourcesPayload(loadLock())
+      externalSourcesSnapshotPayload()
     );
   }
-  return jsonResponse(
-    await externalSourceDetailPayload(loadLock(), source, candidates),
-    status
+  const payload = await externalSourceDetailPayload(
+    loadLock(),
+    source,
+    candidates
   );
+  replaceExternalUpdateStatus(normalizeGithubSource(source), {
+    checked: true,
+    updatable: payload.updatable,
+  });
+  return jsonResponse(payload, status);
 }
 
 /** update-all の失敗応答。source 指定があれば、その source の詳細を添えて返す。 */
@@ -1246,7 +1269,7 @@ async function updateAllErrorResponse(
   status: number
 ): Promise<Response> {
   if (!sourceFilter)
-    return errorResponse(message, status, externalSourcesPayload(loadLock()));
+    return errorResponse(message, status, externalSourcesSnapshotPayload());
   let candidates: ReturnType<typeof externalSkillCandidates>;
   try {
     candidates = externalSkillCandidates(sourceFilter);
@@ -1254,7 +1277,7 @@ async function updateAllErrorResponse(
     return errorResponse(
       notice("api.candidateFailed", { detail: errorText(error) }),
       status,
-      externalSourcesPayload(loadLock())
+      externalSourcesSnapshotPayload()
     );
   }
   const detail = await externalSourceDetailPayload(
@@ -1597,6 +1620,7 @@ app.post("/api/external/install", async (c) => {
       ownerRepo,
       resolved
     );
+    invalidateExternalUpdateStatus(ownerRepo);
     if (replaced.length > 0) {
       replacedMessages = [
         notice("api.replaced", { names: sortNames(replaced).join(", ") }),
@@ -1709,6 +1733,7 @@ app.post("/api/external/add-to-deck", async (c) => {
       ).map((row) => row.deployName)
     );
     addExternalToLock(ownerRepo, deploySelected, candidates);
+    invalidateExternalUpdateStatus(ownerRepo);
     savedCount = addSkillsToProjectDeck(deckName, deploySelected);
   } catch (error) {
     return errorResponse(

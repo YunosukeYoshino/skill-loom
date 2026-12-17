@@ -53,6 +53,12 @@ describe("api.externalSources", () => {
       sources: [],
       totalUpdatable: 0,
       updateStatusBySource: {},
+      checkAll: {
+        status: "idle" as const,
+        lastStartedAt: null,
+        lastFinishedAt: null,
+        completionId: null,
+      },
     };
     globalThis.fetch = mock(async () => {
       return new Response(JSON.stringify(payload), {
