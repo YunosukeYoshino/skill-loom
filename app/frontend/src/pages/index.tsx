@@ -2302,7 +2302,7 @@ export function ExternalSourcesPage() {
   const [syncs, setSyncs] = useState<
     { source?: string; message: ApiMessage; at: number }[]
   >([]);
-  const recordedCheckAt = useRef<number | null>(null);
+  const recordedCompletionId = useRef<number | null>(null);
   const q = useQuery({
     queryKey: ["external-sources"],
     queryFn: () => api.externalSources(),
@@ -2318,8 +2318,8 @@ export function ExternalSourcesPage() {
     onSuccess: async (data) => {
       await writeSourcesList(qc, data);
       if (data.checkAll?.status === "running") return;
-      const at = data.checkAll?.finishedAt ?? Date.now();
-      recordedCheckAt.current = data.checkAll?.finishedAt ?? null;
+      const at = data.checkAll?.lastFinishedAt ?? Date.now();
+      recordedCompletionId.current = data.checkAll?.completionId ?? null;
       setSyncs((previous) =>
         [...externalSyncEntries(data, t, at), ...previous].slice(0, 12)
       );
@@ -2327,17 +2327,22 @@ export function ExternalSourcesPage() {
   });
   useEffect(() => {
     const data = q.data;
-    const finishedAt = data?.checkAll?.finishedAt;
+    const lastFinishedAt = data?.checkAll?.lastFinishedAt;
+    const completionId = data?.checkAll?.completionId;
     if (
       !data ||
       data.checkAll?.status === "running" ||
-      !finishedAt ||
-      recordedCheckAt.current === finishedAt
+      !lastFinishedAt ||
+      !completionId ||
+      recordedCompletionId.current === completionId
     )
       return;
-    recordedCheckAt.current = finishedAt;
+    recordedCompletionId.current = completionId;
     setSyncs((previous) =>
-      [...externalSyncEntries(data, t, finishedAt), ...previous].slice(0, 12)
+      [...externalSyncEntries(data, t, lastFinishedAt), ...previous].slice(
+        0,
+        12
+      )
     );
   }, [q.data, t]);
   const updateAll = useMutation({
@@ -2406,7 +2411,7 @@ export function ExternalSourcesPage() {
   const checkAllRunning =
     checkAll.isPending || data.checkAll?.status === "running";
   const busy = checkAllRunning || updateAll.isPending;
-  const lastSyncAt = syncs[0]?.at ?? data.checkAll?.finishedAt;
+  const lastSyncAt = syncs[0]?.at ?? data.checkAll?.lastFinishedAt;
   return (
     <WorkbenchShell
       title={t("sources.title")}

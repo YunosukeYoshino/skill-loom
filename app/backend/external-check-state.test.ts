@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   externalCheckSnapshot,
   resetExternalCheckStateForTest,
+  replaceExternalUpdateStatuses,
   startExternalCheckAll,
 } from "./external-check-state";
 
@@ -87,15 +88,16 @@ async function finishExternalCheck() {
 test("check-all runs in the background and keeps its result", async () => {
   const started = startExternalCheckAll();
   expect(started.status).toBe("running");
-  expect(started.startedAt).toBeNumber();
-  expect(startExternalCheckAll().startedAt).toBe(started.startedAt);
+  expect(started.lastStartedAt).toBeNumber();
+  expect(startExternalCheckAll().lastStartedAt).toBe(started.lastStartedAt);
   expect(externalCheckSnapshot().checkAll.status).toBe("running");
 
   await finishExternalCheck();
 
   const finished = externalCheckSnapshot();
   expect(finished.checkAll.status).toBe("idle");
-  expect(finished.checkAll.finishedAt).toBeNumber();
+  expect(finished.checkAll.lastFinishedAt).toBeNumber();
+  expect(finished.checkAll.completionId).toBe(1);
   expect(finished.message).toEqual({
     code: "api.updatesFound",
     params: { count: 1 },
@@ -106,12 +108,29 @@ test("check-all runs in the background and keeps its result", async () => {
 
   const restarted = startExternalCheckAll();
   expect(restarted.status).toBe("running");
-  expect(restarted.finishedAt).toBe(finished.checkAll.finishedAt);
+  expect(restarted.lastFinishedAt).toBe(finished.checkAll.lastFinishedAt);
+  expect(restarted.completionId).toBe(finished.checkAll.completionId);
   expect(externalCheckSnapshot().message).toEqual(finished.message);
 
   await finishExternalCheck();
   expect(externalCheckSnapshot().checkAll.status).toBe("idle");
-  expect(externalCheckSnapshot().checkAll.finishedAt).toBeGreaterThan(
-    finished.checkAll.finishedAt ?? 0
-  );
+  expect(externalCheckSnapshot().checkAll.completionId).toBe(2);
+});
+
+test("newer source status wins over a stale background completion", async () => {
+  startExternalCheckAll();
+  replaceExternalUpdateStatuses({
+    "owner-one/repo-one": { checked: true, updatable: [] },
+  });
+
+  await finishExternalCheck();
+
+  const finished = externalCheckSnapshot();
+  expect(finished.checkAll.status).toBe("idle");
+  expect(finished.checkAll.completionId).toBeNull();
+  expect(finished.checkAll.lastFinishedAt).toBeNull();
+  expect(finished.updateStatusBySource).toEqual({
+    "owner-one/repo-one": { checked: true, updatable: [] },
+  });
+  expect(finished.message).toEqual({ code: "api.upToDate" });
 });

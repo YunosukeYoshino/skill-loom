@@ -203,8 +203,9 @@ export function externalSourcesPayload(
   updateStatusBySource: Record<string, SourceUpdateStatus> = {},
   checkAll: ExternalCheckAllState = {
     status: "idle",
-    startedAt: null,
-    finishedAt: null,
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    completionId: null,
   }
 ): ExternalSourcesPayload {
   const rows = externalSourceSummary(lock).map((row) => {

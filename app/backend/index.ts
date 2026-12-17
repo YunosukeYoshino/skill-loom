@@ -1595,7 +1595,6 @@ app.post("/api/external/install", async (c) => {
   let unignoredCount: number;
   let replacedMessages: ApiNotice[] = [];
   let retiredCustomDirs: string[] = [];
-  invalidateExternalUpdateStatus(ownerRepo);
   try {
     const candidates = externalSkillCandidates(ownerRepo);
     const lock = loadLock();
@@ -1621,6 +1620,7 @@ app.post("/api/external/install", async (c) => {
       ownerRepo,
       resolved
     );
+    invalidateExternalUpdateStatus(ownerRepo);
     if (replaced.length > 0) {
       replacedMessages = [
         notice("api.replaced", { names: sortNames(replaced).join(", ") }),
@@ -1722,7 +1722,6 @@ app.post("/api/external/add-to-deck", async (c) => {
 
   let savedCount: number;
   let deploySelected: Set<string>;
-  invalidateExternalUpdateStatus(ownerRepo);
   try {
     const candidates = externalSkillCandidates(ownerRepo);
     deploySelected = new Set(
@@ -1734,6 +1733,7 @@ app.post("/api/external/add-to-deck", async (c) => {
       ).map((row) => row.deployName)
     );
     addExternalToLock(ownerRepo, deploySelected, candidates);
+    invalidateExternalUpdateStatus(ownerRepo);
     savedCount = addSkillsToProjectDeck(deckName, deploySelected);
   } catch (error) {
     return errorResponse(

@@ -17,8 +17,9 @@ export type ExternalCheckSnapshot = {
 
 const idleCheck: ExternalCheckAllState = {
   status: "idle",
-  startedAt: null,
-  finishedAt: null,
+  lastStartedAt: null,
+  lastFinishedAt: null,
+  completionId: null,
 };
 
 let snapshot: ExternalCheckSnapshot = {
@@ -26,6 +27,8 @@ let snapshot: ExternalCheckSnapshot = {
   message: "",
   updateStatusBySource: {},
 };
+let resultRevision = 0;
+let completionCounter = 0;
 
 function notice(
   code: ApiNotice["code"],
@@ -72,24 +75,53 @@ function resultNotice(
   return count ? notice("api.updatesFound", { count }) : notice("api.upToDate");
 }
 
-function nextFinishedAt(): number {
-  return Math.max(Date.now(), (snapshot.checkAll.finishedAt ?? 0) + 1);
+function writeResultSnapshot(next: ExternalCheckSnapshot): void {
+  snapshot = next;
+  resultRevision += 1;
 }
 
-async function runExternalCheck(startedAt: number): Promise<void> {
+function completedCheck(startedAt: number): ExternalCheckAllState {
+  completionCounter += 1;
+  return {
+    status: "idle",
+    lastStartedAt: startedAt,
+    lastFinishedAt: Date.now(),
+    completionId: completionCounter,
+  };
+}
+
+function finishWithoutApplying(): void {
+  snapshot = {
+    ...snapshot,
+    checkAll: { ...snapshot.checkAll, status: "idle" },
+  };
+}
+
+async function runExternalCheck(
+  startedAt: number,
+  startedRevision: number
+): Promise<void> {
   try {
     const [statuses, errors] = await collectExternalUpdateStatus(loadLock());
-    snapshot = {
-      checkAll: { status: "idle", startedAt, finishedAt: nextFinishedAt() },
+    if (startedRevision !== resultRevision) {
+      finishWithoutApplying();
+      return;
+    }
+    writeResultSnapshot({
+      checkAll: completedCheck(startedAt),
       message: resultNotice(statuses, errors),
       updateStatusBySource: copyStatuses(statuses),
-    };
+    });
   } catch (error) {
-    snapshot = {
+    if (startedRevision !== resultRevision) {
+      finishWithoutApplying();
+      return;
+    }
+    writeResultSnapshot({
       ...snapshot,
-      checkAll: { status: "idle", startedAt, finishedAt: nextFinishedAt() },
+      checkAll: completedCheck(startedAt),
       message: notice("api.updateCheckErrors", { detail: errorText(error) }),
-    };
+    });
   }
 }
 
@@ -98,9 +130,13 @@ export function startExternalCheckAll(): ExternalCheckAllState {
   const startedAt = Date.now();
   snapshot = {
     ...snapshot,
-    checkAll: { ...snapshot.checkAll, status: "running", startedAt },
+    checkAll: {
+      ...snapshot.checkAll,
+      status: "running",
+      lastStartedAt: startedAt,
+    },
   };
-  void runExternalCheck(startedAt);
+  void runExternalCheck(startedAt, resultRevision);
   return { ...snapshot.checkAll };
 }
 
@@ -116,11 +152,11 @@ export function replaceExternalUpdateStatuses(
   statuses: Record<string, SourceUpdateStatus>
 ): void {
   const copied = copyStatuses(statuses);
-  snapshot = {
+  writeResultSnapshot({
     ...snapshot,
     message: resultNotice(copied, statusErrors(copied)),
     updateStatusBySource: copied,
-  };
+  });
 }
 
 export function replaceExternalUpdateStatus(
@@ -134,19 +170,23 @@ export function replaceExternalUpdateStatus(
       updatable: sortNames(status.updatable ?? []),
     },
   };
-  snapshot = {
+  writeResultSnapshot({
     ...snapshot,
     message: snapshot.message
       ? resultNotice(statuses, statusErrors(statuses))
       : "",
     updateStatusBySource: statuses,
-  };
+  });
 }
 
 export function invalidateExternalUpdateStatus(source: string): void {
   const statuses = copyStatuses(snapshot.updateStatusBySource);
   delete statuses[source];
-  snapshot = { ...snapshot, message: "", updateStatusBySource: statuses };
+  writeResultSnapshot({
+    ...snapshot,
+    message: "",
+    updateStatusBySource: statuses,
+  });
 }
 
 export function resetExternalCheckStateForTest(): void {
@@ -155,4 +195,6 @@ export function resetExternalCheckStateForTest(): void {
     message: "",
     updateStatusBySource: {},
   };
+  resultRevision = 0;
+  completionCounter = 0;
 }

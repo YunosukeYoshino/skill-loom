@@ -146,8 +146,9 @@ export type DiscoverSearchPayload = {
 
 export type ExternalCheckAllState = {
   status: "idle" | "running";
-  startedAt: number | null;
-  finishedAt: number | null;
+  lastStartedAt: number | null;
+  lastFinishedAt: number | null;
+  completionId: number | null;
 };
 
 export type ExternalSourcesPayload = {
