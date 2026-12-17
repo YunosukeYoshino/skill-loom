@@ -310,7 +310,7 @@ textarea {
   padding: 0;
   background: none;
 }
-.workbench button:not([role="switch"]) {
+.workbench button:not([role="switch"], .refined-button) {
   min-height: 28px;
 }
 .workbench-menu {
