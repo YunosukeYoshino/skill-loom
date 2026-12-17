@@ -166,4 +166,8 @@
   .deck-selection-toolbar input {
     width: 100%;
   }
+  .deck-workspace input[type="text"] {
+    min-width: 0;
+    flex-basis: 100%;
+  }
 }
