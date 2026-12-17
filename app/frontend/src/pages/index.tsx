@@ -361,7 +361,7 @@ function PinToggle({ source }: { source: string }) {
             : [...settings.pinnedSources, source],
         })
       }
-      className={`absolute top-2 right-2 z-10 inline-flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] transition-[transform,color,background] duration-100 ease-out hover:bg-[var(--color-paper-2)] active:scale-[0.96] ${
+      className={`source-pin-toggle absolute top-2 right-2 z-10 inline-flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] transition-[transform,color,background] duration-100 ease-out hover:bg-[var(--color-paper-2)] active:scale-[0.96] ${
         pinned
           ? "text-[var(--color-ink)]"
           : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
