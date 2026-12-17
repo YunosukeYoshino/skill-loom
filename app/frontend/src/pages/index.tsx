@@ -2331,7 +2331,6 @@ export function ExternalSourcesPage() {
     const completionId = data?.checkAll?.completionId;
     if (
       !data ||
-      data.checkAll?.status === "running" ||
       !lastFinishedAt ||
       !completionId ||
       recordedCompletionId.current === completionId
