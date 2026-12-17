@@ -15,8 +15,7 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
     settings.locale === "ja" ? ja : en;
   const preview = useQuery({
     queryKey: ["draft-preview", row.name, row.source],
-    queryFn: ({ signal }) =>
-      skillWorkspaceApi.view({ name: row.name }, "source", "SKILL.md", signal),
+    queryFn: ({ signal }) => skillWorkspaceApi.draft(row.name, signal),
     retry: false,
   });
 
@@ -27,18 +26,20 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
     >
       <header className="draft-preview-header">
         <span className="draft-preview-path">{row.source}/SKILL.md</span>
-        <Link
-          to="/skills/$name"
-          params={{ name: row.name }}
-          search={{
-            source: undefined,
-            skillPath: undefined,
-            prompt: undefined,
-          }}
-          className="refined-button refined-button-secondary"
-        >
-          {localize("ワークスペースを開く", "Open workspace")}
-        </Link>
+        {preview.data?.workspaceAvailable ? (
+          <Link
+            to="/skills/$name"
+            params={{ name: row.name }}
+            search={{
+              source: undefined,
+              skillPath: undefined,
+              prompt: undefined,
+            }}
+            className="refined-button refined-button-secondary"
+          >
+            {localize("ワークスペースを開く", "Open workspace")}
+          </Link>
+        ) : null}
       </header>
       <div className="draft-preview-content" aria-busy={preview.isPending}>
         {preview.isPending ? (
@@ -47,8 +48,8 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
         {preview.isError ? (
           <p role="alert">
             {localize(
-              "内容を読み込めません。ワークスペースで確認してください。",
-              "Could not load the draft. Open its workspace to review it."
+              "下書きの内容を読み込めません。再読み込みして確認してください。",
+              "Could not load the draft. Reload to try again."
             )}
           </p>
         ) : null}
@@ -56,8 +57,8 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
           <SafeMarkdown
             html={preview.data.html}
             failure={localize(
-              "Markdownを表示できません。ワークスペースで確認してください。",
-              "Cannot display Markdown. Open the workspace to review it."
+              "下書きのMarkdownを表示できません。",
+              "Cannot display the draft Markdown."
             )}
           />
         ) : preview.data ? (

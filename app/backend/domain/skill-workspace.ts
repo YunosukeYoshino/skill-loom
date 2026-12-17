@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type {
+  DraftSkillPreview,
   SkillRef,
   SkillUpstreamStatus,
   SkillVersion,
@@ -630,6 +631,27 @@ function readSkillContent(root: string, file: string) {
     truncated: selected.size > SKILL_TEXT_LIMIT,
   };
 }
+
+export const viewDraft = (name: string): DraftSkillPreview => {
+  assertSkillName(name);
+  const draft = draftSkillMap().get(name);
+  if (!draft) throw new ValueError("Draft not found");
+  const { content, html, truncated } = readSkillContent(
+    resolveCatalogPath(draft.repoPath),
+    "SKILL.md"
+  );
+  const lock = loadLock();
+  return {
+    content,
+    html,
+    truncated,
+    workspaceAvailable: !Boolean(
+      lock.custom?.skills?.[name] ||
+      lock.vendor?.[name] ||
+      lock.external?.[name]
+    ),
+  };
+};
 
 function comparisonRoot(
   version: SkillVersion,
