@@ -14,6 +14,8 @@ import { useListViewSearch } from "@/router-search";
 import { useUiSettings, useT } from "@/settings/react";
 import { errMessage, type Translator } from "@/api/messages";
 import { useWorkbenchMetadata } from "./workbench-metadata";
+import { WovenS } from "./woven-s";
+import "../styles/refined-components.css";
 
 /* ======================================================================
  * Workbench shell — A案「ワークベンチ」構造。
@@ -21,36 +23,6 @@ import { useWorkbenchMetadata } from "./workbench-metadata";
  * + 中央ステージ + 右ドロワー(更新・プリセット)。
  * モチーフは "loom": 経糸インジケータ・織りバー・十字テクスチャ。
  * ====================================================================== */
-
-/** 織り機マーク: 経糸×緯糸と交点 */
-function LoomMark({ size = 19 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 19 19"
-      fill="none"
-      aria-hidden="true"
-      className="text-[var(--color-accent)]"
-    >
-      <path
-        d="M2 3.5h15M2 9.5h15M2 15.5h15"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity=".38"
-      />
-      <path
-        d="M5 1.5v16M9.5 1.5v16M14 1.5v16"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity=".38"
-      />
-      <circle cx="9.5" cy="9.5" r="3.2" fill="var(--color-accent)" />
-    </svg>
-  );
-}
 
 /**
  * トップバーのグローバル検索。リスト側へ "loom:filter" CustomEvent を流し、
@@ -658,7 +630,7 @@ export function WorkbenchShell({
         <>
           <Link to="/global" className="workbench-brand">
             <span>
-              <LoomMark size={16} />
+              <WovenS size={34} />
             </span>
             {screen === "global" ? "Skill Loom" : "skill-loom"}
           </Link>
@@ -1022,20 +994,10 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger";
 }) {
-  const base =
-    "inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border px-3 py-1.5 text-sm font-medium transition-[transform,background,border-color,opacity,box-shadow] duration-100 ease-out active:scale-[0.96] disabled:pointer-events-none disabled:opacity-45";
-  const styles = {
-    primary:
-      "border-[var(--color-ink)] [background:var(--btn-primary-face)] text-[var(--color-paper)] shadow-[var(--btn-primary-edge)] hover:brightness-125",
-    secondary:
-      "border-[var(--color-rule)] [background:var(--btn-secondary-face)] text-[var(--color-ink)] shadow-[var(--btn-secondary-edge)] hover:border-[var(--color-rule-strong)]",
-    danger:
-      "border-[var(--color-rule)] [background:transparent] text-[var(--color-danger)] hover:border-[var(--color-danger)] hover:[background:var(--color-danger-soft)]",
-  }[variant];
   return (
     <button
       type="button"
-      className={`${base} ${styles} ${className}`}
+      className={`refined-button refined-button-${variant} ${className}`}
       {...props}
     >
       {children}
