@@ -125,14 +125,14 @@
     padding: 12px 8px;
     overflow-wrap: anywhere;
   }
-  .nordic-sources .nordic-table th:nth-child(3),
-  .nordic-sources .nordic-table td:nth-child(3) {
+  .nordic-sources .nordic-table th:nth-child(2),
+  .nordic-sources .nordic-table td:nth-child(2) {
     display: none;
   }
   .nordic-sources .nordic-table th:first-child {
     width: 50%;
   }
-  .nordic-sources .nordic-table th:nth-child(2) {
+  .nordic-sources .nordic-table th:nth-child(3) {
     width: 20%;
   }
   .nordic-sources .nordic-table th:last-child {
