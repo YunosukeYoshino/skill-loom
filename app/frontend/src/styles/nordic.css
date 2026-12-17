@@ -882,7 +882,7 @@ textarea {
     > .source-pin-toggle[aria-pressed="false"]:not(:focus-visible) {
     opacity: 0;
   }
-  .nordic-sources tr:hover td > .source-pin-toggle {
+  .nordic-sources tr:hover td > .source-pin-toggle[aria-pressed] {
     opacity: 1;
   }
 }
