@@ -416,22 +416,20 @@
 .catalog-projection:is(:hover, :focus-within) > span {
   visibility: hidden;
 }
-.catalog-pager {
+.catalog-progress {
   display: flex;
   align-items: center;
   height: 54px;
   color: var(--muted);
   gap: 10px;
 }
-.catalog-pager span {
+.catalog-progress span {
   margin-right: auto;
   font: 500 12px var(--font-mono);
 }
-.catalog-pager button {
-  width: 24px;
-}
-.catalog-pager button:disabled {
-  opacity: 0.45;
+.catalog-progress button {
+  color: var(--accent);
+  padding: 6px 10px;
 }
 .nordic-global .nordic-global-tools {
   position: sticky;
