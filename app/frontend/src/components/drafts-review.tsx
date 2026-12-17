@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import type { SkillRow } from "@shared/api-types";
 import { useT, useUiSettings } from "@/settings/react";
 import { filterSelection, useLoomFilter } from "./lists";
@@ -25,11 +25,12 @@ export const DraftsReview = ({
   const localize = (ja: string, en: string) =>
     settings.locale === "ja" ? ja : en;
   const [checked, setChecked] = useState<string[]>([]);
+  const checkedNames = new Set(checked);
   const [filter] = useLoomFilter();
   const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
-  useEffect(() => setChecked([]), [rows]);
   const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
-    filterSelection(rows, filter, (name) => checked.includes(name));
+    filterSelection(rows, filter, (name) => checkedNames.has(name));
+  const filteredNameSet = new Set(filteredNames);
   const inspected =
     filtered.find((row) => row.name === selectedName) ?? filtered[0];
 
@@ -48,7 +49,7 @@ export const DraftsReview = ({
         }
         onClearAll={() =>
           setChecked((current) =>
-            current.filter((name) => !filteredNames.includes(name))
+            current.filter((name) => !filteredNameSet.has(name))
           )
         }
         onPromote={onPromote}
@@ -68,7 +69,7 @@ export const DraftsReview = ({
                   type="checkbox"
                   aria-label={row.name}
                   disabled={busy}
-                  checked={checked.includes(row.name)}
+                  checked={checkedNames.has(row.name)}
                   onChange={(event) =>
                     setChecked((current) =>
                       event.target.checked
@@ -138,6 +139,7 @@ const DraftToolbar = ({
   return (
     <div
       className="drafts-review-toolbar"
+      role="group"
       aria-label={settings.locale === "ja" ? "一括操作" : "Bulk actions"}
     >
       <span role="status">
@@ -221,6 +223,7 @@ const DraftDetails = ({
         </p>
         <div
           className="drafts-review-promote"
+          role="group"
           aria-label={localize("下書き単位の正式登録", "Promote this draft")}
         >
           <Button

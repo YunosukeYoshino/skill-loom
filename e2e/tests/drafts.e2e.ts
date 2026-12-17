@@ -18,7 +18,10 @@ describe("drafts", () => {
 
   test("promotes a selected draft into the catalog", async ({ screen }) => {
     await screen.getByRole("checkbox", "draft-one").check();
-    await screen.getByRole("button", "Promote draft").tap();
+    await screen
+      .getByRole("group", "Bulk actions")
+      .getByRole("button", "Promote draft")
+      .tap();
 
     await expect(
       screen.getByText("Promoted drafts: draft-one", { exact: false })
@@ -30,7 +33,10 @@ describe("drafts", () => {
 
   test("promotes a draft and adds it to global skills", async ({ screen }) => {
     await screen.getByRole("checkbox", "draft-one").check();
-    await screen.getByRole("button", "Promote and add to global").tap();
+    await screen
+      .getByRole("group", "Bulk actions")
+      .getByRole("button", "Promote and add to global")
+      .tap();
 
     await expect(
       screen.getByText("Promoted and added to global skills: draft-one", {
@@ -46,9 +52,28 @@ describe("drafts", () => {
   test("keeps promotion disabled until a draft is selected", async ({
     screen,
   }) => {
-    await expect(screen.getByRole("button", "Promote draft")).toBeDisabled();
     await expect(
-      screen.getByRole("button", "Promote and add to global")
+      screen
+        .getByRole("group", "Bulk actions")
+        .getByRole("button", "Promote draft")
     ).toBeDisabled();
+    await expect(
+      screen
+        .getByRole("group", "Bulk actions")
+        .getByRole("button", "Promote and add to global")
+    ).toBeDisabled();
+  });
+
+  test("promotes the inspected draft without a bulk selection", async ({
+    screen,
+  }) => {
+    await expect(screen.getByRole("link", "Open workspace")).toBeVisible();
+    await screen
+      .getByRole("group", "Promote this draft")
+      .getByRole("button", "Promote draft")
+      .tap();
+    await expect.poll(lockedCustomSkills).toContain("draft-one");
+    await expect(screen.getByRole("checkbox", "draft-one")).toBeHidden();
+    expect(existsSync(join(sandbox, "active", "draft-one"))).toBe(false);
   });
 });
