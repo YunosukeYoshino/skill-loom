@@ -39,7 +39,13 @@ async function sanitizeMarkdownFragment(
   return fragment;
 }
 
-function SafeMarkdown({ html, failure }: { html: string; failure: string }) {
+export function SafeMarkdown({
+  html,
+  failure,
+}: {
+  html: string;
+  failure: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {

@@ -33,6 +33,13 @@ export type SkillUpstreamStatus = {
 
 export type SkillFile = { path: string; size: number; binary: boolean };
 
+export interface DraftSkillPreview {
+  content: string | null;
+  html: string | null;
+  truncated: boolean;
+  workspaceAvailable: boolean;
+}
+
 export type SkillView = {
   ref: SkillRef;
   kind: "custom" | "external" | "vendor" | "draft" | "untracked";
