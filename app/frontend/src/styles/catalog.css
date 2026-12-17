@@ -416,22 +416,20 @@
 .catalog-projection:is(:hover, :focus-within) > span {
   visibility: hidden;
 }
-.catalog-pager {
+.catalog-progress {
   display: flex;
   align-items: center;
   height: 54px;
   color: var(--muted);
   gap: 10px;
 }
-.catalog-pager span {
+.catalog-progress span {
   margin-right: auto;
   font: 500 12px var(--font-mono);
 }
-.catalog-pager button {
-  width: 24px;
-}
-.catalog-pager button:disabled {
-  opacity: 0.45;
+.catalog-progress button {
+  color: var(--accent);
+  padding: 6px 10px;
 }
 .nordic-global .nordic-global-tools {
   position: sticky;
@@ -446,6 +444,33 @@
   padding: 0 28px 28px;
   overflow-wrap: anywhere;
   color: var(--muted);
+}
+.catalog-tools {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  gap: 20px;
+  padding: 12px 0;
+  background: white;
+  border-bottom: 1px solid var(--border);
+}
+.catalog-tools summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+.catalog-tool-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 65dvh;
+  overflow: auto;
+  padding: 16px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px #18202e1a;
 }
 .catalog-inspector header {
   display: flex;
@@ -559,6 +584,7 @@
 }
 @media (max-width: 1079px) {
   .catalog-inspector {
+    scroll-margin-top: 48px;
     background: #f4f6f9;
     border-radius: 12px;
   }
