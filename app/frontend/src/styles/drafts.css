@@ -1,3 +1,10 @@
+.drafts-page .workbench-header h1 {
+  font: 500 28px/1.2 var(--font-display);
+  letter-spacing: -0.04em;
+}
+.drafts-page .workbench-header {
+  min-height: 92px;
+}
 .drafts-review {
   color: var(--ink);
 }
@@ -79,7 +86,7 @@
 }
 .drafts-review-detail p {
   margin: 0 0 20px;
-  color: #59677b;
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -104,11 +111,77 @@
 }
 .drafts-review-detail h3 {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
-.drafts-review-detail section a + p {
-  margin-top: 12px;
+.drafts-review-path {
+  font: 11px/1.7 var(--font-mono);
+}
+.drafts-review-promote {
+  display: grid;
+  gap: 10px;
+}
+.drafts-review-detail .drafts-review-footnote {
+  margin-top: 16px;
+  font-size: var(--text-xs);
+}
+.draft-preview {
+  margin: 24px 20px;
+  border-top: 1px solid var(--border);
+}
+.draft-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 0;
+}
+.draft-preview-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font: 10px/1.6 var(--font-mono);
+}
+.draft-preview-content {
+  max-height: 480px;
+  overflow: auto;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.draft-preview-content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.draft-preview-content h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+.draft-preview-content h2 {
+  margin: 24px 0 12px;
+  font-size: 18px;
+}
+.draft-preview-content h3 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+.draft-preview-content p,
+.draft-preview-content ul,
+.draft-preview-content ol {
+  margin-block: 12px;
+}
+.draft-preview-content ul {
+  list-style: disc;
+  padding-left: 24px;
+}
+.draft-preview-content ol {
+  list-style: decimal;
+  padding-left: 24px;
 }
 @media (max-width: 900px) {
   .drafts-review-body {

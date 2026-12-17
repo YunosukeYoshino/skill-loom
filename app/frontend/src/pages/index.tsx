@@ -3055,65 +3055,64 @@ export function DraftsPage() {
   const data = q.data;
 
   return (
-    <WorkbenchShell
-      title={t("drafts.title", {
-        draft: data.rows.filter((row) => row.state === "draft").length,
-        total: data.rows.length,
-      })}
-      overline={t("drafts.overline")}
-      current="drafts"
-      decks={data.decks}
-      searchable
-    >
-      <Message
-        text={renderApiMessage(t, data.message) || errMessage(t, run.error)}
-      />
-      <ActionStatus text={run.isPending ? t("status.draftOp") : undefined} />
-      {data.confirmSelected.length ? (
-        <div className="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3">
-          <p className="m-0 mb-2 text-sm">{t("drafts.confirmOverwrite")}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={run.isPending}
-              onClick={() =>
-                run.mutate({
-                  action: "promote-force",
-                  skills: data.confirmSelected,
-                })
-              }
-            >
-              {pendingLabel(
-                run.isPending,
-                t("drafts.promoteForce"),
-                t("common.processing")
-              )}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={run.isPending}
-              onClick={() =>
-                run.mutate({
-                  action: "install-force",
-                  skills: data.confirmSelected,
-                })
-              }
-            >
-              {pendingLabel(
-                run.isPending,
-                t("drafts.installForce"),
-                t("common.processing")
-              )}
-            </Button>
+    <div className="drafts-page">
+      <WorkbenchShell
+        title={`${t("nav.drafts")} · ${data.rows.length}`}
+        overline={t("drafts.overline")}
+        current="drafts"
+        decks={data.decks}
+        searchable
+      >
+        <Message
+          text={renderApiMessage(t, data.message) || errMessage(t, run.error)}
+        />
+        <ActionStatus text={run.isPending ? t("status.draftOp") : undefined} />
+        {data.confirmSelected.length ? (
+          <div className="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3">
+            <p className="m-0 mb-2 text-sm">{t("drafts.confirmOverwrite")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={run.isPending}
+                onClick={() =>
+                  run.mutate({
+                    action: "promote-force",
+                    skills: data.confirmSelected,
+                  })
+                }
+              >
+                {pendingLabel(
+                  run.isPending,
+                  t("drafts.promoteForce"),
+                  t("common.processing")
+                )}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={run.isPending}
+                onClick={() =>
+                  run.mutate({
+                    action: "install-force",
+                    skills: data.confirmSelected,
+                  })
+                }
+              >
+                {pendingLabel(
+                  run.isPending,
+                  t("drafts.installForce"),
+                  t("common.processing")
+                )}
+              </Button>
+            </div>
           </div>
-        </div>
-      ) : null}
-      <DraftsReview
-        rows={data.rows}
-        busy={run.isPending}
-        onPromote={(skills) => run.mutate({ action: "promote", skills })}
-        onInstall={(skills) => run.mutate({ action: "install", skills })}
-      />
-    </WorkbenchShell>
+        ) : null}
+        <DraftsReview
+          rows={data.rows}
+          busy={run.isPending}
+          onPromote={(skills) => run.mutate({ action: "promote", skills })}
+          onInstall={(skills) => run.mutate({ action: "install", skills })}
+        />
+      </WorkbenchShell>
+    </div>
   );
 }
 
