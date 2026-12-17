@@ -20,6 +20,7 @@ import {
   type Translator,
 } from "@/api/messages";
 import { NordicSkills } from "@/components/nordic-skills";
+import { DraftsReview } from "@/components/drafts-review";
 import type {
   ApiMessage,
   CustomUpdatable,
@@ -3068,9 +3069,6 @@ export function DraftsPage() {
         text={renderApiMessage(t, data.message) || errMessage(t, run.error)}
       />
       <ActionStatus text={run.isPending ? t("status.draftOp") : undefined} />
-      <div className="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3 text-sm text-[var(--color-ink-2)] [text-wrap:pretty]">
-        {t("drafts.help")}
-      </div>
       {data.confirmSelected.length ? (
         <div className="mb-3 rounded-[var(--radius-lg)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3">
           <p className="m-0 mb-2 text-sm">{t("drafts.confirmOverwrite")}</p>
@@ -3109,20 +3107,11 @@ export function DraftsPage() {
           </div>
         </div>
       ) : null}
-      <SelectableSkills
+      <DraftsReview
         rows={data.rows}
         busy={run.isPending}
-        actions={[
-          {
-            label: t("drafts.promote"),
-            onClick: (skills) => run.mutate({ action: "promote", skills }),
-          },
-          {
-            label: t("drafts.install"),
-            primary: true,
-            onClick: (skills) => run.mutate({ action: "install", skills }),
-          },
-        ]}
+        onPromote={(skills) => run.mutate({ action: "promote", skills })}
+        onInstall={(skills) => run.mutate({ action: "install", skills })}
       />
     </WorkbenchShell>
   );
