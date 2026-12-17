@@ -533,10 +533,6 @@ function updateCheckNotice(count: number, errors: string[] = []): ApiNotice {
   return count ? notice("api.updatesFound", { count }) : notice("api.upToDate");
 }
 
-/**
- * 外部 source 一覧は、直近の確認結果をサーバー側のスナップショットから復元する。
- * 画面遷移やリロードで GET だけになっても確認済み状態を落とさないための入口。
- */
 function externalSourcesSnapshotPayload(
   message?: ApiMessage,
   updateStatusBySource?: Record<string, SourceUpdateStatus>

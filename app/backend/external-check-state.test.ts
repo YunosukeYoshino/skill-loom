@@ -77,6 +77,13 @@ afterEach(() => {
   previous.clear();
 });
 
+async function finishExternalCheck() {
+  for (let index = 0; index < 100; index++) {
+    if (externalCheckSnapshot().checkAll.status === "idle") break;
+    await Bun.sleep(10);
+  }
+}
+
 test("check-all runs in the background and keeps its result", async () => {
   const started = startExternalCheckAll();
   expect(started.status).toBe("running");
@@ -84,10 +91,7 @@ test("check-all runs in the background and keeps its result", async () => {
   expect(startExternalCheckAll().startedAt).toBe(started.startedAt);
   expect(externalCheckSnapshot().checkAll.status).toBe("running");
 
-  for (let index = 0; index < 100; index++) {
-    if (externalCheckSnapshot().checkAll.status === "idle") break;
-    await Bun.sleep(10);
-  }
+  await finishExternalCheck();
 
   const finished = externalCheckSnapshot();
   expect(finished.checkAll.status).toBe("idle");
@@ -99,4 +103,15 @@ test("check-all runs in the background and keeps its result", async () => {
   expect(finished.updateStatusBySource).toEqual({
     "owner-one/repo-one": { checked: true, updatable: ["alpha"] },
   });
+
+  const restarted = startExternalCheckAll();
+  expect(restarted.status).toBe("running");
+  expect(restarted.finishedAt).toBe(finished.checkAll.finishedAt);
+  expect(externalCheckSnapshot().message).toEqual(finished.message);
+
+  await finishExternalCheck();
+  expect(externalCheckSnapshot().checkAll.status).toBe("idle");
+  expect(externalCheckSnapshot().checkAll.finishedAt).toBeGreaterThan(
+    finished.checkAll.finishedAt ?? 0
+  );
 });

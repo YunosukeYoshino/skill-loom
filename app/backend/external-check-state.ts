@@ -72,31 +72,33 @@ function resultNotice(
   return count ? notice("api.updatesFound", { count }) : notice("api.upToDate");
 }
 
+function nextFinishedAt(): number {
+  return Math.max(Date.now(), (snapshot.checkAll.finishedAt ?? 0) + 1);
+}
+
 async function runExternalCheck(startedAt: number): Promise<void> {
   try {
     const [statuses, errors] = await collectExternalUpdateStatus(loadLock());
     snapshot = {
-      checkAll: { status: "idle", startedAt, finishedAt: Date.now() },
+      checkAll: { status: "idle", startedAt, finishedAt: nextFinishedAt() },
       message: resultNotice(statuses, errors),
       updateStatusBySource: copyStatuses(statuses),
     };
   } catch (error) {
     snapshot = {
       ...snapshot,
-      checkAll: { status: "idle", startedAt, finishedAt: Date.now() },
+      checkAll: { status: "idle", startedAt, finishedAt: nextFinishedAt() },
       message: notice("api.updateCheckErrors", { detail: errorText(error) }),
     };
   }
 }
 
-/** 実行中なら新しい確認を始めず、同じ実行状態を返す。 */
 export function startExternalCheckAll(): ExternalCheckAllState {
   if (snapshot.checkAll.status === "running") return { ...snapshot.checkAll };
   const startedAt = Date.now();
   snapshot = {
     ...snapshot,
-    checkAll: { status: "running", startedAt, finishedAt: null },
-    message: "",
+    checkAll: { ...snapshot.checkAll, status: "running", startedAt },
   };
   void runExternalCheck(startedAt);
   return { ...snapshot.checkAll };
@@ -110,7 +112,6 @@ export function externalCheckSnapshot(): ExternalCheckSnapshot {
   };
 }
 
-/** update 系の同期再確認で得た最新状態を、check-all のキャッシュへ反映する。 */
 export function replaceExternalUpdateStatuses(
   statuses: Record<string, SourceUpdateStatus>
 ): void {
@@ -122,7 +123,6 @@ export function replaceExternalUpdateStatuses(
   };
 }
 
-/** source 1 件分の同期再確認を、check-all のキャッシュへマージする。 */
 export function replaceExternalUpdateStatus(
   source: string,
   status: SourceUpdateStatus
@@ -143,7 +143,6 @@ export function replaceExternalUpdateStatus(
   };
 }
 
-/** source へ新しい skill を入れたときだけ、その source を未確認へ戻す。 */
 export function invalidateExternalUpdateStatus(source: string): void {
   const statuses = copyStatuses(snapshot.updateStatusBySource);
   delete statuses[source];
