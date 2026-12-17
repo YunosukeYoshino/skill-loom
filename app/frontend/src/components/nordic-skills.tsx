@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode, type RefObject } from "react";
 import { api } from "@/api/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -17,8 +17,7 @@ import {
   useNordicSkillInspector,
 } from "./nordic-skill-list";
 import { NordicSkillState } from "./nordic-skill-state";
-
-const PAGE_SIZE = 9;
+import { catalogWindow, initialProgress } from "./catalog-window";
 
 type Props = {
   rows: SkillRow[];
@@ -27,6 +26,7 @@ type Props = {
   onBulkOff?: () => void;
   hasManagedActive?: boolean;
   busy?: boolean;
+  presets: ReactNode;
 };
 
 export function NordicSkills({
@@ -36,6 +36,7 @@ export function NordicSkills({
   onBulkOff,
   hasManagedActive,
   busy,
+  presets,
 }: Props) {
   const t = useT();
   const { settings } = useUiSettings();
@@ -44,21 +45,11 @@ export function NordicSkills({
   const metadata = useWorkbenchMetadata().data;
   const all = useMemo(() => [...rows, ...archivedRows], [rows, archivedRows]);
   const { initial, states, setChanges, dirty } = useProjectionChanges(all);
-  const catalog = useCatalogPage(all, initial);
-  const {
-    descending,
-    setDescending,
-    current,
-    pages,
-    start,
-    setPage,
-    filtered,
-    visible,
-  } = catalog;
   const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
+  const catalog = useCatalog(all, initial, selectedName);
+  const { descending, setDescending, filtered, visible, selected, loadMore } =
+    catalog;
   const [closed, setClosed] = useState(false);
-  const selected =
-    visible.find((row) => row.name === selectedName) ?? visible[0];
   function renderState(row: SkillRow, detail = false) {
     return (
       <NordicSkillState
@@ -76,29 +67,31 @@ export function NordicSkills({
 
   function renderBulkOff() {
     return onBulkOff ? (
-      <details className="m-5 text-xs text-[var(--muted)]">
+      <details name="global-tools">
         <summary className="cursor-pointer">
           {l("一括操作", "Bulk actions")}
         </summary>
-        <Button
-          disabled={busy || !hasManagedActive}
-          onClick={async () => {
-            if (
-              await confirm({
-                title: l("すべて Off にする", "Turn all skills off"),
-                body: l(
-                  "管理対象の Active スキルをすべて Off にします。",
-                  "Turn all managed active skills off."
-                ),
-                confirmLabel: l("すべて Off", "Turn all off"),
-                tone: "danger",
-              })
-            )
-              onBulkOff();
-          }}
-        >
-          {l("すべて Off", "Turn all off")}
-        </Button>
+        <div className="catalog-tool-panel">
+          <Button
+            disabled={busy || !hasManagedActive}
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: l("すべて Off にする", "Turn all skills off"),
+                  body: l(
+                    "管理対象の Active スキルをすべて Off にします。",
+                    "Turn all managed active skills off."
+                  ),
+                  confirmLabel: l("すべて Off", "Turn all off"),
+                  tone: "danger",
+                })
+              )
+                onBulkOff();
+            }}
+          >
+            {l("すべて Off", "Turn all off")}
+          </Button>
+        </div>
       </details>
     ) : null;
   }
@@ -107,31 +100,19 @@ export function NordicSkills({
     return (
       <>
         {filtered.length > 0 && (
-          <div className="catalog-pager">
-            <span>
-              {start + 1}–{start + visible.length} {l("/", "of")}{" "}
-              {filtered.length}
+          <div className="catalog-progress">
+            <span role="status">
+              {visible.length} {l("/", "of")} {filtered.length}
             </span>
-            {l(
-              `${current + 1} / ${pages} ページ`,
-              `Page ${current + 1} of ${pages}`
+            {loadMore && (
+              <button
+                type="button"
+                ref={(node) => observeMore(node, loadMore, inspectorRef)}
+                onClick={loadMore}
+              >
+                {l("もっと見る", "Load more")}
+              </button>
             )}
-            <button
-              type="button"
-              disabled={!current}
-              aria-label={l("前へ", "Previous page")}
-              onClick={() => setPage(current - 1)}
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              disabled={current + 1 >= pages}
-              aria-label={l("次へ", "Next page")}
-              onClick={() => setPage(current + 1)}
-            >
-              ›
-            </button>
           </div>
         )}
         {!filtered.length ? (
@@ -155,6 +136,17 @@ export function NordicSkills({
   }
   return (
     <>
+      <div
+        className="catalog-tools"
+        aria-label={l("Global 操作", "Global actions")}
+        role="group"
+      >
+        {renderBulkOff()}
+        <details name="global-tools">
+          <summary>{t("preset.title")}</summary>
+          <div className="catalog-tool-panel">{presets}</div>
+        </details>
+      </div>
       <CatalogFilters catalog={catalog} all={all} states={initial} l={l} />
       <form
         id="global-projection"
@@ -172,10 +164,7 @@ export function NordicSkills({
               skillLabel={
                 <button
                   type="button"
-                  onClick={() => {
-                    setDescending(!descending);
-                    setPage(0);
-                  }}
+                  onClick={() => setDescending(!descending)}
                 >
                   {l("スキル", "SKILL")} {descending ? "↓" : "↑"}
                 </button>
@@ -185,7 +174,10 @@ export function NordicSkills({
                 setClosed(false);
                 selectSkill(name);
                 if (window.matchMedia("(max-width:1079px)").matches)
-                  requestAnimationFrame(() => inspectorRef.current?.focus());
+                  requestAnimationFrame(() => {
+                    inspectorRef.current?.focus({ preventScroll: true });
+                    inspectorRef.current?.scrollIntoView({ block: "start" });
+                  });
               }}
               state={(row) => states[row.name]}
               columns={[
@@ -237,7 +229,6 @@ export function NordicSkills({
           )}
         </div>
       </form>
-      {renderBulkOff()}
       <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
     </>
   );
@@ -249,12 +240,12 @@ function CatalogFilters({
   states,
   l,
 }: {
-  catalog: ReturnType<typeof useCatalogPage>;
+  catalog: ReturnType<typeof useCatalog>;
   all: SkillRow[];
   states: Record<string, Tristate>;
   l: (ja: string, en: string) => string;
 }) {
-  const { tab, setTab, source, setSource, setPage } = catalog;
+  const { tab, setTab, source, setSource } = catalog;
   const tabCounts = projectionTabCounts(all, states);
   const t = useT();
   return (
@@ -267,10 +258,7 @@ function CatalogFilters({
           key={value}
           type="button"
           aria-pressed={tab === value}
-          onClick={() => {
-            setTab(value);
-            setPage(0);
-          }}
+          onClick={() => setTab(value)}
         >
           {t(`tristate.${value}`)} {tabCounts[value]}
         </button>
@@ -292,10 +280,7 @@ function CatalogFilters({
         <select
           aria-label={l("ソースで絞り込み", "Filter by source")}
           value={source}
-          onChange={(e) => {
-            setSource(e.target.value);
-            setPage(0);
-          }}
+          onChange={(e) => setSource(e.target.value)}
         >
           <option value="">{l("全ソース", "All sources")}</option>
           {Array.from(new Set(all.map((row) => row.source))).map((kind) => (
@@ -328,30 +313,53 @@ function useProjectionChanges(all: SkillRow[]) {
   return { initial, states, setChanges, dirty };
 }
 
-function useCatalogPage(all: SkillRow[], states: Record<string, Tristate>) {
+function observeMore(
+  node: HTMLButtonElement | null,
+  loadMore: () => void,
+  inspectorRef: RefObject<HTMLElement | null>
+) {
+  if (!node || typeof IntersectionObserver === "undefined") return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (
+        window.matchMedia("(max-width:1079px)").matches &&
+        inspectorRef.current?.contains(document.activeElement) &&
+        inspectorRef.current.getBoundingClientRect().top < window.innerHeight
+      )
+        return;
+      if (entries.some((entry) => entry.isIntersecting)) loadMore();
+    },
+    { rootMargin: "0px 0px 400px" }
+  );
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
+function useCatalog(
+  all: SkillRow[],
+  states: Record<string, Tristate>,
+  selectedName?: string
+) {
   const [filter] = useLoomFilter();
   const [tab, setTab] = useState<"all" | Tristate>("all");
 
   const [source, setSource] = useState("");
   const [descending, setDescending] = useState(false);
-  const [page, setPage] = useState(0);
-
-  const [lastFilter, setLastFilter] = useState(filter);
   if (source && !all.some((row) => row.source === source)) {
     setSource("");
-    setPage(0);
-  }
-  if (filter !== lastFilter) {
-    setLastFilter(filter);
-    setPage(0);
   }
   const filtered = filterProjectionRows(all, states, tab, filter)
     .filter((row) => !source || source === row.source)
     .sort((a, b) => a.name.localeCompare(b.name) * (descending ? -1 : 1));
-  const pages = Math.ceil(filtered.length / PAGE_SIZE);
-  const current = Math.max(0, Math.min(page, pages - 1));
-  const start = current * PAGE_SIZE;
-  const visible = filtered.slice(start, start + PAGE_SIZE);
+  const query = JSON.stringify([filter, tab, source, descending]);
+  const [previous, setProgress] = useState(() => initialProgress(query));
+  const { progress, selected, visible, hasMore, advance } = catalogWindow(
+    filtered,
+    selectedName,
+    query,
+    previous
+  );
+  if (progress !== previous) setProgress(progress);
   return {
     tab,
     setTab,
@@ -359,10 +367,8 @@ function useCatalogPage(all: SkillRow[], states: Record<string, Tristate>) {
     setSource,
     descending,
     setDescending,
-    current,
-    pages,
-    start,
-    setPage,
+    selected,
+    loadMore: hasMore ? () => setProgress(advance) : undefined,
     filtered,
     visible,
   };
