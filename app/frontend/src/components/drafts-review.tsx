@@ -1,7 +1,7 @@
 import { useState, type RefObject } from "react";
 import type { SkillRow } from "@shared/api-types";
 import { useT, useUiSettings } from "@/settings/react";
-import { filterSelection, useLoomFilter } from "./lists";
+import { filterSelection, SearchField, useLoomFilter } from "./lists";
 import { DraftPreview } from "./draft-preview";
 import { NordicSkillList, useNordicSkillInspector } from "./nordic-skill-list";
 import { Button, pendingLabel } from "./ui";
@@ -26,7 +26,7 @@ export const DraftsReview = ({
     settings.locale === "ja" ? ja : en;
   const [checked, setChecked] = useState<string[]>([]);
   const checkedNames = new Set(checked);
-  const [filter] = useLoomFilter();
+  const [filter, setFilter] = useLoomFilter();
   const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
   const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => checkedNames.has(name));
@@ -36,6 +36,9 @@ export const DraftsReview = ({
 
   return (
     <div className="drafts-review" aria-busy={busy}>
+      <div className="mb-4 flex min-w-0 md:hidden">
+        <SearchField value={filter} onChange={setFilter} />
+      </div>
       <DraftToolbar
         checked={checked}
         busy={busy}
