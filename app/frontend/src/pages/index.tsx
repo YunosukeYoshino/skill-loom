@@ -1291,7 +1291,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     <WorkbenchShell
       title={t(catalog ? "global.catalogTitle" : "global.title")}
       screen={catalog ? undefined : "global"}
-      drawerPlacement="footer"
       overline={
         catalog ? t("global.catalogOverline") : t("global.projectionOverline")
       }
@@ -1339,35 +1338,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               <span aria-hidden>＋</span>
               {t("global.addSkills")}
             </Button>
-          </>
-        ) : undefined
-      }
-      drawer={
-        !catalog ? (
-          <>
-            {data.customUpdatesChecked ? (
-              <CustomUpdatesPanel
-                items={data.customUpdatable || []}
-                busy={customBusy}
-                onUpdateOne={(name) => updateCustomOne.mutate(name)}
-                onUpdateAll={() => updateCustomAll.mutate()}
-              />
-            ) : null}
-            <PresetsPanel
-              presets={data.presets || []}
-              hasPrevious={!!data.hasPreviousPreset}
-              busy={listBusy}
-              preview={presetPreview}
-              onApplyRequest={(name) => presetApplyPreview.mutate(name)}
-              onRestoreRequest={() => presetRestorePreview.mutate()}
-              onOverwriteSave={(name) =>
-                presetSave.mutate({ name, overwrite: true })
-              }
-              onSaveAsNew={(name) =>
-                presetSave.mutate({ name, overwrite: false })
-              }
-              onDelete={(name) => presetDelete.mutate(name)}
-            />
           </>
         ) : undefined
       }
@@ -1423,6 +1393,33 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
           hasManagedActive={!!data.hasManagedActive}
           onApply={(states) => apply.mutate(states)}
           onBulkOff={() => bulkOff.mutate()}
+          presets={
+            <>
+              {data.customUpdatesChecked ? (
+                <CustomUpdatesPanel
+                  items={data.customUpdatable || []}
+                  busy={customBusy}
+                  onUpdateOne={(name) => updateCustomOne.mutate(name)}
+                  onUpdateAll={() => updateCustomAll.mutate()}
+                />
+              ) : null}
+              <PresetsPanel
+                presets={data.presets || []}
+                hasPrevious={!!data.hasPreviousPreset}
+                busy={listBusy}
+                preview={presetPreview}
+                onApplyRequest={(name) => presetApplyPreview.mutate(name)}
+                onRestoreRequest={() => presetRestorePreview.mutate()}
+                onOverwriteSave={(name) =>
+                  presetSave.mutate({ name, overwrite: true })
+                }
+                onSaveAsNew={(name) =>
+                  presetSave.mutate({ name, overwrite: false })
+                }
+                onDelete={(name) => presetDelete.mutate(name)}
+              />
+            </>
+          }
         />
       )}
       <AddSkillsDialog
