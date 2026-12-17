@@ -1,0 +1,149 @@
+.nordic-sources {
+  --ink: #18202e;
+  --muted: #59677b;
+  --border: #dde3eb;
+  --accent: #135fce;
+  --font-body: "Instrument Sans Variable", sans-serif;
+  --font-display: "Fraunces Variable", serif;
+  background: #f4f6f9;
+}
+.nordic-sources .workbench-brand {
+  font: 550 24px/34px var(--font-display);
+  letter-spacing: -1px;
+}
+.nordic-sources .workbench-header h1 {
+  font: 500 32px/45px var(--font-display);
+  letter-spacing: -1px;
+}
+.nordic-sources .workbench-inspector {
+  padding: 0;
+  background: #fff;
+}
+.nordic-sources .workbench-inspector > .external-source-inspector {
+  padding: 28px;
+  background: #fff;
+}
+.external-source-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 0;
+}
+.external-eyebrow {
+  font: 500 11px/16px var(--font-mono);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #59677b;
+}
+.external-source-inspector h2 {
+  font: 500 22px/30px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.external-source-description {
+  color: #59677b;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.external-source-inspector dl {
+  margin: 12px 0;
+  padding: 20px 0;
+  border-block: 1px solid #dde3eb;
+}
+.external-source-inspector dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 8px 0;
+}
+.external-source-inspector dt {
+  color: #59677b;
+}
+.external-source-inspector dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.external-source-select {
+  text-align: left;
+  min-height: 44px;
+  cursor: pointer;
+}
+.nordic-sources .nordic-table strong {
+  font: 500 14px/21px var(--font-mono);
+}
+.nordic-sources .nordic-table .refined-row[data-selected="true"] {
+  background: #e6efff;
+}
+.nordic-sources .nordic-table .refined-row td {
+  border-bottom-color: #dde3eb;
+}
+.nordic-sources .nordic-link {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.nordic-sources .nordic-link:hover {
+  background: #f4f6f9;
+  border-color: #b1bdce;
+}
+.nordic-sources .nordic-source-card {
+  box-shadow: none;
+  border: 1px solid #dde3eb;
+  border-radius: 8px;
+}
+.nordic-sources .nordic-source-card strong {
+  font-family: var(--font-mono);
+}
+.external-installed-list {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 24px;
+}
+.external-installed-row {
+  padding: 20px 24px;
+}
+@media (min-width: 1100px) {
+  .nordic-sources .workbench-body.has-drawer {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  }
+  .nordic-sources .has-drawer .nordic-table th,
+  .nordic-sources .has-drawer .nordic-table td {
+    padding-inline: 14px;
+  }
+  .nordic-sources .has-drawer .nordic-table th:first-child {
+    width: 42%;
+  }
+  .nordic-sources .has-drawer .nordic-table th:last-child {
+    width: 22%;
+  }
+}
+@media (max-width: 767px) {
+  .nordic-sources .nordic-table {
+    min-width: 0;
+  }
+  .nordic-sources .nordic-table th,
+  .nordic-sources .nordic-table td {
+    padding: 12px 8px;
+    overflow-wrap: anywhere;
+  }
+  .nordic-sources .nordic-table th:nth-child(3),
+  .nordic-sources .nordic-table td:nth-child(3) {
+    display: none;
+  }
+  .nordic-sources .nordic-table th:first-child {
+    width: 50%;
+  }
+  .nordic-sources .nordic-table th:nth-child(2) {
+    width: 20%;
+  }
+  .nordic-sources .nordic-table th:last-child {
+    width: 30%;
+  }
+  .nordic-sources .nordic-tabs {
+    flex-wrap: wrap;
+  }
+  .nordic-sources .nordic-tabs small {
+    order: 1;
+    width: 100%;
+    margin-left: 0;
+  }
+}

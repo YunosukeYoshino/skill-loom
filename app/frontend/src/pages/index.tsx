@@ -20,6 +20,8 @@ import {
   type Translator,
 } from "@/api/messages";
 import { NordicSkills } from "@/components/nordic-skills";
+import { ExternalSourceInspector } from "@/components/external-source-inspector";
+import "../styles/external-sources.css";
 import type {
   ApiMessage,
   CustomUpdatable,
@@ -1544,6 +1546,7 @@ export function ExternalPreviewPage({
       title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
       current={deck ? `project:${deck}` : "global"}
+      screen="sources"
       decks={data.decks}
       searchable
     >
@@ -1686,7 +1689,8 @@ function SelectableSkills({
           {filtered.map((row) => (
             <div
               key={row.name}
-              className="loom-row flex gap-3 px-3 py-2.5 hover:bg-[var(--color-paper-2)]"
+              className="refined-row flex gap-3 px-3 py-2.5"
+              data-selected={selected.includes(row.name)}
             >
               <label className="flex min-h-10 min-w-10 cursor-pointer justify-center pt-1">
                 <input
@@ -2226,15 +2230,22 @@ function SourceTableRow({
   l,
   busy,
   onPull,
-}: SourceItemProps) {
+  selected,
+  onSelect,
+}: SourceItemProps & { selected: boolean; onSelect: () => void }) {
   const t = useT();
   const [rowRef, visible] = useInViewport<HTMLTableRowElement>();
   return (
-    <tr ref={rowRef}>
+    <tr ref={rowRef} className="refined-row" data-selected={selected}>
       <td className="relative pr-10">
-        <Link to="/external-sources/$source" params={{ source: src.source }}>
+        <button
+          type="button"
+          className="external-source-select"
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
           <strong>{src.source}</strong>
-        </Link>
+        </button>
         <small className="nordic-source-sha mono">
           <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
         </small>
@@ -2298,6 +2309,7 @@ export function ExternalSourcesPage() {
   };
   const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
   const [addOpen, setAddOpen] = useState(false);
+  const [selectedSource, setSelectedSource] = useState("");
   const pinsQuery = useSourcePins();
   const [syncs, setSyncs] = useState<
     { source?: string; message: ApiMessage; at: number }[]
@@ -2411,6 +2423,8 @@ export function ExternalSourcesPage() {
     checkAll.isPending || data.checkAll?.status === "running";
   const busy = checkAllRunning || updateAll.isPending;
   const lastSyncAt = syncs[0]?.at ?? data.checkAll?.lastFinishedAt;
+  const inspectedSource =
+    visible.find((source) => source.source === selectedSource) ?? visible[0];
   return (
     <WorkbenchShell
       title={t("sources.title")}
@@ -2422,6 +2436,19 @@ export function ExternalSourcesPage() {
         skills: data.sources.reduce((sum, src) => sum + src.skills.length, 0),
       })}
       searchable
+      drawer={
+        viewMode === "list" && inspectedSource ? (
+          <ExternalSourceInspector
+            source={inspectedSource}
+            status={sourceStatusText(
+              t,
+              inspectedSource,
+              settings.pinnedSources.includes(inspectedSource.source)
+            )}
+          />
+        ) : undefined
+      }
+      drawerPlacement="aside"
       actions={
         <>
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
@@ -2530,6 +2557,8 @@ export function ExternalSourcesPage() {
               {visible.map((src) => (
                 <SourceTableRow
                   key={src.source}
+                  selected={src.source === inspectedSource?.source}
+                  onSelect={() => setSelectedSource(src.source)}
                   src={src}
                   pinned={settings.pinnedSources.includes(src.source)}
                   pinsQuery={pinsQuery}
@@ -2780,6 +2809,7 @@ function ExternalSourceDetailView({
       title={data.source}
       overline={t("detail.overline", { source })}
       current="external-sources"
+      screen="sources"
       decks={data.decks}
     >
       <ExternalSourceDetailStatus
@@ -2792,7 +2822,7 @@ function ExternalSourceDetailView({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Link
           to="/external-sources"
-          className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
+          className="refined-button refined-button-secondary"
         >
           {t("detail.back")}
         </Link>
@@ -2824,7 +2854,7 @@ function ExternalSourceDetailView({
         busy={detailBusy}
         onApply={applyGlobal.mutate}
       />
-      <BusyRegion busy={detailBusy} className="mb-4 grid gap-3">
+      <BusyRegion busy={detailBusy} className="external-installed-list">
         {data.installed.map((skill) => (
           <InstalledExternalCard
             key={skill.name}
@@ -2969,7 +2999,7 @@ function InstalledExternalCard({
   const t = useT();
   const confirm = useConfirm();
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3">
+    <div className="refined-row external-installed-row">
       <div className="mb-1 flex flex-wrap items-center gap-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
