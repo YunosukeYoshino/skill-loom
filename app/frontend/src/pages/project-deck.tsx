@@ -108,6 +108,8 @@ const DeckEditor = ({
             <Link
               to="/project-decks/$deckName"
               params={{ deckName }}
+              search={{ catalog: undefined }}
+              activeOptions={{ explicitUndefined: true }}
               aria-current={!catalog ? "page" : undefined}
             >
               {l("デッキのスキル", "Deck skills")}{" "}
