@@ -270,6 +270,38 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
     expect((await app.request(`/api/skill?${withSource}`)).status).toBe(400);
   });
 
+  test("a draft reference never reaches another skill's saved state", async () => {
+    const fork = await post("fork");
+    const draft = "drafts/skills/aaa/alpha";
+    mkdirSync(join(catalog, draft), { recursive: true });
+    writeFileSync(
+      join(catalog, draft, "SKILL.md"),
+      "---\nname: alpha\n---\n# Draft\n"
+    );
+    const returned = await app.request(
+      `/api/skill?${new URLSearchParams((await view()).ref)}`
+    );
+    expect(returned.status, await returned.clone().text()).toBe(200);
+
+    const draftRef = { name: "alpha", draft };
+    const draftView = await app.request(
+      `/api/skill?${new URLSearchParams({ ...draftRef, version: "work" })}`
+    );
+    expect(draftView.status).toBe(409);
+    const draftSave = await app.request("/api/skill/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ref: draftRef,
+        path: "SKILL.md",
+        content: "overwritten\n",
+        revision: fork.revision,
+      }),
+    });
+    expect(draftSave.status).toBe(409);
+    expect((await view("work")).content).toBe(raw);
+  });
+
   test("draft previews retain input and symlink boundaries", async () => {
     for (const name of ["unknown", "alpha%5Cescape", "alpha%2Fescape"]) {
       const response = await app.request(

@@ -75,7 +75,8 @@ function assertSameRef(stored: SkillRef, requested: SkillRef): void {
     (requested.source && stored.source !== requested.source) ||
     (requested.skillPath &&
       stored.skillPath &&
-      stored.skillPath !== requested.skillPath)
+      stored.skillPath !== requested.skillPath) ||
+    stored.draft !== requested.draft
   )
     throw new SkillWorkspaceConflict(
       "A different source or skill path owns this saved state"
@@ -413,7 +414,7 @@ function draftSkillSource(ref: SkillRef): ResolvedSkill | undefined {
   const [draft] = drafts;
   if (!draft) return undefined;
   return {
-    ref: { ...ref, draft: draft.repoPath },
+    ref,
     kind: "draft",
     root: resolveCatalogPath(draft.repoPath),
   };

@@ -187,6 +187,9 @@ describe("drafts", () => {
       await screen.getByRole("link", "Open workspace").tap();
 
       await expect(
+        screen.getByRole("heading", "draft-one/SKILL.md")
+      ).toBeVisible();
+      await expect(
         screen.getByText("Use draft-one in end-to-end tests.")
       ).toBeVisible();
       await expect(screen.getByRole("heading", "Twin in zzz")).toBeHidden();
