@@ -103,4 +103,71 @@ describe("drafts", () => {
     await expect(screen.getByRole("checkbox", "draft-one")).toBeHidden();
     await expect(details.getByRole("heading", "draft-two")).toBeVisible();
   });
+
+  describe("with a same-named draft in another category", () => {
+    test.beforeEach(async ({ app, screen }) => {
+      const dir = join(
+        sandbox,
+        "catalog",
+        "drafts",
+        "skills",
+        "zzz",
+        "draft-one"
+      );
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        "---\nname: draft-one\ndescription: E2E twin draft\n---\n\n# Twin in zzz\n"
+      );
+      await app.open("/drafts");
+      await screen.getByText("E2E twin draft").waitFor();
+    });
+
+    const lockedRepoPath = (): string | undefined =>
+      JSON.parse(
+        readFileSync(join(sandbox, "catalog", "skills.lock.json"), "utf8")
+      ).custom.skills["draft-one"]?.repoPath;
+
+    test("previews the draft whose row was selected", async ({ screen }) => {
+      const twinRow = screen
+        .getByRole("row")
+        .filter({ has: screen.getByText("zzz") });
+      await twinRow.getByRole("button", "draft-one").tap();
+
+      await expect(screen.getByRole("heading", "Twin in zzz")).toBeVisible();
+      await expect(
+        screen
+          .getByRole("complementary", "Draft details")
+          .getByText("skills/zzz/draft-one")
+      ).toBeVisible();
+    });
+
+    test("checks only the row that was clicked", async ({ screen }) => {
+      const rowIn = (category: string) =>
+        screen.getByRole("row").filter({ has: screen.getByText(category) });
+      await rowIn("zzz").getByRole("checkbox").check();
+
+      await expect(rowIn("zzz").getByRole("checkbox")).toBeChecked();
+      await expect(rowIn("ideas").getByRole("checkbox")).not.toBeChecked();
+    });
+
+    test("promotes the previewed draft", async ({ screen }) => {
+      await screen
+        .getByRole("row")
+        .filter({ has: screen.getByText("ideas") })
+        .getByRole("button", "draft-one")
+        .tap();
+      await screen
+        .getByRole("group", "Promote this draft")
+        .getByRole("button", "Promote draft")
+        .tap();
+
+      await expect.poll(lockedRepoPath).toBe("skills/ideas/draft-one");
+      expect(
+        existsSync(
+          join(sandbox, "catalog", "drafts", "skills", "zzz", "draft-one")
+        )
+      ).toBe(true);
+    });
+  });
 });
