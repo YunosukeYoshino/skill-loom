@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import { describe, sandbox, test } from "./fixtures.ts";
@@ -75,5 +75,32 @@ describe("drafts", () => {
     await expect.poll(lockedCustomSkills).toContain("draft-one");
     await expect(screen.getByRole("checkbox", "draft-one")).toBeHidden();
     expect(existsSync(join(sandbox, "active", "draft-one"))).toBe(false);
+  });
+
+  test("keeps the inspected draft after promoting another draft", async ({
+    app,
+    screen,
+  }) => {
+    for (const name of ["draft-two", "draft-three"]) {
+      const dir = join(sandbox, "catalog", "drafts", "skills", "ideas", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        `---\nname: ${name}\ndescription: E2E draft ${name}\n---\n\n# ${name}\n`
+      );
+    }
+    await app.open("/drafts");
+    await screen.getByRole("button", "draft-two").tap();
+    const details = screen.getByRole("complementary", "Draft details");
+    await expect(details.getByRole("heading", "draft-two")).toBeVisible();
+
+    await screen.getByRole("checkbox", "draft-one").check();
+    await screen
+      .getByRole("group", "Bulk actions")
+      .getByRole("button", "Promote draft")
+      .tap();
+
+    await expect(screen.getByRole("checkbox", "draft-one")).toBeHidden();
+    await expect(details.getByRole("heading", "draft-two")).toBeVisible();
   });
 });

@@ -3133,7 +3133,6 @@ export function DraftsPage() {
           </div>
         ) : null}
         <DraftsReview
-          key={data.rows.map((row) => row.name).join("\0")}
           rows={data.rows}
           busy={run.isPending}
           onPromote={(skills) => run.mutate({ action: "promote", skills })}

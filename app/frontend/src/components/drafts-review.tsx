@@ -25,7 +25,9 @@ export const DraftsReview = ({
   const { settings } = useUiSettings();
   const localize = (ja: string, en: string) =>
     settings.locale === "ja" ? ja : en;
-  const [checked, setChecked] = useState<string[]>([]);
+  const [checkedState, setChecked] = useState<string[]>([]);
+  const rowNames = new Set(rows.map((row) => row.name));
+  const checked = checkedState.filter((name) => rowNames.has(name));
   const checkedNames = new Set(checked);
   const [filter, setFilter] = useLoomFilter();
   const [, setUrlSearch] = useListViewSearch();
@@ -54,14 +56,10 @@ export const DraftsReview = ({
         allSelected={allFilteredSelected}
         someSelected={someFilteredSelected}
         onSelectAll={() =>
-          setChecked((current) =>
-            Array.from(new Set([...current, ...filteredNames]))
-          )
+          setChecked(Array.from(new Set([...checked, ...filteredNames])))
         }
         onClearAll={() =>
-          setChecked((current) =>
-            current.filter((name) => !filteredNameSet.has(name))
-          )
+          setChecked(checked.filter((name) => !filteredNameSet.has(name)))
         }
         onPromote={onPromote}
         onInstall={onInstall}
@@ -82,10 +80,10 @@ export const DraftsReview = ({
                   disabled={busy}
                   checked={checkedNames.has(row.name)}
                   onChange={(event) =>
-                    setChecked((current) =>
+                    setChecked(
                       event.target.checked
-                        ? [...current, row.name]
-                        : current.filter((name) => name !== row.name)
+                        ? [...checked, row.name]
+                        : checked.filter((name) => name !== row.name)
                     )
                   }
                 />
