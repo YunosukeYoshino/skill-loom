@@ -140,6 +140,7 @@ function validateUpstreamStatus(status: SkillUpstreamStatus): void {
 }
 
 function readTracking(ref: SkillRef): Tracking | undefined {
+  if (ref.draft) return undefined;
   const data = readState<Tracking>(`tracking/${ref.name}.json`);
   if (!data) return undefined;
   data.ref = checkedRef(data.ref);
@@ -150,6 +151,7 @@ function readTracking(ref: SkillRef): Tracking | undefined {
 }
 
 function readSourceSnapshot(ref: SkillRef): SourceSnapshot | undefined {
+  if (ref.draft) return undefined;
   const saved = readState<SourceSnapshot>(
     `source-snapshots/${ref.name}/snapshot.json`
   );
@@ -743,7 +745,7 @@ export async function viewSkill(
     !["source", "upstream", "work", "installed", "baseline"].includes(version)
   )
     throw new ValueError("Version is not available");
-  const workspace = loadSkillWorkspace(ref.name);
+  const workspace = ref.draft ? undefined : loadSkillWorkspace(ref.name);
   if (workspace) assertSameRef(workspace.ref, ref);
   const local =
     version === "work" && workspace

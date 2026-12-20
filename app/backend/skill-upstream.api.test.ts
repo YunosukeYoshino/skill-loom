@@ -273,11 +273,9 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
   test("a draft reference never reaches another skill's saved state", async () => {
     const fork = await post("fork");
     const draft = "drafts/skills/aaa/alpha";
+    const draftContent = "---\nname: alpha\n---\n# Draft\n";
     mkdirSync(join(catalog, draft), { recursive: true });
-    writeFileSync(
-      join(catalog, draft, "SKILL.md"),
-      "---\nname: alpha\n---\n# Draft\n"
-    );
+    writeFileSync(join(catalog, draft, "SKILL.md"), draftContent);
     const returned = await app.request(
       `/api/skill?${new URLSearchParams((await view()).ref)}`
     );
@@ -285,9 +283,18 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
 
     const draftRef = { name: "alpha", draft };
     const draftView = await app.request(
+      `/api/skill?${new URLSearchParams(draftRef)}`
+    );
+    expect(draftView.status, await draftView.clone().text()).toBe(200);
+    expect(await draftView.json()).toMatchObject({
+      kind: "draft",
+      content: draftContent,
+      versions: ["source"],
+    });
+    const draftWork = await app.request(
       `/api/skill?${new URLSearchParams({ ...draftRef, version: "work" })}`
     );
-    expect(draftView.status).toBe(409);
+    expect(draftWork.status).toBe(400);
     const draftSave = await app.request("/api/skill/save", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
