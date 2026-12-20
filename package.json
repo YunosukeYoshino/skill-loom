@@ -20,7 +20,7 @@
   "scripts": {
     "prepare": "husky",
     "typecheck": "bunx tsc --noEmit -p tsconfig.json && bun run --cwd app/frontend typecheck",
-    "test": "bun test app/backend/ app/frontend/src/ && bash tests/test-skill-loom.sh",
+    "test": "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bun test app/backend/ app/frontend/src/ && bash tests/test-skill-loom.sh",
     "test:deletion-safety": "bun test app/backend/deletion-safety.test.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
