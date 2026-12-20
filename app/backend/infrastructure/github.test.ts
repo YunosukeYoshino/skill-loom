@@ -199,18 +199,43 @@ describe("findCliSkillMdPaths", () => {
   });
 });
 
+function withEnv(
+  overrides: Record<string, string | undefined>,
+  fn: () => void
+) {
+  const previous = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(overrides)) {
+    previous.set(key, process.env[key]);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    fn();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+function quoteSh(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 describe("externalSkillCandidates", () => {
   test("HTTPS clone はユーザー Git config の URL rewrite を打ち消す", () => {
     const bin = join(sandbox, "bin");
     mkdirSync(bin);
     const capture = join(sandbox, "git-args.txt");
+    const quotedCapture = quoteSh(capture);
     const git = join(bin, "git");
     const script =
       "#!/bin/sh\n" +
-      `: > ${JSON.stringify(capture)}\n` +
+      `: > ${quotedCapture}\n` +
       'repo=""\n' +
       'for arg in "$@"; do\n' +
-      `printf '%s\\n' "$arg" >> ${JSON.stringify(capture)}\n` +
+      `printf '%s\\n' "$arg" >> ${quotedCapture}\n` +
       'repo="$arg"\n' +
       "done\n" +
       'mkdir -p "$repo/skills/alpha"\n' +
@@ -223,21 +248,75 @@ describe("externalSkillCandidates", () => {
     writeFileSync(git, script);
     chmodSync(git, 0o755);
 
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${bin}:${originalPath ?? ""}`;
-    try {
-      const candidates = externalSkillCandidates("owner/repo");
-      expect(candidates.map((candidate) => candidate.name)).toEqual(["alpha"]);
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    withEnv(
+      {
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        MY_SKILLS_EXTERNAL_CANDIDATES_FILE: undefined,
+      },
+      () => {
+        const candidates = externalSkillCandidates("owner/repo");
+        expect(candidates.map((candidate) => candidate.name)).toEqual([
+          "alpha",
+        ]);
+      }
+    );
 
     const cloneUrl = "https://github.com/owner/repo.git";
-    const args = readFileSync(capture, "utf8").split("\n");
-    const rewriteIndex = args.indexOf(`url.${cloneUrl}.insteadOf=${cloneUrl}`);
+    const noRewriteUrl = "skill-loom-https://github.com/owner/repo.git";
+    const args = readFileSync(capture, "utf8").trimEnd().split("\n");
+    const cloneIndex = args.indexOf("clone");
+    const rewriteIndex = args.indexOf(
+      `url.${cloneUrl}.insteadOf=${noRewriteUrl}`
+    );
+    expect(cloneIndex).toBeGreaterThan(-1);
     expect(rewriteIndex).toBeGreaterThan(-1);
+    expect(rewriteIndex).toBeLessThan(cloneIndex);
     expect(args[rewriteIndex - 1]).toBe("-c");
-    expect(args.filter((arg) => arg === cloneUrl)).toHaveLength(1);
+    expect(args.filter((arg) => arg === noRewriteUrl)).toHaveLength(1);
+    expect(args.filter((arg) => arg === cloneUrl)).toHaveLength(0);
+  });
+
+  test("完全一致の url.insteadOf があっても SSH へ書き換えられず HTTPS として扱う", () => {
+    const home = join(sandbox, "home");
+    mkdirSync(home);
+    const gitconfig = join(home, ".gitconfig");
+    writeFileSync(
+      gitconfig,
+      [
+        '[url "git@github.com:"]',
+        "  insteadOf = https://github.com/",
+        '[url "git@github.com:owner/repo.git"]',
+        "  insteadOf = https://github.com/owner/repo.git",
+        "",
+      ].join("\n")
+    );
+
+    let message = "";
+    withEnv(
+      {
+        HOME: home,
+        GIT_CONFIG_GLOBAL: gitconfig,
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        HTTPS_PROXY: "http://127.0.0.1:1",
+        https_proxy: "http://127.0.0.1:1",
+        NO_PROXY: undefined,
+        no_proxy: undefined,
+        MY_SKILLS_EXTERNAL_CANDIDATES_FILE: undefined,
+      },
+      () => {
+        try {
+          externalSkillCandidates("owner/repo");
+        } catch (error) {
+          message = error instanceof Error ? error.message : String(error);
+        }
+      }
+    );
+
+    expect(message).not.toBe("");
+    expect(message).not.toContain("transport 'ssh' not allowed");
+    expect(message).not.toContain("skill-loom-https://");
+    expect(message).toContain("127.0.0.1");
   });
 });
 
