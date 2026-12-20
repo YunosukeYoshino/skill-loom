@@ -213,6 +213,7 @@ export type DraftsPayload = {
   message: ApiMessage;
   decks: string[];
   rows: SkillRow[];
+  /** 確認待ちの draft の source。force 付きでそのまま送り返す。 */
   confirmSelected: string[];
 };
 

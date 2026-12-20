@@ -1645,7 +1645,7 @@ function SelectableSkills({
     );
   }, [rows, presetChecked]);
 
-  const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
+  const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => selected.includes(name));
 
   return (
@@ -1653,10 +1653,10 @@ function SelectableSkills({
       <div className="sticky top-[70px] z-20 mb-2 flex flex-wrap gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] px-2 py-2 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-150">
         <SearchField value={filter} onChange={setFilter} />
         <Button
-          disabled={busy || filteredNames.length === 0 || allFilteredSelected}
+          disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
           onClick={() =>
             setSelected((prev) =>
-              Array.from(new Set([...prev, ...filteredNames]))
+              Array.from(new Set([...prev, ...filteredKeys]))
             )
           }
         >
@@ -1665,7 +1665,7 @@ function SelectableSkills({
         <Button
           disabled={busy || !someFilteredSelected}
           onClick={() => {
-            const remove = new Set(filteredNames);
+            const remove = new Set(filteredKeys);
             setSelected((prev) => prev.filter((name) => !remove.has(name)));
           }}
         >
@@ -3066,8 +3066,8 @@ export function DraftsPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["drafts"], queryFn: () => api.drafts() });
   const run = useMutation({
-    mutationFn: ({ action, skills }: { action: string; skills: string[] }) =>
-      api.draftsAction(action, skills),
+    mutationFn: ({ action, sources }: { action: string; sources: string[] }) =>
+      api.draftsAction(action, sources),
     onSuccess: (data) => qc.setQueryData(["drafts"], data),
     onError: (err) =>
       applyErrorBody(err, (body) => qc.setQueryData(["drafts"], body)),
@@ -3103,7 +3103,7 @@ export function DraftsPage() {
                 onClick={() =>
                   run.mutate({
                     action: "promote-force",
-                    skills: data.confirmSelected,
+                    sources: data.confirmSelected,
                   })
                 }
               >
@@ -3119,7 +3119,7 @@ export function DraftsPage() {
                 onClick={() =>
                   run.mutate({
                     action: "install-force",
-                    skills: data.confirmSelected,
+                    sources: data.confirmSelected,
                   })
                 }
               >
@@ -3135,8 +3135,8 @@ export function DraftsPage() {
         <DraftsReview
           rows={data.rows}
           busy={run.isPending}
-          onPromote={(skills) => run.mutate({ action: "promote", skills })}
-          onInstall={(skills) => run.mutate({ action: "install", skills })}
+          onPromote={(sources) => run.mutate({ action: "promote", sources })}
+          onInstall={(sources) => run.mutate({ action: "install", sources })}
         />
       </WorkbenchShell>
     </div>

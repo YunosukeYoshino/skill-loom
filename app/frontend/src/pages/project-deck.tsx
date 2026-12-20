@@ -298,17 +298,17 @@ const DeckSkillsSelection = ({
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const [filter, setFilter] = useLoomFilter();
-  const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
+  const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => selected.includes(name));
   return (
     <>
       <div className="deck-selection-toolbar">
         <SearchField value={filter} onChange={setFilter} />
         <Button
-          disabled={busy || filteredNames.length === 0 || allFilteredSelected}
+          disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
           onClick={() =>
             setSelected((previous) =>
-              Array.from(new Set([...previous, ...filteredNames]))
+              Array.from(new Set([...previous, ...filteredKeys]))
             )
           }
         >
@@ -318,7 +318,7 @@ const DeckSkillsSelection = ({
           disabled={busy || !someFilteredSelected}
           onClick={() =>
             setSelected((previous) =>
-              previous.filter((name) => !filteredNames.includes(name))
+              previous.filter((name) => !filteredKeys.includes(name))
             )
           }
         >

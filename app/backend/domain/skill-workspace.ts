@@ -635,12 +635,12 @@ function readSkillContent(root: string, file: string) {
 export const viewDraft = (
   name: string,
   repoPath: string
-): DraftSkillPreview => {
+): DraftSkillPreview | undefined => {
   assertSkillName(name);
   const draft = draftSkillCandidates().find(
     (candidate) => candidate.name === name && candidate.repoPath === repoPath
   );
-  if (!draft) throw new ValueError("Draft not found");
+  if (!draft) return undefined;
   const { content, html, truncated } = readSkillContent(
     resolveCatalogPath(draft.repoPath),
     "SKILL.md"

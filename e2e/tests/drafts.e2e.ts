@@ -104,6 +104,45 @@ describe("drafts", () => {
     await expect(details.getByRole("heading", "draft-two")).toBeVisible();
   });
 
+  test("forgets the check of a promoted draft", async ({ app, screen }) => {
+    const writeDraft = (dirName: string, name: string) => {
+      const dir = join(
+        sandbox,
+        "catalog",
+        "drafts",
+        "skills",
+        "ideas",
+        dirName
+      );
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        `---\nname: ${name}\ndescription: E2E draft ${name}\n---\n\n# ${name}\n`
+      );
+    };
+    writeDraft("draft-two", "draft-two");
+    await app.open("/drafts");
+    await screen.getByRole("checkbox", "draft-one").check();
+    await screen
+      .getByRole("group", "Bulk actions")
+      .getByRole("button", "Promote draft")
+      .tap();
+    await screen
+      .getByRole("checkbox", "draft-one")
+      .waitFor({ state: "hidden" });
+    writeDraft("draft-one", "draft-reborn");
+
+    await screen.getByRole("button", "draft-two").tap();
+    await screen
+      .getByRole("group", "Promote this draft")
+      .getByRole("button", "Promote draft")
+      .tap();
+
+    await expect(
+      screen.getByRole("checkbox", "draft-reborn")
+    ).not.toBeChecked();
+  });
+
   describe("with a same-named draft in another category", () => {
     test.beforeEach(async ({ app, screen }) => {
       const dir = join(

@@ -558,7 +558,7 @@ SH
 
   if wait_for_port "$port"; then
     local http_code committed status
-    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" "{\"skills\":[\"$draft_name\"]}")
+    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" "{\"sources\":[\"drafts/skills/engineering/$draft_name\"]}")
     committed=$(git -C "$catalog_dir" show --name-status --format= HEAD)
     status=$(git -C "$catalog_dir" status --short)
 
@@ -602,7 +602,7 @@ fs.writeFileSync(lockFile, JSON.stringify(lock,null,2));
 
   if wait_for_port "$port"; then
     local http_code
-    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"skills":[]}')
+    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"sources":[]}')
 
     [ "$http_code" = "400" ] \
       && pass "test_drafts_action_rejects_bad_requests: empty selection is 400" \
@@ -612,29 +612,29 @@ fs.writeFileSync(lockFile, JSON.stringify(lock,null,2));
       && pass "test_drafts_action_rejects_bad_requests: asks for a selection" \
       || fail "test_drafts_action_rejects_bad_requests: selection message missing"
 
-    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"skills":["no-such-draft"]}')
+    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"sources":["drafts/skills/engineering/no-such-draft"]}')
 
     [ "$http_code" = "400" ] \
       && pass "test_drafts_action_rejects_bad_requests: unknown draft is 400" \
       || fail "test_drafts_action_rejects_bad_requests: unknown draft got HTTP $http_code"
 
-    assert_contains "$(deck_body "$tmp_dir")" "Unknown drafts: no-such-draft" \
+    assert_contains "$(deck_body "$tmp_dir")" "Unknown drafts: drafts/skills/engineering/no-such-draft" \
       && pass "test_drafts_action_rejects_bad_requests: names the unknown draft" \
       || fail "test_drafts_action_rejects_bad_requests: unknown draft message missing"
 
-    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/bogus" '{"skills":["e2e-draft-conflict"]}')
+    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/bogus" '{"sources":["drafts/skills/engineering/e2e-draft-conflict"]}')
 
     [ "$http_code" = "404" ] \
       && pass "test_drafts_action_rejects_bad_requests: unknown action is 404" \
       || fail "test_drafts_action_rejects_bad_requests: unknown action got HTTP $http_code"
 
-    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"skills":["e2e-draft-conflict"]}')
+    http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"sources":["drafts/skills/engineering/e2e-draft-conflict"]}')
 
     [ "$http_code" = "409" ] \
       && pass "test_drafts_action_rejects_bad_requests: already registered draft is 409" \
       || fail "test_drafts_action_rejects_bad_requests: conflict got HTTP $http_code"
 
-    assert_contains "$(deck_body "$tmp_dir")" '"confirmSelected":["e2e-draft-conflict"]' \
+    assert_contains "$(deck_body "$tmp_dir")" '"confirmSelected":["drafts/skills/engineering/e2e-draft-conflict"]' \
       && pass "test_drafts_action_rejects_bad_requests: asks for confirmation" \
       || fail "test_drafts_action_rejects_bad_requests: confirm list missing"
 

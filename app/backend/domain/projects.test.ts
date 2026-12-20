@@ -332,7 +332,9 @@ test("imports a project-only skill as a Draft without changing project or Invent
   expect(existsSync(join(project, ".agents/skill-loom.json"))).toBe(false);
   expect(existsSync(join(root, "runtime/active"))).toBe(false);
   expect(existsSync(join(root, "runtime/lock.json"))).toBe(false);
-  const [, promotedLock] = promoteDrafts(new Set(["local-skill"]));
+  const [, promotedLock] = promoteDrafts(
+    new Set(["drafts/skills/imported/local-skill"])
+  );
   const preview = previewProjectSkill("work", "local-skill", promotedLock);
   expect(preview.requiresConfirmation).toBe(true);
   expect(

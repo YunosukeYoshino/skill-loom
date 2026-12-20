@@ -24,6 +24,7 @@ import {
   draftConflicts,
   draftRows,
   draftSkillCandidates,
+  draftSourcesFor,
   promoteDrafts,
 } from "./drafts";
 import { ValueError } from "./errors";
@@ -64,6 +65,9 @@ function placeDraft(
 function readLock(): Lock {
   return JSON.parse(readFileSync(join(sandbox, "skills.lock.json"), "utf8"));
 }
+
+const sourceOf = (category: string, dirName: string) =>
+  `drafts/skills/${category}/${dirName}`;
 
 const mine = (names: string[]) =>
   names.filter((name) => name.startsWith("zz-unit-"));
@@ -147,7 +151,7 @@ describe("draftSkillCandidates", () => {
       "zz-unit-escape",
     ]);
 
-    promoteDrafts(new Set(["zz-unit-escape"]));
+    promoteDrafts(new Set([sourceOf(CATEGORY_A, "zz-unit-escape")]));
     expect(
       existsSync(
         catalogPath("skills", CATEGORY_A, "zz-unit-escape", "SKILL.md")
@@ -210,20 +214,38 @@ describe("draftRows", () => {
 
 describe("draftConflicts", () => {
   test("custom 登録済みか、配置先が埋まっていれば衝突", () => {
-    const drafts = new Map([
-      ["a", { name: "a", category: CATEGORY_A, repoPath: "", description: "" }],
-      ["b", { name: "b", category: CATEGORY_A, repoPath: "", description: "" }],
-    ]);
-    expect(draftConflicts(new Set(["a", "b"]), drafts, { b: {} })).toEqual([
-      "b",
-    ]);
+    const draft = (name: string) => ({
+      name,
+      category: CATEGORY_A,
+      repoPath: sourceOf(CATEGORY_A, name),
+      description: "",
+    });
+    const [a, b] = [draft("a"), draft("b")];
+    expect(draftConflicts([a, b], { b: {} })).toEqual([b]);
 
     created.push(catalogPath("skills", CATEGORY_A));
     mkdirSync(catalogPath("skills", CATEGORY_A, "a"), { recursive: true });
-    expect(draftConflicts(new Set(["a", "b"]), drafts, { b: {} })).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(draftConflicts([a, b], { b: {} })).toEqual([a, b]);
+  });
+});
+
+describe("draftSourcesFor", () => {
+  test("名前を source に解決し、同名が複数あれば source での指定を求める", () => {
+    placeDraft(CATEGORY_A, "zz-unit-one", "zz-unit-one", "単独");
+    placeDraft(CATEGORY_A, "zz-unit-twin", "zz-unit-twin", "a 側");
+    placeDraft(CATEGORY_B, "zz-unit-twin", "zz-unit-twin", "b 側");
+
+    expect(
+      draftSourcesFor(["zz-unit-one", sourceOf(CATEGORY_B, "zz-unit-twin")])
+    ).toEqual(
+      new Set([
+        sourceOf(CATEGORY_A, "zz-unit-one"),
+        sourceOf(CATEGORY_B, "zz-unit-twin"),
+      ])
+    );
+    expect(() => draftSourcesFor(["zz-unit-twin"])).toThrow(
+      "Draft name is ambiguous: zz-unit-twin"
+    );
   });
 });
 
@@ -231,7 +253,9 @@ describe("promoteDrafts", () => {
   test("コピー・lock 登録・draft 削除まで通す", () => {
     placeDraft(CATEGORY_A, "dir-name", "zz-unit-one", "昇格する");
 
-    const [promoted, lock] = promoteDrafts(new Set(["zz-unit-one"]));
+    const [promoted, lock] = promoteDrafts(
+      new Set([sourceOf(CATEGORY_A, "dir-name")])
+    );
 
     expect(promoted).toEqual(["zz-unit-one"]);
     expect(lock.custom?.skills?.["zz-unit-one"]).toEqual({
@@ -246,10 +270,50 @@ describe("promoteDrafts", () => {
     expect(readLock().custom?.skills?.["zz-unit-one"]).toBeDefined();
   });
 
-  test("未選択と未知の名前は ValueError", () => {
+  test("未選択と未知の source は ValueError", () => {
     expect(() => promoteDrafts(new Set())).toThrow(ValueError);
-    expect(() => promoteDrafts(new Set(["zz-unit-missing"]))).toThrow(
-      "Unknown drafts: zz-unit-missing"
+    const missing = sourceOf(CATEGORY_A, "zz-unit-missing");
+    expect(() => promoteDrafts(new Set([missing]))).toThrow(
+      `Unknown drafts: ${missing}`
+    );
+  });
+
+  test("同じ名前の draft は選んだ source のものを昇格し、もう片方を残す", () => {
+    placeDraft(CATEGORY_A, "zz-unit-twin", "zz-unit-twin", "a 側");
+    placeDraft(CATEGORY_B, "zz-unit-twin", "zz-unit-twin", "b 側");
+
+    const [promoted, lock] = promoteDrafts(
+      new Set([sourceOf(CATEGORY_A, "zz-unit-twin")])
+    );
+
+    expect(promoted).toEqual(["zz-unit-twin"]);
+    expect(lock.custom?.skills?.["zz-unit-twin"]).toEqual({
+      repoPath: `skills/${CATEGORY_A}/zz-unit-twin`,
+      category: CATEGORY_A,
+    });
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-twin"))).toBe(
+      false
+    );
+    expect(existsSync(join(draftRoot(), CATEGORY_B, "zz-unit-twin"))).toBe(
+      true
+    );
+  });
+
+  test("同じ名前の draft を一度に 2 つ選ぶと何も動かさない", () => {
+    placeDraft(CATEGORY_A, "zz-unit-twin", "zz-unit-twin", "a 側");
+    placeDraft(CATEGORY_B, "zz-unit-twin", "zz-unit-twin", "b 側");
+
+    expect(() =>
+      promoteDrafts(
+        new Set([
+          sourceOf(CATEGORY_A, "zz-unit-twin"),
+          sourceOf(CATEGORY_B, "zz-unit-twin"),
+        ])
+      )
+    ).toThrow("Select one draft per name: zz-unit-twin");
+    expect(readLock().custom?.skills).toEqual({});
+    expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-twin"))).toBe(
+      true
     );
   });
 
@@ -265,11 +329,14 @@ describe("promoteDrafts", () => {
     );
 
     try {
-      promoteDrafts(new Set(["zz-unit-one"]));
+      promoteDrafts(new Set([sourceOf(CATEGORY_A, "zz-unit-one")]));
       throw new Error("should have thrown");
     } catch (error) {
       expect(error).toBeInstanceOf(DraftConflictError);
       expect((error as DraftConflictError).names).toEqual(["zz-unit-one"]);
+      expect((error as DraftConflictError).sources).toEqual([
+        sourceOf(CATEGORY_A, "zz-unit-one"),
+      ]);
     }
     // 弾いたときは何も動かさない。draft も配置先もそのまま。
     expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-one"))).toBe(true);
@@ -292,9 +359,9 @@ describe("promoteDrafts", () => {
       "既存\n"
     );
 
-    expect(promoteDrafts(new Set(["zz-unit-one"]), true)[0]).toEqual([
-      "zz-unit-one",
-    ]);
+    expect(
+      promoteDrafts(new Set([sourceOf(CATEGORY_A, "zz-unit-one")]), true)[0]
+    ).toEqual(["zz-unit-one"]);
     expect(
       readFileSync(
         catalogPath("skills", CATEGORY_A, "zz-unit-one", "SKILL.md"),
@@ -320,9 +387,9 @@ describe("promoteDrafts", () => {
       "既存\n"
     );
 
-    expect(() => promoteDrafts(new Set(["zz-unit-link"]), true)).toThrow(
-      "Symlinks are not supported inside skills"
-    );
+    expect(() =>
+      promoteDrafts(new Set([sourceOf(CATEGORY_A, "zz-unit-link")]), true)
+    ).toThrow("Symlinks are not supported inside skills");
     expect(existsSync(join(draftRoot(), CATEGORY_A, "zz-unit-link"))).toBe(
       true
     );
@@ -350,7 +417,12 @@ describe("promoteDrafts", () => {
     );
 
     expect(() =>
-      promoteDrafts(new Set(["zz-unit-first", "zz-unit-second"]))
+      promoteDrafts(
+        new Set([
+          sourceOf(CATEGORY_A, "zz-unit-first"),
+          sourceOf(CATEGORY_A, "zz-unit-second"),
+        ])
+      )
     ).toThrow("Symlinks are not supported inside skills");
     expect(existsSync(catalogPath("skills", CATEGORY_A, "zz-unit-first"))).toBe(
       false
@@ -374,7 +446,7 @@ describe("promoteDrafts", () => {
       { recursive: true }
     );
 
-    promoteDrafts(new Set(["zz-unit-empty-dir"]));
+    promoteDrafts(new Set([sourceOf(CATEGORY_A, "zz-unit-empty-dir")]));
     expect(
       existsSync(
         catalogPath(

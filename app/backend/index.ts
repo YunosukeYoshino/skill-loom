@@ -1315,9 +1315,9 @@ app.post("/api/drafts/:action", async (c) => {
 
   // fallow-ignore-next-line code-duplication
   const body = await readJson(c.req.raw);
-  const requested = (body as Record<string, unknown> | null)?.skills;
+  const requested = (body as Record<string, unknown> | null)?.sources;
   const selected = new Set(
-    Array.isArray(requested) ? requested.map((name) => String(name)) : []
+    Array.isArray(requested) ? requested.map((source) => String(source)) : []
   );
   const install = action === "install" || action === "install-force";
   const force = action === "promote-force" || action === "install-force";
@@ -1352,7 +1352,7 @@ app.post("/api/drafts/:action", async (c) => {
       return errorResponse(
         notice("api.draftConflict", { names: error.names.join(", ") }),
         409,
-        draftsPayload(loadLock(), "", error.names)
+        draftsPayload(loadLock(), "", error.sources)
       );
     }
     return errorResponse(

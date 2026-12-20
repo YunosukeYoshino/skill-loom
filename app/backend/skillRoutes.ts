@@ -117,9 +117,12 @@ export function createSkillRoutes(): Hono {
       )
     );
   });
-  app.get("/drafts/:name", (c) =>
-    c.json(viewDraft(c.req.param("name"), c.req.query("source") ?? ""))
-  );
+  app.get("/drafts/:name", (c) => {
+    const preview = viewDraft(c.req.param("name"), c.req.query("source") ?? "");
+    return preview
+      ? c.json(preview)
+      : c.json({ message: "Draft not found" }, 404);
+  });
   app.post("/fork", async (c) => {
     const body = await requestBody(c.req.raw);
     const ref = reference(body.ref);
