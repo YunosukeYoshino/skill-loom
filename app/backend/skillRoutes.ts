@@ -20,6 +20,7 @@ import {
   resolveSkillConflict,
   saveSkillFile,
   SkillWorkspaceConflict,
+  viewDraft,
   viewSkill,
   workspaceRoot,
 } from "./domain/skill-workspace";
@@ -116,6 +117,9 @@ export function createSkillRoutes(): Hono {
       )
     );
   });
+  app.get("/drafts/:name", (c) =>
+    c.json(viewDraft(c.req.param("name"), c.req.query("source") ?? ""))
+  );
   app.post("/fork", async (c) => {
     const body = await requestBody(c.req.raw);
     const ref = reference(body.ref);

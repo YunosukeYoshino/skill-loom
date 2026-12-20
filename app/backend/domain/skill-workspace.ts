@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type {
+  DraftSkillPreview,
   SkillRef,
   SkillUpstreamStatus,
   SkillVersion,
@@ -24,7 +25,7 @@ import {
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { draftSkillMap } from "./drafts";
+import { draftSkillCandidates, draftSkillMap } from "./drafts";
 import { ValueError } from "./errors";
 import { loadLock, visibleGlobalSkillNames, type Lock } from "./inventory";
 import { checkedSkillRef as checkedRef } from "./skill-reference";
@@ -630,6 +631,32 @@ function readSkillContent(root: string, file: string) {
     truncated: selected.size > SKILL_TEXT_LIMIT,
   };
 }
+
+export const viewDraft = (
+  name: string,
+  repoPath: string
+): DraftSkillPreview => {
+  assertSkillName(name);
+  const draft = draftSkillCandidates().find(
+    (candidate) => candidate.name === name && candidate.repoPath === repoPath
+  );
+  if (!draft) throw new ValueError("Draft not found");
+  const { content, html, truncated } = readSkillContent(
+    resolveCatalogPath(draft.repoPath),
+    "SKILL.md"
+  );
+  const lock = loadLock();
+  return {
+    content,
+    html,
+    truncated,
+    workspaceAvailable: !Boolean(
+      lock.custom?.skills?.[name] ||
+      lock.vendor?.[name] ||
+      lock.external?.[name]
+    ),
+  };
+};
 
 function comparisonRoot(
   version: SkillVersion,

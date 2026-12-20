@@ -162,6 +162,93 @@ afterEach(() => {
 });
 
 describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
+  const alphaDraftPreview = `/api/skill/drafts/alpha?source=${encodeURIComponent("drafts/skills/testing/alpha")}`;
+
+  test("draft previews do not resolve a same-named registered External skill", async () => {
+    const draftRoot = join(catalog, "drafts/skills/testing/alpha");
+    mkdirSync(draftRoot, { recursive: true });
+    const draftContent = "---\nname: alpha\n---\n# Draft-only content\n";
+    writeFileSync(join(draftRoot, "SKILL.md"), draftContent);
+    const isolatedPreview = await app.request(alphaDraftPreview);
+    expect(isolatedPreview.status).toBe(200);
+    expect(await isolatedPreview.json()).toMatchObject({
+      content: draftContent,
+      workspaceAvailable: true,
+    });
+
+    const externalRoot = join(catalog, "external/alpha");
+    mkdirSync(externalRoot, { recursive: true });
+    writeFileSync(join(externalRoot, "SKILL.md"), raw);
+    const lock = {
+      version: 1,
+      custom: { repo: "owner/catalog", skills: {} },
+      vendor: {},
+      external: {
+        alpha: {
+          source: "owner/repo",
+          sourceUrl: "https://github.com/owner/repo.git",
+          skillPath: "skills/alpha/SKILL.md",
+          localRepoPath: "external/alpha",
+        },
+      },
+    };
+    writeFileSync(join(catalog, "skills.lock.json"), JSON.stringify(lock));
+    const draftResponse = await app.request(alphaDraftPreview);
+    expect(draftResponse.status, await draftResponse.clone().text()).toBe(200);
+    expect(await draftResponse.json()).toMatchObject({
+      content: draftContent,
+      html: expect.stringContaining("Draft-only content"),
+      workspaceAvailable: false,
+    });
+    expect((await view()).content).toBe(raw);
+    expect(
+      JSON.parse(readFileSync(join(catalog, "skills.lock.json"), "utf8"))
+    ).toEqual(lock);
+    expect(readFileSync(join(draftRoot, "SKILL.md"), "utf8")).toBe(
+      draftContent
+    );
+  });
+
+  test("draft previews read the draft at the listed path when names repeat", async () => {
+    const contents = new Map<string, string>();
+    for (const category of ["aaa", "zzz"]) {
+      const draftRoot = join(catalog, `drafts/skills/${category}/alpha`);
+      mkdirSync(draftRoot, { recursive: true });
+      const content = `---\nname: alpha\n---\n# Draft in ${category}\n`;
+      writeFileSync(join(draftRoot, "SKILL.md"), content);
+      contents.set(`drafts/skills/${category}/alpha`, content);
+    }
+    for (const [source, content] of contents) {
+      const response = await app.request(
+        `/api/skill/drafts/alpha?source=${encodeURIComponent(source)}`
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect((await response.json()).content).toBe(content);
+    }
+    const mismatched = await app.request(
+      `/api/skill/drafts/alpha?source=${encodeURIComponent("skills/alpha")}`
+    );
+    expect(mismatched.status).toBeGreaterThanOrEqual(400);
+  });
+
+  test("draft previews retain input and symlink boundaries", async () => {
+    for (const name of ["unknown", "alpha%5Cescape", "alpha%2Fescape"]) {
+      const response = await app.request(
+        `/api/skill/drafts/${name}?source=drafts/skills/testing/alpha`
+      );
+      expect(response.status).toBeGreaterThanOrEqual(400);
+    }
+    const draftRoot = join(catalog, "drafts/skills/testing/alpha");
+    mkdirSync(draftRoot, { recursive: true });
+    symlinkSync(
+      join(repo, "skills/alpha/SKILL.md"),
+      join(draftRoot, "SKILL.md")
+    );
+    const response = await app.request(alphaDraftPreview);
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain(raw);
+  });
+
   test("discovers malformed YAML by name, views attachments and forks raw content", async () => {
     const source = await view();
     expect(source.ref).toMatchObject({

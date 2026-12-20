@@ -1,4 +1,5 @@
 import type {
+  DraftSkillPreview,
   SkillCodexState,
   SkillRef,
   SkillVersion,
@@ -56,6 +57,12 @@ export type SkillAction =
   | "resolve-conflict";
 
 export const skillWorkspaceApi = {
+  draft: (name: string, source: string, signal?: AbortSignal) =>
+    request<DraftSkillPreview>(
+      `/drafts/${encodeURIComponent(name)}?source=${encodeURIComponent(source)}`,
+      undefined,
+      signal
+    ),
   view: (
     ref: SkillRef,
     version: SkillVersion,
