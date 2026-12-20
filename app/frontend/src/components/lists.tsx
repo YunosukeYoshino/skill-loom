@@ -53,7 +53,7 @@ export function SkillLink({
       <Link
         to="/skills/$name"
         params={{ name }}
-        search={{ source, skillPath, prompt }}
+        search={{ source, skillPath, draft: undefined, prompt }}
         className={`break-all font-[family-name:var(--font-mono)] text-sm font-medium decoration-[var(--color-accent)] underline-offset-4 hover:text-[var(--color-accent)] hover:underline ${missing ? "text-[var(--color-ink-2)]" : ""}`}
       >
         {name}

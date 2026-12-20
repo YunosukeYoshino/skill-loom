@@ -106,7 +106,12 @@ function InstallFailure({
             <Link
               to="/skills/$name"
               params={{ name }}
-              search={{ source, skillPath: undefined, prompt: message }}
+              search={{
+                source,
+                skillPath: undefined,
+                draft: undefined,
+                prompt: message,
+              }}
               className="inline-flex min-h-10 items-center break-all text-[var(--color-accent)] underline underline-offset-4"
             >
               {name} · {ja ? "閲覧して Fork" : "Inspect and fork"}

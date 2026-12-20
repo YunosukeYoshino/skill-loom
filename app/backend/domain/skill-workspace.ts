@@ -25,7 +25,7 @@ import {
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { draftSkillCandidates, draftSkillMap } from "./drafts";
+import { draftSkillCandidates } from "./drafts";
 import { ValueError } from "./errors";
 import { loadLock, visibleGlobalSkillNames, type Lock } from "./inventory";
 import { checkedSkillRef as checkedRef } from "./skill-reference";
@@ -75,7 +75,8 @@ function assertSameRef(stored: SkillRef, requested: SkillRef): void {
     (requested.source && stored.source !== requested.source) ||
     (requested.skillPath &&
       stored.skillPath &&
-      stored.skillPath !== requested.skillPath)
+      stored.skillPath !== requested.skillPath) ||
+    stored.draft !== requested.draft
   )
     throw new SkillWorkspaceConflict(
       "A different source or skill path owns this saved state"
@@ -139,6 +140,7 @@ function validateUpstreamStatus(status: SkillUpstreamStatus): void {
 }
 
 function readTracking(ref: SkillRef): Tracking | undefined {
+  if (ref.draft) return undefined;
   const data = readState<Tracking>(`tracking/${ref.name}.json`);
   if (!data) return undefined;
   data.ref = checkedRef(data.ref);
@@ -149,6 +151,7 @@ function readTracking(ref: SkillRef): Tracking | undefined {
 }
 
 function readSourceSnapshot(ref: SkillRef): SourceSnapshot | undefined {
+  if (ref.draft) return undefined;
   const saved = readState<SourceSnapshot>(
     `source-snapshots/${ref.name}/snapshot.json`
   );
@@ -398,8 +401,31 @@ function untrackedSkillSource(ref: SkillRef): ResolvedSkill {
   };
 }
 
+function draftSkillSource(ref: SkillRef): ResolvedSkill | undefined {
+  const drafts = draftSkillCandidates().filter(
+    (candidate) =>
+      candidate.name === ref.name &&
+      (!ref.draft || candidate.repoPath === ref.draft)
+  );
+  if (ref.draft && drafts.length === 0)
+    throw new ValueError(`Draft not found: ${ref.draft}`);
+  if (drafts.length > 1)
+    throw new ValueError(
+      `Draft name is ambiguous: ${ref.name} (${drafts.map(({ repoPath }) => repoPath).join(", ")})`
+    );
+  const [draft] = drafts;
+  if (!draft) return undefined;
+  return {
+    ref,
+    kind: "draft",
+    root: resolveCatalogPath(draft.repoPath),
+  };
+}
+
 function resolveLocalSkill(ref: SkillRef): ResolvedSkill {
   ref = checkedRef(ref);
+  const listed = ref.draft ? draftSkillSource(ref) : undefined;
+  if (listed) return listed;
   const lock = loadLock();
   const resolved = trackedSkillRef(ref, lock);
   const authored = authoredSkillSource(resolved, lock);
@@ -409,14 +435,7 @@ function resolveLocalSkill(ref: SkillRef): ResolvedSkill {
       resolved,
       lock.external[ref.name]?.localRepoPath
     );
-  const draft = draftSkillMap().get(ref.name);
-  if (draft)
-    return {
-      ref: resolved,
-      kind: "draft",
-      root: resolveCatalogPath(draft.repoPath),
-    };
-  return untrackedSkillSource(resolved);
+  return draftSkillSource(resolved) ?? untrackedSkillSource(resolved);
 }
 
 function recordFetchedBaseline(ref: SkillRef, version: UpstreamVersion): void {
@@ -726,7 +745,7 @@ export async function viewSkill(
     !["source", "upstream", "work", "installed", "baseline"].includes(version)
   )
     throw new ValueError("Version is not available");
-  const workspace = loadSkillWorkspace(ref.name);
+  const workspace = ref.draft ? undefined : loadSkillWorkspace(ref.name);
   if (workspace) assertSameRef(workspace.ref, ref);
   const local =
     version === "work" && workspace

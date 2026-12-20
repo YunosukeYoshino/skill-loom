@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
+import type { Screen } from "e2e";
 import { describe, sandbox, test } from "./fixtures.ts";
 
 describe("drafts", () => {
@@ -167,11 +168,11 @@ describe("drafts", () => {
         readFileSync(join(sandbox, "catalog", "skills.lock.json"), "utf8")
       ).custom.skills["draft-one"]?.repoPath;
 
+    const rowIn = (screen: Screen, category: string) =>
+      screen.getByRole("row").filter({ has: screen.getByText(category) });
+
     test("previews the draft whose row was selected", async ({ screen }) => {
-      const twinRow = screen
-        .getByRole("row")
-        .filter({ has: screen.getByText("zzz") });
-      await twinRow.getByRole("button", "draft-one").tap();
+      await rowIn(screen, "zzz").getByRole("button", "draft-one").tap();
 
       await expect(screen.getByRole("heading", "Twin in zzz")).toBeVisible();
       await expect(
@@ -181,21 +182,30 @@ describe("drafts", () => {
       ).toBeVisible();
     });
 
-    test("checks only the row that was clicked", async ({ screen }) => {
-      const rowIn = (category: string) =>
-        screen.getByRole("row").filter({ has: screen.getByText(category) });
-      await rowIn("zzz").getByRole("checkbox").check();
+    test("opens the workspace of the previewed draft", async ({ screen }) => {
+      await rowIn(screen, "ideas").getByRole("button", "draft-one").tap();
+      await screen.getByRole("link", "Open workspace").tap();
 
-      await expect(rowIn("zzz").getByRole("checkbox")).toBeChecked();
-      await expect(rowIn("ideas").getByRole("checkbox")).not.toBeChecked();
+      await expect(
+        screen.getByRole("heading", "draft-one/SKILL.md")
+      ).toBeVisible();
+      await expect(
+        screen.getByText("Use draft-one in end-to-end tests.")
+      ).toBeVisible();
+      await expect(screen.getByRole("heading", "Twin in zzz")).toBeHidden();
+    });
+
+    test("checks only the row that was clicked", async ({ screen }) => {
+      await rowIn(screen, "zzz").getByRole("checkbox").check();
+
+      await expect(rowIn(screen, "zzz").getByRole("checkbox")).toBeChecked();
+      await expect(
+        rowIn(screen, "ideas").getByRole("checkbox")
+      ).not.toBeChecked();
     });
 
     test("promotes the previewed draft", async ({ screen }) => {
-      await screen
-        .getByRole("row")
-        .filter({ has: screen.getByText("ideas") })
-        .getByRole("button", "draft-one")
-        .tap();
+      await rowIn(screen, "ideas").getByRole("button", "draft-one").tap();
       await screen
         .getByRole("group", "Promote this draft")
         .getByRole("button", "Promote draft")

@@ -3,6 +3,7 @@ export type SkillRef = {
   name: string;
   source?: string;
   skillPath?: string;
+  draft?: string;
 };
 
 export type SkillVersion =

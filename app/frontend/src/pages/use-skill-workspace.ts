@@ -38,10 +38,10 @@ function useWorkspaceRequests(
   onCodexStart: () => void
 ) {
   const qc = useQueryClient();
-  const { name, source, skillPath } = ref;
+  const { name, source, skillPath, draft } = ref;
   const keys = useMemo(
-    () => skillQueryKeys({ name, source, skillPath }),
-    [name, source, skillPath]
+    () => skillQueryKeys({ name, source, skillPath, draft }),
+    [name, source, skillPath, draft]
   );
   const key = keys.view;
   const codexKey = keys.codex;
@@ -278,7 +278,7 @@ function useCodexStream(
         refetch();
       }
     },
-    [ref.name, ref.source, ref.skillPath, threadId, codexKey]
+    [ref.name, ref.source, ref.skillPath, ref.draft, threadId, codexKey]
   );
   useEffect(() => {
     const attach = shouldAttachCodex(state, {
@@ -298,16 +298,7 @@ function useCodexStream(
   return { run, streaming, error, reconnect };
 }
 
-export function useWorkspaceSession(
-  reference: SkillRef,
-  initialPrompt: string
-) {
-  const { name, source, skillPath } = reference;
-  const ref: SkillRef = {
-    name,
-    ...(source ? { source } : {}),
-    ...(skillPath ? { skillPath } : {}),
-  };
+export function useWorkspaceSession(ref: SkillRef, initialPrompt: string) {
   const [version, setVersion] = useState<SkillVersion>("source");
   const [file, setFile] = useState("SKILL.md");
   const [mode, setMode] = useState<ViewMode>("markdown");

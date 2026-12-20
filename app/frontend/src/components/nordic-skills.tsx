@@ -466,6 +466,7 @@ function SkillInspector({
           search={{
             source: undefined,
             skillPath: undefined,
+            draft: undefined,
             prompt: undefined,
           }}
         >
@@ -545,6 +546,7 @@ function SkillInspector({
           search={{
             source: undefined,
             skillPath: undefined,
+            draft: undefined,
             prompt: l(
               "このスキルの改善を手伝って",
               "Help me improve this skill"
@@ -645,6 +647,7 @@ function CatalogSource({
         search={{
           source: undefined,
           skillPath: undefined,
+          draft: undefined,
           prompt: undefined,
         }}
       >

@@ -27,7 +27,7 @@ import { AlreadyExistsError, ValueError } from "./errors";
 import * as skillFiles from "./skill-files";
 import type { Lock } from "./inventory";
 import { createProjectRoutes } from "../projectRoutes";
-import { draftSkillMap, promoteDrafts } from "./drafts";
+import { draftSkillCandidates, promoteDrafts } from "./drafts";
 
 let root: string;
 let project: string;
@@ -316,9 +316,11 @@ test("imports a project-only skill as a Draft without changing project or Invent
     category: "imported",
     description: "Project-only skill",
   });
-  expect(draftSkillMap().get("local-skill")?.repoPath).toBe(
-    "drafts/skills/imported/local-skill"
-  );
+  expect(
+    draftSkillCandidates()
+      .filter(({ name }) => name === "local-skill")
+      .map(({ repoPath }) => repoPath)
+  ).toEqual(["drafts/skills/imported/local-skill"]);
   expect(
     readFileSync(
       join(root, "catalog/drafts/skills/imported/local-skill/reference.txt"),
@@ -383,7 +385,9 @@ test("import rejects ignored registered Custom Skills rather than creating hidde
   expect(() => importProjectSkill("work", "alpha", lock)).toThrow(
     AlreadyExistsError
   );
-  expect(draftSkillMap().has("alpha")).toBe(false);
+  expect(draftSkillCandidates().some(({ name }) => name === "alpha")).toBe(
+    false
+  );
 });
 
 test("importability reuses the primary tree hash for its matching agent link", () => {
