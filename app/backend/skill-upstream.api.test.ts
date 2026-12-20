@@ -162,12 +162,14 @@ afterEach(() => {
 });
 
 describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
+  const alphaDraftPreview = `/api/skill/drafts/alpha?source=${encodeURIComponent("drafts/skills/testing/alpha")}`;
+
   test("draft previews do not resolve a same-named registered External skill", async () => {
     const draftRoot = join(catalog, "drafts/skills/testing/alpha");
     mkdirSync(draftRoot, { recursive: true });
     const draftContent = "---\nname: alpha\n---\n# Draft-only content\n";
     writeFileSync(join(draftRoot, "SKILL.md"), draftContent);
-    const isolatedPreview = await app.request("/api/skill/drafts/alpha");
+    const isolatedPreview = await app.request(alphaDraftPreview);
     expect(isolatedPreview.status).toBe(200);
     expect(await isolatedPreview.json()).toMatchObject({
       content: draftContent,
@@ -191,7 +193,7 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
       },
     };
     writeFileSync(join(catalog, "skills.lock.json"), JSON.stringify(lock));
-    const draftResponse = await app.request("/api/skill/drafts/alpha");
+    const draftResponse = await app.request(alphaDraftPreview);
     expect(draftResponse.status, await draftResponse.clone().text()).toBe(200);
     expect(await draftResponse.json()).toMatchObject({
       content: draftContent,
@@ -207,9 +209,33 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
     );
   });
 
+  test("draft previews read the draft at the listed path when names repeat", async () => {
+    const contents = new Map<string, string>();
+    for (const category of ["aaa", "zzz"]) {
+      const draftRoot = join(catalog, `drafts/skills/${category}/alpha`);
+      mkdirSync(draftRoot, { recursive: true });
+      const content = `---\nname: alpha\n---\n# Draft in ${category}\n`;
+      writeFileSync(join(draftRoot, "SKILL.md"), content);
+      contents.set(`drafts/skills/${category}/alpha`, content);
+    }
+    for (const [source, content] of contents) {
+      const response = await app.request(
+        `/api/skill/drafts/alpha?source=${encodeURIComponent(source)}`
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect((await response.json()).content).toBe(content);
+    }
+    const mismatched = await app.request(
+      `/api/skill/drafts/alpha?source=${encodeURIComponent("skills/alpha")}`
+    );
+    expect(mismatched.status).toBeGreaterThanOrEqual(400);
+  });
+
   test("draft previews retain input and symlink boundaries", async () => {
     for (const name of ["unknown", "alpha%5Cescape", "alpha%2Fescape"]) {
-      const response = await app.request(`/api/skill/drafts/${name}`);
+      const response = await app.request(
+        `/api/skill/drafts/${name}?source=drafts/skills/testing/alpha`
+      );
       expect(response.status).toBeGreaterThanOrEqual(400);
     }
     const draftRoot = join(catalog, "drafts/skills/testing/alpha");
@@ -218,7 +244,7 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
       join(repo, "skills/alpha/SKILL.md"),
       join(draftRoot, "SKILL.md")
     );
-    const response = await app.request("/api/skill/drafts/alpha");
+    const response = await app.request(alphaDraftPreview);
     expect(response.status).toBe(400);
     expect(await response.text()).not.toContain(raw);
   });

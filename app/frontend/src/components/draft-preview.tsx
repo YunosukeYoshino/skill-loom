@@ -15,7 +15,8 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
     settings.locale === "ja" ? ja : en;
   const preview = useQuery({
     queryKey: ["draft-preview", row.name, row.source],
-    queryFn: ({ signal }) => skillWorkspaceApi.draft(row.name, signal),
+    queryFn: ({ signal }) =>
+      skillWorkspaceApi.draft(row.name, row.source, signal),
     retry: false,
   });
 
