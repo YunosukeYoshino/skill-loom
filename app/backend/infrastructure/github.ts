@@ -493,6 +493,8 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
   }
   const ownerRepo = normalizeGithubSource(source);
   const cloneUrl = `https://github.com/${ownerRepo}.git`;
+  // insteadOf は 1 回だけ適用されるため、既存ルールに一致しない仮想スキームから正規 HTTPS へ書き換えて同長先勝ちを回避する。
+  const noRewriteUrl = `skill-loom-https://github.com/${ownerRepo}.git`;
   const tmp = mkdtempSync(join(tmpdir(), "my-skills-import-"));
   const repoDir = join(tmp, "repo");
   try {
@@ -505,9 +507,8 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
         "core.fsmonitor=false",
         "-c",
         "core.symlinks=false",
-        // ユーザーの url.insteadOf より長い一致にして、HTTPS と credential helper を残す。
         "-c",
-        `url.${cloneUrl}.insteadOf=${cloneUrl}`,
+        `url.${cloneUrl}.insteadOf=${noRewriteUrl}`,
         "-c",
         "protocol.allow=never",
         "-c",
@@ -519,7 +520,7 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
         "1",
         "--no-recurse-submodules",
         "--",
-        cloneUrl,
+        noRewriteUrl,
         repoDir,
       ],
       {
@@ -530,9 +531,11 @@ export function externalSkillCandidates(source: string): ExternalCandidate[] {
       }
     );
     if (clone.exitCode !== 0) {
-      throw new ValueError(
-        `git clone failed: ${clone.stderr.toString().trim() || ownerRepo}`
-      );
+      const detail = clone.stderr
+        .toString()
+        .trim()
+        .replaceAll(noRewriteUrl, cloneUrl);
+      throw new ValueError(`git clone failed: ${detail || ownerRepo}`);
     }
     return discoverExternalSkillCandidates(repoDir);
   } finally {
