@@ -2,6 +2,8 @@
 
 # SPA API mode: serve built frontend, no Vite in tests
 export MY_SKILLS_VITE=0
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 if [ ! -f app/frontend/dist/index.html ]; then
   echo "Building frontend for UI tests..."
   (cd app/frontend && bun run build)
