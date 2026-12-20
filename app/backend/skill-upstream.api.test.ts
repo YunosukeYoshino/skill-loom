@@ -228,7 +228,8 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
     const mismatched = await app.request(
       `/api/skill/drafts/alpha?source=${encodeURIComponent("skills/alpha")}`
     );
-    expect(mismatched.status).toBeGreaterThanOrEqual(400);
+    expect(mismatched.status).toBe(404);
+    expect((await app.request("/api/skill/drafts/alpha")).status).toBe(404);
   });
 
   test("draft previews retain input and symlink boundaries", async () => {

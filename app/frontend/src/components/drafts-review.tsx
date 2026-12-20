@@ -11,9 +11,28 @@ import "@/styles/drafts.css";
 interface DraftsReviewProps {
   rows: SkillRow[];
   busy: boolean;
-  onPromote: (skills: string[]) => void;
-  onInstall: (skills: string[]) => void;
+  onPromote: (sources: string[]) => void;
+  onInstall: (sources: string[]) => void;
 }
+
+const useDraftSelection = (rows: SkillRow[]) => {
+  const [checked, setChecked] = useState<string[]>([]);
+  const [listedRows, setListedRows] = useState(rows);
+  const {
+    selectedName: selectedSource,
+    inspectorRef,
+    selectSkill,
+    clearSelection,
+  } = useNordicSkillInspector();
+  if (rows !== listedRows) {
+    setListedRows(rows);
+    const listed = new Set(rows.map((row) => row.source));
+    setChecked(checked.filter((source) => listed.has(source)));
+    if (selectedSource !== undefined && !listed.has(selectedSource))
+      clearSelection();
+  }
+  return { checked, setChecked, selectedSource, inspectorRef, selectSkill };
+};
 
 export const DraftsReview = ({
   rows,
@@ -25,18 +44,21 @@ export const DraftsReview = ({
   const { settings } = useUiSettings();
   const localize = (ja: string, en: string) =>
     settings.locale === "ja" ? ja : en;
-  const [checkedState, setChecked] = useState<string[]>([]);
-  const rowNames = new Set(rows.map((row) => row.name));
-  const checked = checkedState.filter((name) => rowNames.has(name));
-  const checkedNames = new Set(checked);
+  const { checked, setChecked, selectedSource, inspectorRef, selectSkill } =
+    useDraftSelection(rows);
+  const checkedSources = new Set(checked);
   const [filter, setFilter] = useLoomFilter();
   const [, setUrlSearch] = useListViewSearch();
-  const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
-  const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
-    filterSelection(rows, filter, (name) => checkedNames.has(name));
-  const filteredNameSet = new Set(filteredNames);
+  const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
+    filterSelection(
+      rows,
+      filter,
+      (source) => checkedSources.has(source),
+      (row) => row.source
+    );
+  const filteredSourceSet = new Set(filteredKeys);
   const inspected =
-    filtered.find((row) => row.name === selectedName) ?? filtered[0];
+    filtered.find((row) => row.source === selectedSource) ?? filtered[0];
 
   return (
     <div className="drafts-review" aria-busy={busy}>
@@ -52,14 +74,14 @@ export const DraftsReview = ({
       <DraftToolbar
         checked={checked}
         busy={busy}
-        hasRows={filteredNames.length > 0}
+        hasRows={filteredKeys.length > 0}
         allSelected={allFilteredSelected}
         someSelected={someFilteredSelected}
         onSelectAll={() =>
-          setChecked(Array.from(new Set([...checked, ...filteredNames])))
+          setChecked(Array.from(new Set([...checked, ...filteredKeys])))
         }
         onClearAll={() =>
-          setChecked(checked.filter((name) => !filteredNameSet.has(name)))
+          setChecked(checked.filter((source) => !filteredSourceSet.has(source)))
         }
         onPromote={onPromote}
         onInstall={onInstall}
@@ -71,19 +93,20 @@ export const DraftsReview = ({
               rows={filtered}
               label={localize("下書き", "Drafts")}
               skillLabel={localize("スキル", "SKILL")}
-              selected={inspected?.name}
+              selected={inspected?.source}
               onSelect={selectSkill}
+              rowKey={(row) => row.source}
               icon={(row) => (
                 <input
                   type="checkbox"
                   aria-label={row.name}
                   disabled={busy}
-                  checked={checkedNames.has(row.name)}
+                  checked={checkedSources.has(row.source)}
                   onChange={(event) =>
                     setChecked(
                       event.target.checked
-                        ? [...checked, row.name]
-                        : checked.filter((name) => name !== row.name)
+                        ? [...checked, row.source]
+                        : checked.filter((source) => source !== row.source)
                     )
                   }
                 />
@@ -105,7 +128,7 @@ export const DraftsReview = ({
             </p>
           )}
           {inspected ? (
-            <DraftPreview key={inspected.name} row={inspected} />
+            <DraftPreview key={inspected.source} row={inspected} />
           ) : null}
           <p className="drafts-review-help">{t("drafts.help")}</p>
         </div>
@@ -238,11 +261,11 @@ const DraftDetails = ({
           <Button
             variant="primary"
             disabled={busy}
-            onClick={() => onInstall([row.name])}
+            onClick={() => onInstall([row.source])}
           >
             {pendingLabel(busy, t("drafts.install"), t("common.processing"))}
           </Button>
-          <Button disabled={busy} onClick={() => onPromote([row.name])}>
+          <Button disabled={busy} onClick={() => onPromote([row.source])}>
             {pendingLabel(busy, t("drafts.promote"), t("common.processing"))}
           </Button>
         </div>

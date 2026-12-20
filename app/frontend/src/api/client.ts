@@ -333,10 +333,10 @@ export const api = {
 
   drafts: () => request<DraftsPayload>("/api/drafts"),
 
-  draftsAction: (action: string, skills: string[]) =>
+  draftsAction: (action: string, sources: string[]) =>
     request<DraftsPayload>(`/api/drafts/${action}`, {
       method: "POST",
-      body: JSON.stringify({ skills }),
+      body: JSON.stringify({ sources }),
     }),
 
   projectDeck: (deckName: string, catalog = false) =>

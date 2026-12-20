@@ -8,7 +8,12 @@ export function useNordicSkillInspector() {
     if (window.matchMedia("(max-width: 900px)").matches)
       inspectorRef.current?.focus();
   }
-  return { selectedName, inspectorRef, selectSkill };
+  return {
+    selectedName,
+    inspectorRef,
+    selectSkill,
+    clearSelection: () => setSelectedName(undefined),
+  };
 }
 
 type Row = {
@@ -36,6 +41,7 @@ export function NordicSkillList<T extends Row>({
   selected,
   onSelect,
   state,
+  rowKey = (row) => row.name,
 }: {
   rows: T[];
   label: string;
@@ -51,6 +57,7 @@ export function NordicSkillList<T extends Row>({
   selected?: string;
   onSelect?: (name: string) => void;
   state?: (row: T) => string;
+  rowKey?: (row: T) => string;
 }) {
   return (
     <table className="nordic-table" aria-label={label}>
@@ -77,9 +84,9 @@ export function NordicSkillList<T extends Row>({
       <tbody>
         {rows.map((row) => (
           <tr
-            key={row.name}
+            key={rowKey(row)}
             className="refined-row"
-            data-selected={onSelect ? selected === row.name : undefined}
+            data-selected={onSelect ? selected === rowKey(row) : undefined}
             data-state={state?.(row)}
           >
             <td>
@@ -88,8 +95,8 @@ export function NordicSkillList<T extends Row>({
                 <button
                   type="button"
                   className="skill-select"
-                  aria-pressed={selected === row.name}
-                  onClick={() => onSelect(row.name)}
+                  aria-pressed={selected === rowKey(row)}
+                  onClick={() => onSelect(rowKey(row))}
                 >
                   {row.displayName || row.name}
                 </button>

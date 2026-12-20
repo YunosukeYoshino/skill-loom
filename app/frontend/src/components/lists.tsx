@@ -108,20 +108,25 @@ function matchesFilter(filter: string, ...fields: string[]): boolean {
   return !q || fields.some((field) => field.toLowerCase().includes(q));
 }
 
-/** 絞り込み後の行と、その行がすべて / いくつか選択済みか */
+/** 絞り込み後の行とその選択キー、その行がすべて / いくつか選択済みか */
 export function filterSelection<
   T extends { name: string; category: string; description: string },
->(rows: T[], filter: string, isSelected: (name: string) => boolean) {
+>(
+  rows: T[],
+  filter: string,
+  isSelected: (key: string) => boolean,
+  keyOf: (row: T) => string = (row) => row.name
+) {
   const filtered = rows.filter((row) =>
     matchesFilter(filter, row.name, row.category, row.description)
   );
-  const filteredNames = filtered.map((row) => row.name);
+  const filteredKeys = filtered.map(keyOf);
   return {
     filtered,
-    filteredNames,
+    filteredKeys,
     allFilteredSelected:
-      filteredNames.length > 0 && filteredNames.every(isSelected),
-    someFilteredSelected: filteredNames.some(isSelected),
+      filteredKeys.length > 0 && filteredKeys.every(isSelected),
+    someFilteredSelected: filteredKeys.some(isSelected),
   };
 }
 
@@ -186,7 +191,7 @@ export function CheckboxList({
     setSelected(Object.fromEntries(rows.map((r) => [r.name, !!r.checked])));
   }
 
-  const { filtered, filteredNames, allFilteredSelected, someFilteredSelected } =
+  const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => !!selected[name]);
 
   const skills = Object.entries(selected)
@@ -198,11 +203,11 @@ export function CheckboxList({
       <div className="sticky top-[70px] z-20 mb-2 flex flex-wrap gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] px-2 py-2 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-150">
         <SearchField value={filter} onChange={setFilter} />
         <Button
-          disabled={busy || filteredNames.length === 0 || allFilteredSelected}
+          disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
           onClick={() =>
             setSelected((prev) => {
               const next = { ...prev };
-              for (const name of filteredNames) next[name] = true;
+              for (const name of filteredKeys) next[name] = true;
               return next;
             })
           }
@@ -214,7 +219,7 @@ export function CheckboxList({
           onClick={() =>
             setSelected((prev) => {
               const next = { ...prev };
-              for (const name of filteredNames) next[name] = false;
+              for (const name of filteredKeys) next[name] = false;
               return next;
             })
           }

@@ -48,11 +48,19 @@ export type DraftCandidate = {
  * force 付きで押し直させる。名前は確認パネルにそのまま出る。
  */
 export class DraftConflictError extends ValueError {
-  readonly names: string[];
+  readonly drafts: DraftCandidate[];
 
-  constructor(names: string[]) {
-    super(`Already promoted: ${names.join(", ")}`);
-    this.names = names;
+  constructor(drafts: DraftCandidate[]) {
+    super(`Already promoted: ${drafts.map(({ name }) => name).join(", ")}`);
+    this.drafts = drafts;
+  }
+
+  get names(): string[] {
+    return this.drafts.map(({ name }) => name);
+  }
+
+  get sources(): string[] {
+    return this.drafts.map(({ repoPath }) => repoPath);
   }
 }
 
@@ -205,36 +213,72 @@ export function draftRows(lock: Lock): SkillRow[] {
 }
 
 export function draftConflicts(
-  selected: Set<string>,
-  drafts: Map<string, DraftCandidate>,
+  selected: DraftCandidate[],
   custom: Record<string, unknown>
-): string[] {
-  const conflicts: string[] = [];
-  for (const name of sortNames(selected)) {
-    const draft = drafts.get(name) as DraftCandidate;
-    const dst = resolveCatalogPath(`skills/${draft.category}/${name}`);
-    if (name in custom || exists(dst)) conflicts.push(name);
-  }
-  return conflicts;
+): DraftCandidate[] {
+  return selected.filter(
+    ({ name, category }) =>
+      name in custom || exists(resolveCatalogPath(`skills/${category}/${name}`))
+  );
 }
 
 /**
- * draft を `skills/{category}/{name}/` へ移し、lock に custom として登録する。
+ * CLI の引数を draft の source に解決する。名前が複数の draft に当たるときは
+ * どれを昇格するか決められないので、source での指定を求める。
+ */
+export function draftSourcesFor(args: string[]): Set<string> {
+  const candidates = draftSkillCandidates();
+  return new Set(
+    args.map((arg) => {
+      if (candidates.some(({ repoPath }) => repoPath === arg)) return arg;
+      const named = candidates.filter(({ name }) => name === arg);
+      if (named.length > 1)
+        throw new ValueError(
+          `Draft name is ambiguous: ${arg} (${named.map(({ repoPath }) => repoPath).join(", ")})`
+        );
+      return named[0]?.repoPath ?? arg;
+    })
+  );
+}
+
+function selectedDrafts(sources: Set<string>): DraftCandidate[] {
+  const bySource = new Map(
+    draftSkillCandidates().map((candidate) => [candidate.repoPath, candidate])
+  );
+  const missing = sortNames(
+    [...sources].filter((source) => !bySource.has(source))
+  );
+  if (missing.length > 0)
+    throw new ValueError(`Unknown drafts: ${missing.join(", ")}`);
+  const selected = [...sources].flatMap((source) => bySource.get(source) ?? []);
+  const names = selected.map(({ name }) => name);
+  const repeated = sortNames(
+    names.filter((name, index) => names.indexOf(name) !== index)
+  );
+  if (repeated.length > 0)
+    throw new ValueError(
+      `Select one draft per name: ${[...new Set(repeated)].join(", ")}`
+    );
+  return selected.sort((left, right) =>
+    compareCodePoints(left.name, right.name)
+  );
+}
+
+/**
+ * source（`drafts/skills/{category}/{dir}`）で選んだ draft を
+ * `skills/{category}/{name}/` へ移し、lock に custom として登録する。
+ * 同じ name の draft は別カテゴリに並びうるので、name では選ばない。
  *
  * 昇格した名前・書き込み後の lock・commit 対象の Catalog 内パスを返す。
  * パス組み立てに lock の内部構造が必要なので、呼び出し側で作らせない。
  */
 export function promoteDrafts(
-  selected: Set<string>,
+  sources: Set<string>,
   force = false
 ): [string[], Lock, string[]] {
-  if (selected.size === 0) throw new ValueError("draftを選択してください");
+  if (sources.size === 0) throw new ValueError("draftを選択してください");
 
-  const drafts = draftSkillMap();
-  const missing = sortNames([...selected].filter((name) => !drafts.has(name)));
-  if (missing.length > 0)
-    throw new ValueError(`Unknown drafts: ${missing.join(", ")}`);
-
+  const selected = selectedDrafts(sources);
   const lock = loadLock();
   lock.custom ??= {};
   lock.custom.skills ??= {};
@@ -242,18 +286,17 @@ export function promoteDrafts(
   const promoted: string[] = [];
   const commitPaths: string[] = [];
 
-  const conflicts = draftConflicts(selected, drafts, custom);
+  const conflicts = draftConflicts(selected, custom);
   if (conflicts.length > 0 && !force) throw new DraftConflictError(conflicts);
 
-  const plans = sortNames(selected).map((name) => {
-    const draft = drafts.get(name) as DraftCandidate;
-    const category = draft.category;
+  const plans = selected.map((draft) => {
+    const { name, category } = draft;
     const src = resolveCatalogPath(draft.repoPath);
     const dst = resolveCatalogPath(`skills/${category}/${name}`);
     if (!exists(src)) throw new Error(`draft source not found: ${src}`);
     listSkillFiles(src);
     if ((exists(dst) || isSymlink(dst)) && !force)
-      throw new DraftConflictError([name]);
+      throw new DraftConflictError([draft]);
     return { name, category, src, dst };
   });
 
@@ -270,9 +313,6 @@ export function promoteDrafts(
 
   saveLock(lock);
   // draft を捨てるのは lock を書いたあと。先に捨てると失敗時に戻せない。
-  for (const name of promoted)
-    trashPath(
-      resolveCatalogPath((drafts.get(name) as DraftCandidate).repoPath)
-    );
+  for (const { src } of plans) trashPath(src);
   return [promoted, lock, commitPaths];
 }

@@ -35,7 +35,7 @@ import {
   PRESET_LAST_NAME,
 } from "./domain/config";
 import { collectCustomUpdatable, updateCustomFromRepo } from "./domain/custom";
-import { draftRows, promoteDrafts } from "./domain/drafts";
+import { draftRows, draftSourcesFor, promoteDrafts } from "./domain/drafts";
 import {
   difference,
   ignoredSkills,
@@ -572,6 +572,7 @@ function cmdDraft(argv: string[]): number {
           name: row.name,
           category: row.category,
           description: row.description,
+          source: row.source,
         });
       return 0;
     }
@@ -599,7 +600,7 @@ function cmdDraft(argv: string[]): number {
     if (denied) return denied;
     try {
       const [promoted, newLock, commitPaths] = promoteDrafts(
-        new Set(skillNames),
+        draftSourcesFor(skillNames),
         force
       );
       const paths = [lockFile(), ...commitPaths];
