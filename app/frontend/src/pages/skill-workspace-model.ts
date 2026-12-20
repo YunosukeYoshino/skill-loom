@@ -33,10 +33,11 @@ export function skillQueryKeys({
   name,
   source = "",
   skillPath = "",
+  draft = "",
 }: SkillRef) {
   return {
-    view: ["skill-workspace", name, source, skillPath],
-    codex: ["skill-codex", name, source, skillPath],
+    view: ["skill-workspace", name, source, skillPath, draft],
+    codex: ["skill-codex", name, source, skillPath, draft],
   };
 }
 

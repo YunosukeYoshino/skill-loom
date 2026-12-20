@@ -17,7 +17,7 @@ import {
 } from "@/pages";
 import { PageError } from "@/components/ui";
 import { useT } from "@/settings/react";
-import { validateListViewSearch } from "./router-search";
+import { searchText, validateListViewSearch } from "./router-search";
 import { SkillWorkspacePage } from "@/pages/skill-workspace";
 import { ProjectsPage } from "@/pages/projects";
 
@@ -106,17 +106,22 @@ const skillRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/skills/$name",
   validateSearch: (search: Record<string, unknown>) => ({
-    source: typeof search.source === "string" ? search.source : undefined,
-    skillPath:
-      typeof search.skillPath === "string" ? search.skillPath : undefined,
-    prompt: typeof search.prompt === "string" ? search.prompt : undefined,
+    source: searchText(search.source),
+    skillPath: searchText(search.skillPath),
+    draft: searchText(search.draft),
+    prompt: searchText(search.prompt),
   }),
   component: function SkillRoute() {
     const { name } = skillRoute.useParams();
     const search = skillRoute.useSearch();
     return (
       <SkillWorkspacePage
-        key={JSON.stringify([name, search.source, search.skillPath])}
+        key={JSON.stringify([
+          name,
+          search.source,
+          search.skillPath,
+          search.draft,
+        ])}
         name={name}
         {...search}
       />

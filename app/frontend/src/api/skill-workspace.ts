@@ -42,6 +42,7 @@ function query(ref: SkillRef, extra: Record<string, string> = {}) {
   const params = new URLSearchParams({ name: ref.name, ...extra });
   if (ref.source) params.set("source", ref.source);
   if (ref.skillPath) params.set("skillPath", ref.skillPath);
+  if (ref.draft) params.set("draft", ref.draft);
   return params;
 }
 

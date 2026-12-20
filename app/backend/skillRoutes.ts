@@ -52,6 +52,7 @@ function queryReference(request: Request): SkillRef {
     name: query.get("name") ?? "",
     source: query.get("source") ?? undefined,
     skillPath: query.get("skillPath") ?? undefined,
+    draft: query.get("draft") ?? undefined,
   });
 }
 

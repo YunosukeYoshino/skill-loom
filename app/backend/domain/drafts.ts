@@ -141,12 +141,6 @@ export function draftSkillCandidates(): DraftCandidate[] {
   });
 }
 
-export function draftSkillMap(): Map<string, DraftCandidate> {
-  return new Map(
-    draftSkillCandidates().map((candidate) => [candidate.name, candidate])
-  );
-}
-
 /** プロジェクトの原本を残したまま Draft に取り込み、昇格は既存のフローに委ねる。 */
 export function importDraftSkill(
   name: string,

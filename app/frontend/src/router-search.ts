@@ -13,6 +13,10 @@ export type ListViewSearch = {
   catalog?: boolean;
 };
 
+export function searchText(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
 export function validateListViewSearch(
   search: Record<string, unknown>
 ): ListViewSearch {
@@ -21,9 +25,8 @@ export function validateListViewSearch(
   const view =
     search.view === "grid" || search.view === "list" ? search.view : undefined;
   return {
-    q: typeof search.q === "string" && search.q ? search.q : undefined,
-    sort:
-      typeof search.sort === "string" && search.sort ? search.sort : undefined,
+    q: searchText(search.q),
+    sort: searchText(search.sort),
     dir,
     view,
     catalog:

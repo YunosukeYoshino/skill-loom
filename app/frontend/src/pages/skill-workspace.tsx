@@ -32,12 +32,13 @@ export function SkillWorkspacePage({
   name,
   source,
   skillPath,
+  draft,
   prompt: initialPrompt = "",
 }: SkillRef & { prompt?: string }) {
   const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
-  const ref = { name, source, skillPath };
+  const ref = { name, source, skillPath, draft };
   const session = useWorkspaceSession(ref, initialPrompt);
   const [editorPreview, setEditorPreview] = useState(false);
   const {

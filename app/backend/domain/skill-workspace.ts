@@ -25,7 +25,7 @@ import {
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { draftSkillCandidates, draftSkillMap } from "./drafts";
+import { draftSkillCandidates } from "./drafts";
 import { ValueError } from "./errors";
 import { loadLock, visibleGlobalSkillNames, type Lock } from "./inventory";
 import { checkedSkillRef as checkedRef } from "./skill-reference";
@@ -398,8 +398,31 @@ function untrackedSkillSource(ref: SkillRef): ResolvedSkill {
   };
 }
 
+function draftSkillSource(ref: SkillRef): ResolvedSkill | undefined {
+  const drafts = draftSkillCandidates().filter(
+    (candidate) =>
+      candidate.name === ref.name &&
+      (!ref.draft || candidate.repoPath === ref.draft)
+  );
+  if (ref.draft && drafts.length === 0)
+    throw new ValueError(`Draft not found: ${ref.draft}`);
+  if (drafts.length > 1)
+    throw new ValueError(
+      `Draft name is ambiguous: ${ref.name} (${drafts.map(({ repoPath }) => repoPath).join(", ")})`
+    );
+  const [draft] = drafts;
+  if (!draft) return undefined;
+  return {
+    ref: { ...ref, draft: draft.repoPath },
+    kind: "draft",
+    root: resolveCatalogPath(draft.repoPath),
+  };
+}
+
 function resolveLocalSkill(ref: SkillRef): ResolvedSkill {
   ref = checkedRef(ref);
+  const listed = ref.draft ? draftSkillSource(ref) : undefined;
+  if (listed) return listed;
   const lock = loadLock();
   const resolved = trackedSkillRef(ref, lock);
   const authored = authoredSkillSource(resolved, lock);
@@ -409,14 +432,7 @@ function resolveLocalSkill(ref: SkillRef): ResolvedSkill {
       resolved,
       lock.external[ref.name]?.localRepoPath
     );
-  const draft = draftSkillMap().get(ref.name);
-  if (draft)
-    return {
-      ref: resolved,
-      kind: "draft",
-      root: resolveCatalogPath(draft.repoPath),
-    };
-  return untrackedSkillSource(resolved);
+  return draftSkillSource(resolved) ?? untrackedSkillSource(resolved);
 }
 
 function recordFetchedBaseline(ref: SkillRef, version: UpstreamVersion): void {

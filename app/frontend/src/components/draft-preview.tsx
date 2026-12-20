@@ -34,6 +34,7 @@ export const DraftPreview = ({ row }: DraftPreviewProps) => {
             search={{
               source: undefined,
               skillPath: undefined,
+              draft: row.source,
               prompt: undefined,
             }}
             className="refined-button refined-button-secondary"
