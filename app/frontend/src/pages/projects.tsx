@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
+import "@/styles/projects.css";
 import type { Project, ProjectPreview } from "@shared/project-types";
 import {
   applyProjectSkillSelection,
@@ -58,7 +59,7 @@ function ProjectNavigation({
   const addLabel = ja ? "プロジェクトを追加" : "Add a project";
   return (
     <section aria-label={heading} className="min-w-0">
-      <header className="flex min-h-8 items-center justify-between gap-2 px-2 text-xs font-medium text-[var(--color-ink-2)]">
+      <header className="projects-navigation-heading flex items-center justify-between gap-2 text-xs font-medium text-[var(--color-ink-2)]">
         <h2>{heading}</h2>
         <button
           type="button"
@@ -80,7 +81,8 @@ function ProjectNavigation({
               title={path}
               disabled={busy}
               onClick={() => onSelect(name)}
-              className="workbench-project-row flex w-full items-center gap-2 rounded-[var(--radius-sm)] text-left hover:bg-[var(--color-paper-2)] aria-current:bg-[var(--color-accent-soft)] aria-current:text-[var(--color-accent-text)]"
+              className="workbench-project-row refined-row flex w-full items-center gap-2 text-left"
+              data-selected={name === selected}
             >
               <FolderIcon />
               <span className="truncate">{name}</span>
@@ -253,7 +255,7 @@ export function ProjectsPage() {
       {adding || (!list.isPending && !list.isError && !projects.length) ? (
         <form
           aria-labelledby="register-project-heading"
-          className="mb-6 grid max-w-2xl gap-4 border-b border-[var(--color-rule)] pb-5"
+          className="projects-registration mb-6 grid max-w-2xl gap-4 border-b border-[var(--color-rule)] pb-5"
           onSubmit={(e) => {
             e.preventDefault();
             if (!path || busy || folderPicker.isPending) return;
@@ -301,11 +303,6 @@ export function ProjectsPage() {
               </p>
             </div>
             <Button
-              className={
-                path
-                  ? "min-h-9! justify-center"
-                  : "min-h-9! justify-center border-[var(--color-rule-strong)]! bg-[var(--color-accent-soft)]! text-[var(--color-accent-text)] hover:border-[var(--color-accent)]!"
-              }
               disabled={folderPicker.isPending || registration.isPending}
               onClick={() => folderPicker.mutate()}
             >
@@ -403,8 +400,8 @@ export function ProjectsPage() {
         </div>
       ) : null}
       {status.data ? (
-        <section>
-          <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--color-rule)] pb-3">
+        <section className="projects-workspace">
+          <header className="projects-checkout flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
               <h2 className="flex items-center gap-2 text-lg font-semibold">
                 <FolderIcon />
@@ -430,7 +427,7 @@ export function ProjectsPage() {
             </p>
           ) : (
             <>
-              <p className="my-3 text-sm">
+              <p className="projects-commit-note">
                 {l(
                   "変更はリポジトリの diff に現れます。自動コミットは行いません。",
                   "Changes appear in this repository's diff. Nothing is committed automatically."
@@ -444,7 +441,7 @@ export function ProjectsPage() {
                   )}
                 </p>
               ) : null}
-              <label className="mb-3 block text-sm">
+              <label className="projects-force-option">
                 <input
                   type="checkbox"
                   checked={force}
@@ -508,7 +505,7 @@ export function ProjectsPage() {
                 </section>
               ) : null}
               {status.data.project.deck ? (
-                <section className="mt-6 border-t pt-3">
+                <section className="projects-deck-sync">
                   <h3>
                     {l("追加操作: デッキ同期", "Optional: deck sync")} ·{" "}
                     {status.data.project.deck}
@@ -516,34 +513,38 @@ export function ProjectsPage() {
                   {status.data.deckError ? (
                     <p role="alert">{status.data.deckError}</p>
                   ) : null}
-                  <Button
-                    disabled={busy || Boolean(status.data.deckError)}
-                    onClick={() => change.mutate({ action: "preview" })}
-                  >
-                    {l("同期プレビュー", "Preview sync")}
-                  </Button>
-                  <Button
-                    disabled={
-                      busy ||
-                      Boolean(status.data.deckError) ||
-                      (force &&
-                        status.data.skills.some((s) => s.state === "drifted") &&
-                        !status.data.review)
-                    }
-                    onClick={() =>
-                      change.mutate({
-                        action: "sync",
-                        revision: status.data?.review?.revision,
-                      })
-                    }
-                  >
-                    {force
-                      ? l(
-                          "差分を確認して強制同期",
-                          "Confirm reviewed force sync"
-                        )
-                      : l("デッキ同期", "Sync deck")}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      disabled={busy || Boolean(status.data.deckError)}
+                      onClick={() => change.mutate({ action: "preview" })}
+                    >
+                      {l("同期プレビュー", "Preview sync")}
+                    </Button>
+                    <Button
+                      disabled={
+                        busy ||
+                        Boolean(status.data.deckError) ||
+                        (force &&
+                          status.data.skills.some(
+                            (s) => s.state === "drifted"
+                          ) &&
+                          !status.data.review)
+                      }
+                      onClick={() =>
+                        change.mutate({
+                          action: "sync",
+                          revision: status.data?.review?.revision,
+                        })
+                      }
+                    >
+                      {force
+                        ? l(
+                            "差分を確認して強制同期",
+                            "Confirm reviewed force sync"
+                          )
+                        : l("デッキ同期", "Sync deck")}
+                    </Button>
+                  </div>
                 </section>
               ) : null}
               {status.data.review ? (

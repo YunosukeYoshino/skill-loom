@@ -8,8 +8,10 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -19,6 +21,7 @@ import { join } from "node:path";
 import { ValueError } from "../domain/errors";
 import {
   discoverExternalSkillCandidates,
+  externalSkillCandidates,
   fetchGithubRepoTree,
   findCliSkillMdPaths,
   githubRawSkillUrl,
@@ -193,6 +196,48 @@ describe("findCliSkillMdPaths", () => {
   test("優先 prefix にどれも当たらなければ、浅いパスだけを返す", () => {
     const tree = [blob("docs/a/b/SKILL.md"), blob("docs/a/b/c/d/e/SKILL.md")];
     expect(findCliSkillMdPaths(tree)).toEqual(["docs/a/b/SKILL.md"]);
+  });
+});
+
+describe("externalSkillCandidates", () => {
+  test("HTTPS clone はユーザー Git config の URL rewrite を打ち消す", () => {
+    const bin = join(sandbox, "bin");
+    mkdirSync(bin);
+    const capture = join(sandbox, "git-args.txt");
+    const git = join(bin, "git");
+    const script =
+      "#!/bin/sh\n" +
+      `: > ${JSON.stringify(capture)}\n` +
+      'repo=""\n' +
+      'for arg in "$@"; do\n' +
+      `printf '%s\\n' "$arg" >> ${JSON.stringify(capture)}\n` +
+      'repo="$arg"\n' +
+      "done\n" +
+      'mkdir -p "$repo/skills/alpha"\n' +
+      "cat > \"$repo/skills/alpha/SKILL.md\" <<'SKILL'\n" +
+      "---\n" +
+      "name: alpha\n" +
+      "description: Alpha\n" +
+      "---\n" +
+      "SKILL\n";
+    writeFileSync(git, script);
+    chmodSync(git, 0o755);
+
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${bin}:${originalPath ?? ""}`;
+    try {
+      const candidates = externalSkillCandidates("owner/repo");
+      expect(candidates.map((candidate) => candidate.name)).toEqual(["alpha"]);
+    } finally {
+      process.env.PATH = originalPath;
+    }
+
+    const cloneUrl = "https://github.com/owner/repo.git";
+    const args = readFileSync(capture, "utf8").split("\n");
+    const rewriteIndex = args.indexOf(`url.${cloneUrl}.insteadOf=${cloneUrl}`);
+    expect(rewriteIndex).toBeGreaterThan(-1);
+    expect(args[rewriteIndex - 1]).toBe("-c");
+    expect(args.filter((arg) => arg === cloneUrl)).toHaveLength(1);
   });
 });
 

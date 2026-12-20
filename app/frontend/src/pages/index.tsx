@@ -21,6 +21,8 @@ import {
 } from "@/api/messages";
 import { NordicSkills } from "@/components/nordic-skills";
 import { DraftsReview } from "@/components/drafts-review";
+import { ExternalSourceInspector } from "@/components/external-source-inspector";
+import "../styles/external-sources.css";
 import type {
   ApiMessage,
   CustomUpdatable,
@@ -360,7 +362,7 @@ function PinToggle({ source }: { source: string }) {
             : [...settings.pinnedSources, source],
         })
       }
-      className={`absolute top-2 right-2 z-10 inline-flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] transition-[transform,color,background] duration-100 ease-out hover:bg-[var(--color-paper-2)] active:scale-[0.96] ${
+      className={`source-pin-toggle absolute top-2 right-2 z-10 inline-flex size-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] transition-[transform,color,background] duration-100 ease-out hover:bg-[var(--color-paper-2)] active:scale-[0.96] ${
         pinned
           ? "text-[var(--color-ink)]"
           : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
@@ -1292,7 +1294,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     <WorkbenchShell
       title={t(catalog ? "global.catalogTitle" : "global.title")}
       screen={catalog ? undefined : "global"}
-      drawerPlacement="footer"
       overline={
         catalog ? t("global.catalogOverline") : t("global.projectionOverline")
       }
@@ -1340,35 +1341,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
               <span aria-hidden>＋</span>
               {t("global.addSkills")}
             </Button>
-          </>
-        ) : undefined
-      }
-      drawer={
-        !catalog ? (
-          <>
-            {data.customUpdatesChecked ? (
-              <CustomUpdatesPanel
-                items={data.customUpdatable || []}
-                busy={customBusy}
-                onUpdateOne={(name) => updateCustomOne.mutate(name)}
-                onUpdateAll={() => updateCustomAll.mutate()}
-              />
-            ) : null}
-            <PresetsPanel
-              presets={data.presets || []}
-              hasPrevious={!!data.hasPreviousPreset}
-              busy={listBusy}
-              preview={presetPreview}
-              onApplyRequest={(name) => presetApplyPreview.mutate(name)}
-              onRestoreRequest={() => presetRestorePreview.mutate()}
-              onOverwriteSave={(name) =>
-                presetSave.mutate({ name, overwrite: true })
-              }
-              onSaveAsNew={(name) =>
-                presetSave.mutate({ name, overwrite: false })
-              }
-              onDelete={(name) => presetDelete.mutate(name)}
-            />
           </>
         ) : undefined
       }
@@ -1424,6 +1396,33 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
           hasManagedActive={!!data.hasManagedActive}
           onApply={(states) => apply.mutate(states)}
           onBulkOff={() => bulkOff.mutate()}
+          presets={
+            <>
+              {data.customUpdatesChecked ? (
+                <CustomUpdatesPanel
+                  items={data.customUpdatable || []}
+                  busy={customBusy}
+                  onUpdateOne={(name) => updateCustomOne.mutate(name)}
+                  onUpdateAll={() => updateCustomAll.mutate()}
+                />
+              ) : null}
+              <PresetsPanel
+                presets={data.presets || []}
+                hasPrevious={!!data.hasPreviousPreset}
+                busy={listBusy}
+                preview={presetPreview}
+                onApplyRequest={(name) => presetApplyPreview.mutate(name)}
+                onRestoreRequest={() => presetRestorePreview.mutate()}
+                onOverwriteSave={(name) =>
+                  presetSave.mutate({ name, overwrite: true })
+                }
+                onSaveAsNew={(name) =>
+                  presetSave.mutate({ name, overwrite: false })
+                }
+                onDelete={(name) => presetDelete.mutate(name)}
+              />
+            </>
+          }
         />
       )}
       <AddSkillsDialog
@@ -1545,6 +1544,7 @@ export function ExternalPreviewPage({
       title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
       current={deck ? `project:${deck}` : "global"}
+      screen="sources"
       decks={data.decks}
       searchable
     >
@@ -1687,7 +1687,8 @@ function SelectableSkills({
           {filtered.map((row) => (
             <div
               key={row.name}
-              className="loom-row flex gap-3 px-3 py-2.5 hover:bg-[var(--color-paper-2)]"
+              className="refined-row flex gap-3 px-3 py-2.5"
+              data-selected={selected.includes(row.name)}
             >
               <label className="flex min-h-10 min-w-10 cursor-pointer justify-center pt-1">
                 <input
@@ -2227,15 +2228,22 @@ function SourceTableRow({
   l,
   busy,
   onPull,
-}: SourceItemProps) {
+  selected,
+  onSelect,
+}: SourceItemProps & { selected: boolean; onSelect: () => void }) {
   const t = useT();
   const [rowRef, visible] = useInViewport<HTMLTableRowElement>();
   return (
-    <tr ref={rowRef}>
+    <tr ref={rowRef} className="refined-row" data-selected={selected}>
       <td className="relative pr-10">
-        <Link to="/external-sources/$source" params={{ source: src.source }}>
+        <button
+          type="button"
+          className="external-source-select"
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
           <strong>{src.source}</strong>
-        </Link>
+        </button>
         <small className="nordic-source-sha mono">
           <SourcePinLabel query={pinsQuery} source={src.source} l={l} />
         </small>
@@ -2299,6 +2307,7 @@ export function ExternalSourcesPage() {
   };
   const [tab, setTab] = useState<"all" | "updates" | "pinned">("all");
   const [addOpen, setAddOpen] = useState(false);
+  const [selectedSource, setSelectedSource] = useState("");
   const pinsQuery = useSourcePins();
   const [syncs, setSyncs] = useState<
     { source?: string; message: ApiMessage; at: number }[]
@@ -2412,6 +2421,8 @@ export function ExternalSourcesPage() {
     checkAll.isPending || data.checkAll?.status === "running";
   const busy = checkAllRunning || updateAll.isPending;
   const lastSyncAt = syncs[0]?.at ?? data.checkAll?.lastFinishedAt;
+  const inspectedSource =
+    visible.find((source) => source.source === selectedSource) ?? visible[0];
   return (
     <WorkbenchShell
       title={t("sources.title")}
@@ -2423,6 +2434,19 @@ export function ExternalSourcesPage() {
         skills: data.sources.reduce((sum, src) => sum + src.skills.length, 0),
       })}
       searchable
+      drawer={
+        viewMode === "list" && inspectedSource ? (
+          <ExternalSourceInspector
+            source={inspectedSource}
+            status={sourceStatusText(
+              t,
+              inspectedSource,
+              settings.pinnedSources.includes(inspectedSource.source)
+            )}
+          />
+        ) : undefined
+      }
+      drawerPlacement="aside"
       actions={
         <>
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
@@ -2531,6 +2555,8 @@ export function ExternalSourcesPage() {
               {visible.map((src) => (
                 <SourceTableRow
                   key={src.source}
+                  selected={src.source === inspectedSource?.source}
+                  onSelect={() => setSelectedSource(src.source)}
                   src={src}
                   pinned={settings.pinnedSources.includes(src.source)}
                   pinsQuery={pinsQuery}
@@ -2781,6 +2807,7 @@ function ExternalSourceDetailView({
       title={data.source}
       overline={t("detail.overline", { source })}
       current="external-sources"
+      screen="sources"
       decks={data.decks}
     >
       <ExternalSourceDetailStatus
@@ -2793,7 +2820,7 @@ function ExternalSourceDetailView({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Link
           to="/external-sources"
-          className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
+          className="refined-button refined-button-secondary"
         >
           {t("detail.back")}
         </Link>
@@ -2825,7 +2852,7 @@ function ExternalSourceDetailView({
         busy={detailBusy}
         onApply={applyGlobal.mutate}
       />
-      <BusyRegion busy={detailBusy} className="mb-4 grid gap-3">
+      <BusyRegion busy={detailBusy} className="external-installed-list">
         {data.installed.map((skill) => (
           <InstalledExternalCard
             key={skill.name}
@@ -2970,7 +2997,7 @@ function InstalledExternalCard({
   const t = useT();
   const confirm = useConfirm();
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3">
+    <div className="refined-row external-installed-row">
       <div className="mb-1 flex flex-wrap items-center gap-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
@@ -3117,148 +3144,7 @@ export function DraftsPage() {
   );
 }
 
-export function ProjectDeckPage({
-  deckName,
-  catalog,
-}: {
-  deckName: string;
-  catalog: boolean;
-}) {
-  const t = useT();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
-  const q = useQuery({
-    queryKey: ["project-deck", deckName, catalog],
-    queryFn: () => api.projectDeck(deckName, catalog),
-  });
-
-  const action = useMutation({
-    mutationFn: ({ act, skills }: { act: string; skills: string[] }) =>
-      api.projectDeckAction(deckName, act, skills),
-    onSuccess: (data) =>
-      qc.setQueryData(["project-deck", deckName, catalog], data),
-  });
-
-  const preview = useMutation({
-    mutationFn: (source: string) => api.previewExternal(source, deckName),
-    onSuccess: (data) => {
-      qc.setQueryData(["external-preview", deckName, data.source], data);
-      navigate({
-        to: "/external-preview",
-        search: { source: data.source, deck: deckName },
-      });
-    },
-  });
-
-  if (q.isPending) return <PageLoading variant="list" />;
-  if (q.isError) {
-    return (
-      <PageError
-        current={`project:${deckName}`}
-        message={errMessage(t, q.error) ?? ""}
-      />
-    );
-  }
-  const data = q.data;
-
-  return (
-    <WorkbenchShell
-      title={t("deck.title", { deck: data.deckName })}
-      overline={`Deck · ${deckName}`}
-      current={`project:${deckName}`}
-      decks={data.decks}
-      searchable
-    >
-      <Message
-        text={renderApiMessage(t, data.message) || errMessage(t, action.error)}
-      />
-      <ActionStatus
-        text={
-          action.isPending
-            ? t("status.deckApply")
-            : preview.isPending
-              ? t("status.fetchCandidates")
-              : undefined
-        }
-      />
-      {data.installCommands.length ? (
-        <div className="mb-4 rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lift)]">
-          <div className="mb-1 font-[family-name:var(--font-mono)] text-[10px] tracking-wide text-[var(--color-ink-2)]">
-            {t("deck.installation")}
-          </div>
-          <pre className="m-0 overflow-x-auto text-xs whitespace-pre-wrap">
-            {data.installCommands.map((c) => `$ ${c}`).join("\n")}
-          </pre>
-          <Button
-            className="mt-2"
-            onClick={() => {
-              navigator.clipboard
-                ?.writeText(data.installCommands.join("\n"))
-                .then(() => setCopied(true))
-                .catch(() => undefined);
-            }}
-          >
-            {copied ? t("deck.copied") : t("deck.copy")}
-          </Button>
-        </div>
-      ) : null}
-      <div className="mb-3 flex flex-wrap gap-2">
-        {catalog ? (
-          <Link
-            to="/project-decks/$deckName"
-            params={{ deckName }}
-            className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-          >
-            {t("deck.showOnly")}
-          </Link>
-        ) : (
-          <Link
-            to="/project-decks/$deckName"
-            params={{ deckName }}
-            search={{ catalog: true }}
-            className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-          >
-            {t("global.addSkills")}
-          </Link>
-        )}
-      </div>
-      {catalog ? (
-        <ExternalImportForm
-          deck={deckName}
-          onPreview={(s) => preview.mutate(s)}
-          busy={preview.isPending}
-        />
-      ) : null}
-      <SelectableSkills
-        rows={data.rows}
-        presetChecked
-        busy={action.isPending}
-        actions={
-          catalog
-            ? [
-                {
-                  label: t("deck.save"),
-                  primary: true,
-                  onClick: (skills) => action.mutate({ act: "save", skills }),
-                },
-              ]
-            : [
-                {
-                  label: t("deck.apply"),
-                  onClick: (skills) => action.mutate({ act: "apply", skills }),
-                },
-                {
-                  label: t("deck.addGlobal"),
-                  primary: true,
-                  onClick: (skills) => action.mutate({ act: "merge", skills }),
-                },
-              ]
-        }
-      />
-    </WorkbenchShell>
-  );
-}
+export { ProjectDeckPage } from "./project-deck";
 
 export function SettingsPage() {
   const t = useT();

@@ -863,7 +863,7 @@ textarea {
   font-size: 10.5px;
   color: var(--muted);
 }
-.nordic-sources td > button[aria-pressed] {
+.nordic-sources td > .source-pin-toggle {
   position: absolute;
   right: 8px;
   top: 12px;
@@ -871,16 +871,18 @@ textarea {
   height: 24px;
   opacity: 1;
 }
-.nordic-sources tr:hover td > button[aria-pressed],
-.nordic-sources td > button[aria-pressed]:focus-visible,
-.nordic-sources td > button[aria-pressed="true"] {
+.nordic-sources tr:hover td > .source-pin-toggle,
+.nordic-sources td > .source-pin-toggle:focus-visible,
+.nordic-sources td > .source-pin-toggle[aria-pressed="true"] {
   opacity: 1;
 }
 @media (hover: hover) and (pointer: fine) {
-  .nordic-sources td > button[aria-pressed="false"]:not(:focus-visible) {
+  .nordic-sources
+    td
+    > .source-pin-toggle[aria-pressed="false"]:not(:focus-visible) {
     opacity: 0;
   }
-  .nordic-sources tr:hover td > button[aria-pressed] {
+  .nordic-sources tr:hover td > .source-pin-toggle[aria-pressed] {
     opacity: 1;
   }
 }

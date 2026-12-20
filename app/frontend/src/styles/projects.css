@@ -1,0 +1,142 @@
+.workbench:has(.projects-navigation-heading) .workbench-stage {
+  padding: 28px;
+}
+.projects-navigation-heading {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.workbench:has(.projects-navigation-heading) .workbench-project-row {
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+}
+.projects-checkout {
+  padding: 18px;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-paper-2);
+}
+.projects-checkout h2 {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 500;
+}
+.projects-checkout p {
+  margin-top: 6px;
+}
+.projects-commit-note {
+  margin-block: 20px 12px;
+  color: var(--color-ink-2);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+.projects-force-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 44px;
+  margin-bottom: 16px;
+  color: var(--color-ink-2);
+}
+.projects-skill-picker {
+  border-block: 1px solid var(--color-rule);
+}
+.projects-skill-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding-block: 18px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.projects-skill-toolbar input[type="search"] {
+  height: 44px;
+  background: var(--color-paper-2);
+  border-radius: 8px;
+}
+.projects-skill-toolbar label {
+  min-height: 44px;
+}
+.projects-workspace input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-accent);
+}
+.projects-skill-picker .nordic-project-skill-body {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
+}
+.projects-skill-list {
+  min-width: 0;
+  max-height: 65vh;
+  overflow: auto;
+}
+.projects-skill-picker .nordic-table {
+  min-width: 510px;
+}
+.projects-skill-picker td {
+  height: 78px;
+  padding-block: 12px;
+}
+.projects-skill-picker .nordic-project-skill-action {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.projects-skill-picker .refined-detail-panel {
+  max-height: 65vh;
+}
+.projects-eyebrow,
+.projects-selection-review h3 {
+  color: var(--color-ink-2);
+  font: 500 11px/1.5 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.projects-skill-picker h2 {
+  margin-block: 16px;
+  font: 500 22px/1.4 var(--font-mono);
+}
+.projects-skill-picker .nordic-skill-full-description {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.projects-selection-review ul {
+  display: grid;
+  gap: 8px;
+  margin-block: 16px;
+  list-style: none;
+  padding: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.projects-selection-review button {
+  width: 100%;
+  justify-content: center;
+}
+.projects-deck-sync {
+  border-top: 1px solid var(--color-rule);
+  padding-top: 24px;
+}
+.projects-deck-sync h3 {
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+@media (max-width: 1200px) {
+  .projects-skill-picker .nordic-project-skill-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .projects-skill-picker .refined-detail-panel {
+    border-left: 0;
+    border-top: 1px solid var(--color-rule);
+    max-height: none;
+  }
+}
+@media (max-width: 600px) {
+  .workbench:has(.projects-navigation-heading) .workbench-stage {
+    padding: 16px;
+  }
+  .projects-checkout {
+    padding: 14px;
+  }
+}
