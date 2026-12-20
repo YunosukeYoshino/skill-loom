@@ -232,6 +232,44 @@ describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {
     expect((await app.request("/api/skill/drafts/alpha")).status).toBe(404);
   });
 
+  test("workspace views open the draft at the listed path when names repeat", async () => {
+    const contents = new Map<string, string>();
+    for (const category of ["aaa", "zzz"]) {
+      const draftRoot = join(catalog, `drafts/skills/${category}/alpha`);
+      mkdirSync(draftRoot, { recursive: true });
+      const content = `---\nname: alpha\n---\n# Draft in ${category}\n`;
+      writeFileSync(join(draftRoot, "SKILL.md"), content);
+      contents.set(`drafts/skills/${category}/alpha`, content);
+    }
+    for (const [draft, content] of contents) {
+      const query = new URLSearchParams({ name: "alpha", draft });
+      const response = await app.request(`/api/skill?${query}`);
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(await response.json()).toMatchObject({
+        kind: "draft",
+        ref: { name: "alpha", draft },
+        content,
+      });
+    }
+    const ambiguous = await app.request("/api/skill?name=alpha");
+    expect(ambiguous.status).toBe(400);
+    expect(await ambiguous.text()).toContain("drafts/skills/aaa/alpha");
+    for (const draft of [
+      "drafts/skills/testing/alpha",
+      "drafts/skills/../alpha",
+      "skills/alpha",
+    ]) {
+      const query = new URLSearchParams({ name: "alpha", draft });
+      expect((await app.request(`/api/skill?${query}`)).status).toBe(400);
+    }
+    const withSource = new URLSearchParams({
+      name: "alpha",
+      source: "owner/repo",
+      draft: "drafts/skills/aaa/alpha",
+    });
+    expect((await app.request(`/api/skill?${withSource}`)).status).toBe(400);
+  });
+
   test("draft previews retain input and symlink boundaries", async () => {
     for (const name of ["unknown", "alpha%5Cescape", "alpha%2Fescape"]) {
       const response = await app.request(
