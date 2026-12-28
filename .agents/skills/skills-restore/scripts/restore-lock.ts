@@ -298,12 +298,15 @@ async function main(): Promise<number> {
   const plans = loadPlans(lockPath);
   if (!install) return restoreExternalSkills(lockPath, plans, false);
 
-  const placedSkills = trackExternalDeployments(() =>
-    plans.flatMap(({ skills }) => skills)
-  );
-  const exitCode = restoreExternalSkills(lockPath, plans, true);
-  await inspectAndReport(placedSkills());
-  return exitCode;
+  const placedSkills = trackExternalDeployments(() => [
+    ...plans.flatMap(({ skills }) => skills),
+    ...aliasedJobs(lockPath).map(({ installSkill }) => installSkill),
+  ]);
+  try {
+    return restoreExternalSkills(lockPath, plans, true);
+  } finally {
+    await inspectAndReport(placedSkills());
+  }
 }
 
 if (import.meta.main) {

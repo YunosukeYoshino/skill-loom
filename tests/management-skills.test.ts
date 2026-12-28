@@ -912,10 +912,11 @@ describe("SkillSpector inspection", () => {
     expect(added.stderr).not.toContain("not inspected");
   }, 20_000);
 
-  test("restore は途中で失敗しても、置いた skill を検査に回す", () => {
-    const { catalog, env } = sandbox({
-      "tin-kettle": { source: "owner/fixtures" },
-    });
+  function restore(
+    external: Record<string, unknown>,
+    prepare: (env: Record<string, string>) => Record<string, string>
+  ): { exitCode: number; stderr: string } {
+    const { catalog, env } = sandbox(external);
     const restored = Bun.spawnSync(
       [
         process.execPath,
@@ -926,12 +927,56 @@ describe("SkillSpector inspection", () => {
         "--install",
         path.join(catalog, "skills.lock.json"),
       ],
-      { env: { ...env, INSTALL_EXIT: "7" } }
+      { env: { ...env, ...prepare(env) } }
+    );
+    return {
+      exitCode: restored.exitCode,
+      stderr: restored.stderr.toString(),
+    };
+  }
+
+  const ALIASED = {
+    "owner--kettle": { source: "owner/fixtures", installSkill: "tin-kettle" },
+  };
+
+  test("restore は途中で失敗しても、置いた skill を検査に回す", () => {
+    const restored = restore(
+      { "tin-kettle": { source: "owner/fixtures" } },
+      () => ({ INSTALL_EXIT: "7" })
     );
     expect(restored.exitCode).toBe(7);
-    expect(restored.stderr.toString()).toContain(
-      "Warning: not inspected: tin-kettle"
-    );
+    expect(restored.stderr).toContain("Warning: not inspected: tin-kettle:");
+  }, 20_000);
+
+  test("restore は別名に移す前に失敗して残った skill も検査に回す", () => {
+    const restored = restore(ALIASED, (env) => {
+      fs.mkdirSync(env.MY_SKILLS_ACTIVE_DIR ?? "", { recursive: true });
+      return { INSTALL_EXIT: "7" };
+    });
+    expect(restored.exitCode).toBe(7);
+    expect(restored.stderr).toContain("Warning: not inspected: tin-kettle:");
+  }, 20_000);
+
+  test("restore は退避して元に戻した skill を検査に回さない", () => {
+    const restored = restore(ALIASED, (env) => {
+      const kept = path.join(env.MY_SKILLS_ACTIVE_DIR ?? "", "tin-kettle");
+      fs.mkdirSync(kept, { recursive: true });
+      fs.writeFileSync(path.join(kept, "SKILL.md"), "kept\n");
+      return { INSTALL_EXIT: "7" };
+    });
+    expect(restored.exitCode).toBe(7);
+    expect(restored.stderr).not.toContain("not inspected");
+  }, 20_000);
+
+  test("restore は配置の後で例外が出ても、置いた skill を検査に回す", () => {
+    const restored = restore(ALIASED, (env) => {
+      fs.mkdirSync(env.MY_SKILLS_ACTIVE_DIR ?? "", { recursive: true });
+      fs.writeFileSync(env.MY_SKILLS_CLAUDE_SKILLS_DIR ?? "", "");
+      return {};
+    });
+    expect(restored.exitCode).not.toBe(0);
+    expect(restored.stderr).toContain("Warning: not inspected: owner--kettle:");
+    expect(restored.stderr).toContain("EEXIST");
   }, 20_000);
 });
 

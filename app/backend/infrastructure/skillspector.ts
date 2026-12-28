@@ -200,14 +200,27 @@ async function inspectInWorkDir(
   }
 }
 
-export async function inspectSkills(
+async function inspectOrExplain(
   skills: string[],
-  options: InspectOptions = {}
+  options: InspectOptions
 ): Promise<SkillInspection[]> {
-  if (skills.length === 0) return [];
   try {
     return await inspectInWorkDir(skills, options);
   } catch (error) {
     return skipAll(skills, failureReason(error));
   }
+}
+
+let latestInspection: Promise<unknown> = Promise.resolve();
+
+export function inspectSkills(
+  skills: string[],
+  options: InspectOptions = {}
+): Promise<SkillInspection[]> {
+  if (skills.length === 0) return Promise.resolve([]);
+  const inspection = latestInspection.then(() =>
+    inspectOrExplain(skills, options)
+  );
+  latestInspection = inspection;
+  return inspection;
 }

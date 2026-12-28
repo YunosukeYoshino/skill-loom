@@ -19,7 +19,7 @@ After an install, update, restore, or apply places new External Skill files, Ski
 - Skill Loom does not install SkillSpector. It accepts version 2.14.0 only: `uv tool install --python=3.13 'skillspector==2.14.0'`.
 - The inspection uses no LLM, but SkillSpector sends the names and versions of the skill's dependencies to [OSV.dev](https://osv.dev/). Set `SKILLSPECTOR_OSV_DB_PATH` to a local OSV database to avoid that.
 - Full reports are stored in `~/.agents/skill-inspections/<skill>.json`, readable by the owner only. They can quote the skill's content, including secrets, so do not publish them.
-- Each inspection stops after 120 seconds. Change this with `MY_SKILLS_INSPECTION_TIMEOUT`, in seconds.
+- SkillSpector gets 120 seconds per skill, then up to 15 more to write a partial report. Change the 120 with `MY_SKILLS_INSPECTION_TIMEOUT`, in seconds; the extra time is never longer than that value.
 
 Run `skill-loom external inspect NAME...` to inspect installed skills again. Project copies and Hermes copies are not inspected separately.
 

@@ -182,6 +182,19 @@ describe("inspectSkills", () => {
     });
   });
 
+  test("finishes an earlier inspection before starting a later one", async () => {
+    fakeSkillSpector(
+      `echo start >> "${root}/order"; sleep 0.2; echo end >> "${root}/order"; printf '%s' '${REPORT}' > "$output"`
+    );
+    await Promise.all([
+      inspectSkills(["paper-crane"]),
+      inspectSkills(["paper-crane"]),
+    ]);
+    expect(readFileSync(join(root, "order"), "utf-8")).toBe(
+      "start\nend\nstart\nend\n"
+    );
+  });
+
   test("keeps the other results when one skill is missing", async () => {
     fakeSkillSpector(`printf '%s' '${REPORT}' > "$output"`);
     const inspections = await inspectSkills(["paper-crane", "tin-kettle"]);
