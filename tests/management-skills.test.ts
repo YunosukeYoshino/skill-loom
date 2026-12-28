@@ -356,6 +356,7 @@ describe("skills-add", () => {
       MY_SKILLS_ACTIVE_DIR: active,
       MY_SKILLS_CLAUDE_SKILLS_DIR: claude,
       MY_SKILLS_GEMINI_SKILLS_DIR: gemini,
+      MY_SKILLS_SKILLSPECTOR_BIN: path.join(binDir, "missing-skillspector"),
     };
     const result = runBash(
       path.join(repo, ".agents/skills/skills-add/scripts/skills-add"),
@@ -374,6 +375,7 @@ describe("skills-add", () => {
       { cwd: repo, env }
     );
     expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("Warning: not inspected: alpha, fallback:");
 
     const lock = JSON.parse(fs.readFileSync(lockFile, "utf-8")) as Record<
       string,
@@ -824,6 +826,112 @@ describe("skills CLI telemetry opt-out", () => {
     const lines = calls(restoreLog);
     expect(lines.length).toBeGreaterThanOrEqual(3);
     for (const line of lines) expect(line).toContain("DO_NOT_TRACK=1 skills@");
+  }, 20_000);
+});
+
+describe("SkillSpector inspection", () => {
+  const SKILLS_ADD = path.join(
+    REPO_ROOT,
+    ".agents/skills/skills-add/scripts/skills-add"
+  );
+  const PLACE_SKILLS = [
+    "#!/bin/bash",
+    'while [ "$#" -gt 0 ]; do',
+    '  if [ "$1" = "--skill" ]; then',
+    '    mkdir -p "$MY_SKILLS_ACTIVE_DIR/$2"',
+    '    printf -- \'---\\nname: %s\\ndescription: fixture\\n---\\n\' "$2" > "$MY_SKILLS_ACTIVE_DIR/$2/SKILL.md"',
+    "    shift",
+    "  fi",
+    "  shift",
+    "done",
+    'exit "${INSTALL_EXIT:-0}"',
+  ].join("\n");
+
+  function sandbox(external: Record<string, unknown>) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-inspection-"));
+    const catalog = path.join(root, "catalog");
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(catalog);
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(catalog, "skills.lock.json"),
+      JSON.stringify({
+        version: 1,
+        custom: { repo: "owner/catalog", skills: {} },
+        external,
+        vendor: {},
+      })
+    );
+    const candidates = path.join(root, "candidates.json");
+    fs.writeFileSync(
+      candidates,
+      JSON.stringify([
+        { name: "paper-crane", path: "skills/paper-crane/SKILL.md" },
+      ])
+    );
+    const script = (name: string, body: string): string => {
+      const file = path.join(bin, name);
+      fs.writeFileSync(file, body, { mode: 0o755 });
+      return file;
+    };
+    script("npx", PLACE_SKILLS);
+    script("gh", "#!/bin/bash\nexit 1\n");
+    const env = {
+      ...(process.env as Record<string, string>),
+      HOME: path.join(root, "home"),
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      MY_SKILLS_CATALOG_DIR: catalog,
+      MY_SKILLS_ACTIVE_DIR: path.join(root, "active"),
+      MY_SKILLS_CLAUDE_SKILLS_DIR: path.join(root, "claude"),
+      MY_SKILLS_GEMINI_SKILLS_DIR: path.join(root, "gemini"),
+      MY_SKILLS_ADD_BIN: script("add", PLACE_SKILLS),
+      MY_SKILLS_EXTERNAL_CANDIDATES_FILE: candidates,
+      MY_SKILLS_INSPECTIONS_DIR: path.join(root, "reports"),
+      MY_SKILLS_SKILLSPECTOR_BIN: path.join(bin, "skillspector"),
+    };
+    return { catalog, env };
+  }
+
+  const ADD_ARGS = ["owner/fixtures", "--skill", "paper-crane", "--no-commit"];
+
+  test("skills-add は終了コードを変えず、検査していない skill を知らせる", () => {
+    const { env } = sandbox({});
+    const added = runBash(SKILLS_ADD, ADD_ARGS, { env });
+    expect(added.stderr).toContain(
+      "Warning: not inspected: paper-crane: SkillSpector 2.14.0 is not installed"
+    );
+    expect(added.exitCode).toBe(0);
+  }, 20_000);
+
+  test("skills-add は呼び出し側が検査するときは検査しない", () => {
+    const { env } = sandbox({});
+    const added = runBash(SKILLS_ADD, ADD_ARGS, {
+      env: { ...env, MY_SKILLS_INSPECTION: "caller" },
+    });
+    expect(added.exitCode).toBe(0);
+    expect(added.stderr).not.toContain("not inspected");
+  }, 20_000);
+
+  test("restore は途中で失敗しても、置いた skill を検査に回す", () => {
+    const { catalog, env } = sandbox({
+      "tin-kettle": { source: "owner/fixtures" },
+    });
+    const restored = Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(
+          REPO_ROOT,
+          ".agents/skills/skills-restore/scripts/restore-lock.ts"
+        ),
+        "--install",
+        path.join(catalog, "skills.lock.json"),
+      ],
+      { env: { ...env, INSTALL_EXIT: "7" } }
+    );
+    expect(restored.exitCode).toBe(7);
+    expect(restored.stderr.toString()).toContain(
+      "Warning: not inspected: tin-kettle"
+    );
   }, 20_000);
 });
 

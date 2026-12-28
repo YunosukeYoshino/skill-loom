@@ -36,6 +36,8 @@ export MY_SKILLS_TEST_TRASH_DIR="$TEST_SANDBOX/trash"
 export MY_SKILLS_CLAUDE_SKILLS_DIR="$TEST_SANDBOX/claude-skills"
 export MY_SKILLS_GEMINI_SKILLS_DIR="$TEST_SANDBOX/gemini-skills"
 export MY_SKILLS_GLOBAL_LOCK_FILE="$TEST_SANDBOX/.skill-lock.json"
+export MY_SKILLS_INSPECTIONS_DIR="$TEST_SANDBOX/skill-inspections"
+export MY_SKILLS_SKILLSPECTOR_BIN="$TEST_SANDBOX/skillspector-not-installed"
 
 pass() { PASS=$((PASS + 1)); TOTAL=$((TOTAL + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); TOTAL=$((TOTAL + 1)); echo "  FAIL: $1 ${2:-}"; }

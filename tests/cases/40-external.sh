@@ -509,6 +509,10 @@ SH
     ! assert_contains "$(cat "$ignore_file" 2>/dev/null || true)" '"spec-driven-development"' \
       && pass "test_external_install_posts_to_skills_add_script: unignores selected skill" \
       || fail "test_external_install_posts_to_skills_add_script: selected skill still ignored"
+
+    assert_contains "$(cat "$tmp_dir/response.json")" '"inspections":[{"skill":"spec-driven-development","state":"not-inspected"' \
+      && pass "test_external_install_posts_to_skills_add_script: says the skill was not inspected" \
+      || fail "test_external_install_posts_to_skills_add_script: no inspection result in the response"
   else
     fail "test_external_install_posts_to_skills_add_script: server did not start"
   fi

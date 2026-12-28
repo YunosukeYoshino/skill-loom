@@ -172,6 +172,65 @@ SH
     || fail "test_management_cli_external_update_yes_runs_selected_skill: rc=$rc output=$out"
 }
 
+test_management_cli_external_update_warns_and_keeps_stdout_as_json() {
+  local name=test_management_cli_external_update_warns_and_keeps_stdout_as_json
+  echo "Running $name..."
+  local tmp_dir rc out err
+  tmp_dir=$(mktemp -d)
+  TMP_DIRS+=("$tmp_dir")
+  setup_management_cli_fixture "$tmp_dir"
+  mkdir -p "$tmp_dir/active/alpha" "$tmp_dir/active/beta"
+  printf -- '---\nname: alpha\ndescription: installed\n---\n' > "$tmp_dir/active/alpha/SKILL.md"
+  printf -- '---\nname: beta\ndescription: installed\n---\n' > "$tmp_dir/active/beta/SKILL.md"
+  cat > "$tmp_dir/update-stub" <<'SH'
+#!/bin/bash
+printf 'updated\n' >> "$MY_SKILLS_ACTIVE_DIR/alpha/SKILL.md"
+SH
+  cat > "$tmp_dir/skillspector-stub" <<'SH'
+#!/bin/bash
+if [ "$1" = "--version" ]; then echo "SkillSpector v2.14.0"; exit 0; fi
+while [ "$1" != "--output" ]; do shift; done
+cat > "$2" <<'JSON'
+{"issues":[{"id":"E1","severity":"LOW","category":"Data Exfiltration","location":{"file":"SKILL.md","start_line":5}}],"analysis_completeness":{"is_complete":true,"status":"complete"}}
+JSON
+exit 1
+SH
+  chmod +x "$tmp_dir/update-stub" "$tmp_dir/skillspector-stub"
+
+  rc=$(MY_SKILLS_UPDATE_BIN="$tmp_dir/update-stub" \
+    MY_SKILLS_SKILLSPECTOR_BIN="$tmp_dir/skillspector-stub" \
+    run_management_cli "$tmp_dir" external update alpha --yes --json)
+  out=$(< "$tmp_dir/cli-stdout.txt")
+  err=$(< "$tmp_dir/cli-stderr.txt")
+
+  [ "$rc" = "0" ] \
+    && assert_contains "$err" "Warning: alpha: LOW Data Exfiltration: E1 x1 (e.g. SKILL.md:5)" \
+    && assert_contains "$err" "OSV.dev" \
+    && pass "$name: warns and still succeeds" \
+    || fail "$name: rc=$rc stderr=$err"
+
+  ! assert_contains "$err" "beta" \
+    && pass "$name: an untouched skill is not inspected" \
+    || fail "$name: beta was inspected: $err"
+
+  ! assert_contains "$out" "Warning" \
+    && printf '%s' "$out" | bun -e 'for (const line of (await Bun.stdin.text()).trim().split("\n")) JSON.parse(line)' 2>/dev/null \
+    && pass "$name: stdout stays JSON" \
+    || fail "$name: stdout was $out"
+
+  rc=$(run_management_cli "$tmp_dir" external inspect alpha --json)
+  out=$(< "$tmp_dir/cli-stdout.txt")
+  [ "$rc" = "0" ] \
+    && assert_contains "$out" '"state":"not-inspected"' \
+    && pass "$name: inspect says when it did not inspect" \
+    || fail "$name: rc=$rc stdout=$out"
+
+  rc=$(run_management_cli "$tmp_dir" external inspect '../alpha')
+  [ "$rc" = "2" ] \
+    && pass "$name: inspect rejects a path" \
+    || fail "$name: inspect ../alpha exited $rc"
+}
+
 test_management_cli_custom_check_and_update_use_catalog_source() {
   echo "Running test_management_cli_custom_check_and_update_use_catalog_source..."
   local tmp_dir rc out
@@ -437,6 +496,7 @@ register_cases \
   test_management_cli_external_preview_lists_source_candidates \
   test_management_cli_external_update_aborts_without_confirmation \
   test_management_cli_external_update_yes_runs_selected_skill \
+  test_management_cli_external_update_warns_and_keeps_stdout_as_json \
   test_management_cli_custom_check_and_update_use_catalog_source \
   test_management_cli_draft_list_and_promote_are_confirmed \
   test_management_cli_deck_show_and_save_are_confirmed \
