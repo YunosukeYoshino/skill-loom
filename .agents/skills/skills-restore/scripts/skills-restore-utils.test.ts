@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isolatedHomeEnv } from "../../../../tests/lib/isolated-home-env";
 
 const LOCK_REPO = path.resolve(__dirname, "lock-repo.ts");
 const RESTORE_LOCK = path.resolve(__dirname, "restore-lock.ts");
@@ -151,12 +152,10 @@ printf -- "---\\nname: alpha\\ndescription: test\\n---\\n" > "$HOME/.agents/skil
     );
     fs.chmodSync(npxStub, 0o755);
 
-    const env = {
-      ...process.env,
+    const env = isolatedHomeEnv(home, {
       MISE_YES: "1",
-      HOME: home,
       PATH: `${binDir}:${process.env.PATH ?? ""}`,
-    };
+    });
 
     const res = Bun.spawnSync(
       [process.execPath, RESTORE_LOCK, "--install", lockFile],
@@ -210,12 +209,10 @@ printf -- "---\\nname: alpha\\ndescription: incoming\\n---\\n" > "$HOME/.agents/
     const res = Bun.spawnSync(
       [process.execPath, RESTORE_LOCK, "--install", lockFile],
       {
-        env: {
-          ...process.env,
+        env: isolatedHomeEnv(home, {
           MISE_YES: "1",
-          HOME: home,
           PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        },
+        }),
       }
     );
     expect(res.exitCode).toBe(0);
@@ -277,15 +274,13 @@ done
       const result = Bun.spawnSync(
         [process.execPath, RESTORE_LOCK, "--install", lockFile],
         {
-          env: {
-            ...process.env,
-            HOME: home,
+          env: isolatedHomeEnv(home, {
             TMPDIR: path.join(root, "unavailable-tmp"),
             MY_SKILLS_ACTIVE_DIR: active,
             MY_SKILLS_CLAUDE_SKILLS_DIR: claude,
             MY_SKILLS_GEMINI_SKILLS_DIR: gemini,
             PATH: `${bin}:${process.env.PATH}`,
-          },
+          }),
         }
       );
       expect(result.exitCode).toBe(0);

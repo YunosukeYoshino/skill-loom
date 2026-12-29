@@ -22,3 +22,21 @@ skills_cli() {
     fi
     return "$ec"
 }
+
+# The CLI obeys these over HOME when it picks where to write. Recheck them when
+# SKILLS_CLI_PACKAGE changes: one missing name writes to the user's own files.
+SKILLS_CLI_HOME_OVERRIDES=(
+    XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME FLATPAK_XDG_CONFIG_HOME
+    CODEX_HOME CLAUDE_CONFIG_DIR HERMES_HOME VIBE_HOME AUTOHAND_HOME
+    GROK_HOME SARVAM_HOME REASONIX_HOME
+)
+
+skills_cli_in_home() {
+    local home="$1"
+    shift
+    (
+        unset "${SKILLS_CLI_HOME_OVERRIDES[@]}"
+        export HOME="$home"
+        skills_cli "$@"
+    )
+}

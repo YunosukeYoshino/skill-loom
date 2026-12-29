@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveCatalogPath } from "./catalogPaths";
@@ -9,7 +9,7 @@ const tempDirs: string[] = [];
 afterEach(() => {
   delete process.env.MY_SKILLS_CATALOG_DIR;
   for (const path of tempDirs.splice(0))
-    Bun.spawnSync(["/usr/bin/trash", path]);
+    rmSync(path, { recursive: true, force: true });
 });
 
 describe("resolveCatalogPath", () => {

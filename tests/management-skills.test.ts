@@ -6,10 +6,11 @@
  * Python/uv には依存しない。
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { HOME_OVERRIDES, isolatedHomeEnv } from "./lib/isolated-home-env";
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 
@@ -67,6 +68,9 @@ function copySkillsAddScripts(repo: string): void {
   );
 }
 
+const EMPTY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-home-"));
+afterAll(() => fs.rmSync(EMPTY_HOME, { recursive: true, force: true }));
+
 function runBash(
   script: string,
   args: string[],
@@ -74,8 +78,8 @@ function runBash(
 ): { exitCode: number; stdout: string; stderr: string } {
   const env: Record<string, string> = {
     MISE_YES: "1",
-    ...(process.env as Record<string, string>),
-    ...(opts.env ?? {}),
+    ...isolatedHomeEnv(EMPTY_HOME),
+    ...opts.env,
   };
   const result = Bun.spawnSync(["bash", script, ...args], {
     cwd: opts.cwd ?? REPO_ROOT,
@@ -248,6 +252,57 @@ describe("skills-vendor-fork", () => {
       "new upstream\n"
     );
   });
+
+  test("sync は skills CLI に利用者の書き込み先を渡さず、一時 HOME をゴミ箱に入れない", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-sync-env-"));
+    const catalog = path.join(root, "catalog");
+    for (const tree of ["vendor", "upstream"])
+      fs.mkdirSync(path.join(catalog, tree, "alpha"), { recursive: true });
+    fs.writeFileSync(
+      path.join(catalog, "skills.lock.json"),
+      JSON.stringify({
+        version: 1,
+        custom: { repo: "owner/catalog", skills: {} },
+        external: { alpha: { source: "owner/upstream" } },
+        vendor: {},
+      })
+    );
+    const cliEnv = path.join(root, "cli-env");
+    const trashed = path.join(root, "trashed");
+    const script = (name: string, body: string) => {
+      const file = path.join(root, name);
+      fs.writeFileSync(file, `#!/usr/bin/env bash\nset -euo pipefail\n${body}`);
+      fs.chmodSync(file, 0o755);
+      return file;
+    };
+    const userHome = path.join(root, "user");
+    const out = runBash(VENDOR_SYNC, ["--catalog-dir", catalog], {
+      env: {
+        ...Object.fromEntries(
+          HOME_OVERRIDES.map((name) => [name, path.join(userHome, name)])
+        ),
+        HOME: userHome,
+        MY_SKILLS_ADD_BIN: script(
+          "skills",
+          `env > "${cliEnv}"\nmkdir -p "$HOME/.agents/skills/alpha"\n`
+        ),
+        MY_SKILLS_TRASH_BIN: script(
+          "trash",
+          `printf '%s\\n' "$@" >> "${trashed}"\nrm -rf -- "$@"\n`
+        ),
+      },
+    });
+
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout).toContain("Synced 1 upstream skills");
+    const env = fs.readFileSync(cliEnv, "utf-8").split("\n");
+    expect(env.filter((line) => line.includes(userHome))).toEqual([]);
+    expect(fs.readFileSync(trashed, "utf-8")).toBe(
+      `${path.join(catalog, "upstream/alpha")}\n`
+    );
+    const cliHome = env.find((line) => line.startsWith("HOME="))!.slice(5);
+    expect(fs.existsSync(cliHome)).toBe(false);
+  });
 });
 
 describe("skills-add", () => {
@@ -347,9 +402,7 @@ describe("skills-add", () => {
       return r.stdout.toString().trim();
     }
     const beforeHead = revParse();
-    const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
-      HOME: home,
+    const env: Record<string, string> = isolatedHomeEnv(home, {
       PATH: `${binDir}:${process.env.PATH ?? ""}`,
       MY_SKILLS_ADD_BIN: skillsStub,
       MY_SKILLS_CATALOG_DIR: catalog,
@@ -357,7 +410,7 @@ describe("skills-add", () => {
       MY_SKILLS_CLAUDE_SKILLS_DIR: claude,
       MY_SKILLS_GEMINI_SKILLS_DIR: gemini,
       MY_SKILLS_SKILLSPECTOR_BIN: path.join(binDir, "missing-skillspector"),
-    };
+    });
     const result = runBash(
       path.join(repo, ".agents/skills/skills-add/scripts/skills-add"),
       [
@@ -479,16 +532,14 @@ describe("skills-add", () => {
     );
     fs.chmodSync(skillsStub, 0o755);
 
-    const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
-      HOME: home,
+    const env: Record<string, string> = isolatedHomeEnv(home, {
       PATH: `${binDir}:${process.env.PATH ?? ""}`,
       MY_SKILLS_ADD_BIN: skillsStub,
       MY_SKILLS_CATALOG_DIR: catalog,
       MY_SKILLS_ACTIVE_DIR: active,
       MY_SKILLS_CLAUDE_SKILLS_DIR: claude,
       MY_SKILLS_GEMINI_SKILLS_DIR: gemini,
-    };
+    });
 
     const result = runBash(
       path.join(repo, ".agents/skills/skills-add/scripts/skills-add"),
@@ -565,14 +616,12 @@ describe("skills-add", () => {
       ["owner/repo", "--skill", "search", "--no-commit"],
       {
         cwd: repo,
-        env: {
-          ...(process.env as Record<string, string>),
-          HOME: home,
+        env: isolatedHomeEnv(home, {
           PATH: `${binDir}:${process.env.PATH ?? ""}`,
           MY_SKILLS_ADD_BIN: skillsStub,
           MY_SKILLS_CATALOG_DIR: catalog,
           MY_SKILLS_ACTIVE_DIR: active,
-        },
+        }),
       }
     );
     expect(result.exitCode).toBe(0);
@@ -618,9 +667,7 @@ printf -- '---\\nname: alpha\\n---\\nincoming\\n' > "$MY_SKILLS_ACTIVE_DIR/alpha
 `
     );
     fs.chmodSync(stub, 0o755);
-    const env = {
-      ...process.env,
-      HOME: home,
+    const env = isolatedHomeEnv(home, {
       MY_SKILLS_ACTIVE_DIR: active,
       MY_SKILLS_CATALOG_DIR: catalog,
       MY_SKILLS_CLAUDE_SKILLS_DIR: path.join(home, ".claude/skills"),
@@ -629,7 +676,7 @@ printf -- '---\\nname: alpha\\n---\\nincoming\\n' > "$MY_SKILLS_ACTIVE_DIR/alpha
       MY_SKILLS_EXTERNAL_CANDIDATES_FILE: path.join(root, "candidates.json"),
       MY_SKILLS_GLOBAL_LOCK_FILE: path.join(home, ".agents/.skill-lock.json"),
       PATH: `${bin}:${process.env.PATH}`,
-    };
+    });
     fs.writeFileSync(
       path.join(root, "candidates.json"),
       JSON.stringify([{ name: "alpha" }, { name: "beta" }])
@@ -746,10 +793,8 @@ describe("skills CLI telemetry opt-out", () => {
   }
 
   function cleanEnv(extra: Record<string, string>): Record<string, string> {
-    const env = { ...(process.env as Record<string, string>), ...extra };
     // runBash は process.env を重ねるので、削除ではなく空にして持ち込みを防ぐ。
-    env.DO_NOT_TRACK = "";
-    return env;
+    return isolatedHomeEnv(EMPTY_HOME, { ...extra, DO_NOT_TRACK: "" });
   }
 
   function calls(log: string): string[] {
@@ -876,9 +921,7 @@ describe("SkillSpector inspection", () => {
     };
     script("npx", PLACE_SKILLS);
     script("gh", "#!/bin/bash\nexit 1\n");
-    const env = {
-      ...(process.env as Record<string, string>),
-      HOME: path.join(root, "home"),
+    const env = isolatedHomeEnv(path.join(root, "home"), {
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       MY_SKILLS_CATALOG_DIR: catalog,
       MY_SKILLS_ACTIVE_DIR: path.join(root, "active"),
@@ -888,7 +931,7 @@ describe("SkillSpector inspection", () => {
       MY_SKILLS_EXTERNAL_CANDIDATES_FILE: candidates,
       MY_SKILLS_INSPECTIONS_DIR: path.join(root, "reports"),
       MY_SKILLS_SKILLSPECTOR_BIN: path.join(bin, "skillspector"),
-    };
+    });
     return { catalog, env };
   }
 
@@ -1006,7 +1049,7 @@ describe("check-vendor-updates", () => {
         "--check-output",
         checkOutput,
       ],
-      { env: { ...process.env, HOME: path.join(root, "home") } }
+      { env: isolatedHomeEnv(path.join(root, "home")) }
     );
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toContain(

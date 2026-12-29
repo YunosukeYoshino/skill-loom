@@ -50,7 +50,7 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   done
   for dir in ${TMP_DIRS[@]+"${TMP_DIRS[@]}"}; do
-    [ -e "$dir" ] && /usr/bin/trash "$dir" 2>/dev/null || true
+    rm -rf -- "$dir" || true
   done
 }
 trap cleanup EXIT
