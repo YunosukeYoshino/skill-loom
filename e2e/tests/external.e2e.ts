@@ -40,6 +40,19 @@ describe("external skills", () => {
     await expect(screen.getByRole("checkbox", "ext-three")).toBeVisible();
   });
 
+  test("marks the candidates that are already installed", async ({
+    app,
+    screen,
+  }) => {
+    await app.open(previewPath);
+
+    await expect(screen.getByText("Installed · Active")).toBeVisible();
+    await expect(screen.getByText("Installed · Off")).toBeVisible();
+    expect(
+      await screen.getByText("Installed ·", { exact: false }).count()
+    ).toBe(2);
+  });
+
   test("reports the skills CLI failure on install", async ({ app, screen }) => {
     await app.open(previewPath);
     await pickExtThree(screen);

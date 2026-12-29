@@ -437,6 +437,7 @@ const en = {
   "preview.addDeckOnly": "Add to deck only",
   "preview.installAdd": "Install and add",
   "preview.installGlobal": "Install and add to global",
+  "preview.installed": "Installed · {state}",
 
   // external sources page
   "sources.overline": "Catalog · external sources",
@@ -812,6 +813,7 @@ const ja: MessageCatalog = {
   "preview.addDeckOnly": "デッキにだけ追加",
   "preview.installAdd": "インストールして追加",
   "preview.installGlobal": "グローバルにインストール",
+  "preview.installed": "導入済み · {state}",
 
   "sources.overline": "カタログ · 外部ソース",
   "sources.checkAll": "すべて更新を確認",

@@ -418,10 +418,11 @@ export function externalPreviewPayload(
         category: candidate.path ?? ownerRepo,
         description: candidate.description ?? "",
         source: "external",
-        state: active.has(deployName)
-          ? "active"
-          : archived.has(deployName)
-            ? "archive"
+        state:
+          active.has(deployName) ||
+          archived.has(deployName) ||
+          lock.external?.[deployName]
+            ? skillProjectionState(deployName, active, archived)
             : "missing",
         checked: false,
       })),

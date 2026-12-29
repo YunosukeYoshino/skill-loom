@@ -41,7 +41,9 @@ import {
   ExternalImportForm,
   SearchField,
   SkillLink,
+  SkillStatePill,
   filterSelection,
+  skillStateLabel,
   useLoomFilter,
 } from "@/components/lists";
 import {
@@ -1714,6 +1716,13 @@ function SelectableSkills({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <SkillLink name={row.name} source={source} prompt={prompt} />
+                  {row.state === "missing" ? null : (
+                    <SkillStatePill state={row.state}>
+                      {t("preview.installed", {
+                        state: skillStateLabel(t, row.state),
+                      })}
+                    </SkillStatePill>
+                  )}
                 </div>
                 <p className="m-0 mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)] [text-wrap:pretty]">
                   {row.description}

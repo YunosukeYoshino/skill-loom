@@ -1652,6 +1652,19 @@ describe("PR 6 import regressions", () => {
   });
 });
 
+test("the preview tells a registered skill that is not deployed from a new one", () => {
+  const current: Lock = { external: { alpha: { source: "owner/repo" } } };
+  expect(
+    externalPreviewPayload(current, "", "owner/repo", [
+      { name: "alpha" },
+      { name: "beta" },
+    ]).rows.map(({ name, state }) => [name, state])
+  ).toEqual([
+    ["alpha", "off"],
+    ["beta", "missing"],
+  ]);
+});
+
 test("an unselected collision does not block a different import or preview", () => {
   const current: Lock = {
     external: {
