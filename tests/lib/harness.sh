@@ -4,7 +4,13 @@
 export MY_SKILLS_VITE=0
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
-if [ ! -f app/frontend/dist/index.html ]; then
+frontend_build_is_fresh() {
+  [ -f app/frontend/dist/index.html ] && bun -e '
+    import { isFrontendBuildFresh } from "./app/backend/frontendBuild.ts";
+    process.exit(isFrontendBuildFresh("app/frontend") ? 0 : 1);
+  '
+}
+if ! frontend_build_is_fresh; then
   echo "Building frontend for UI tests..."
   (cd app/frontend && bun run build)
 fi
