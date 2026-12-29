@@ -42,7 +42,7 @@ const RULES: Rule[] = [
   {
     name: "a shell script does not replace HOME by hand",
     finds: (source) => SHELL_HOME.test(source),
-    allowedIn: [CLI_WRAPPER, "e2e/serve.sh"],
+    allowedIn: [CLI_WRAPPER, "e2e/serve.sh", "tests/lib/isolated-home.sh"],
     instead: `Call skills_cli_in_home from ${CLI_WRAPPER}. XDG_STATE_HOME, CODEX_HOME and others win over HOME, so the CLI would still write to the user's own files.`,
   },
   {
