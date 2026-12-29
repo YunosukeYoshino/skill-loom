@@ -7,7 +7,7 @@
 # fixtures.sh の start_projection_ui に MY_SKILLS_PRESETS_DIR を足したもの。
 # 共有 fixture を書き換えずに preset の保存先だけ tmp へ閉じ込める。
 start_preset_ui() {
-  local tmp_dir="$1" port="$2"
+  local tmp_dir="$1"
   mkdir -p "$tmp_dir/presets"
   MY_SKILLS_LOCK_FILE="$tmp_dir/skills.lock.json" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
@@ -15,9 +15,7 @@ start_preset_ui() {
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude-skills" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini-skills" \
     MY_SKILLS_PRESETS_DIR="$tmp_dir/presets" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 }
 
 # サブシェルだと TMP_DIRS への追記が消えるので、戻り値ではなくグローバルへ書く。
@@ -37,7 +35,7 @@ write_preset_fixture() {
 post_preset() {
   local tmp_dir="$1" port="$2" route="$3" body="$4"
   curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-    -X POST "http://localhost:${port}/api/presets/${route}" \
+    -X POST "http://127.0.0.1:${port}/api/presets/${route}" \
     -H "Content-Type: application/json" \
     -d "$body" 2>/dev/null || echo "000"
 }
@@ -45,7 +43,7 @@ post_preset() {
 get_preset_preview() {
   local tmp_dir="$1" port="$2" name="$3"
   curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-    "http://localhost:${port}/api/presets/${name}/preview" 2>/dev/null || echo "000"
+    "http://127.0.0.1:${port}/api/presets/${name}/preview" 2>/dev/null || echo "000"
 }
 
 preset_response() {
@@ -77,15 +75,15 @@ archive_beta() {
 
 test_preset_sandbox_isolates_home_presets() {
   echo "Running test_preset_sandbox_isolates_home_presets..."
-  local port=18860
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   local home_presets="$HOME/.agents/skill-presets"
   local home_before
   home_before=$(ls -A "$home_presets" 2>/dev/null | sort || true)
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_preset "$tmp_dir" "$port" save '{"name":"sandbox-check"}')
 
@@ -118,12 +116,12 @@ test_preset_sandbox_isolates_home_presets() {
 
 test_preset_save_persists_active_set() {
   echo "Running test_preset_save_persists_active_set..."
-  local port=18861
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_preset "$tmp_dir" "$port" save '{"name":"work","description":"work set"}')
     local json
@@ -166,12 +164,12 @@ test_preset_save_persists_active_set() {
 
 test_preset_save_rejects_invalid_requests() {
   echo "Running test_preset_save_rejects_invalid_requests..."
-  local port=18862
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_preset "$tmp_dir" "$port" save '{}')
     [ "$http_code" = "400" ] && assert_contains "$(preset_response "$tmp_dir")" "Preset name is required" \
@@ -217,13 +215,13 @@ test_preset_save_rejects_invalid_requests() {
 
 test_preset_save_without_active_returns_400() {
   echo "Running test_preset_save_without_active_returns_400..."
-  local port=18863
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   rm -rf "$tmp_dir/active/alpha" "$tmp_dir/active/beta"
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_preset "$tmp_dir" "$port" save '{"name":"empty"}')
 
@@ -245,16 +243,16 @@ test_preset_save_without_active_returns_400() {
 
 test_preset_preview_returns_plan() {
   echo "Running test_preset_preview_returns_plan..."
-  local port=18864
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" only-alpha \
     '{"name":"only-alpha","description":"alpha only","skills":["alpha"]}'
   write_preset_fixture "$tmp_dir" ghosty \
     '{"name":"ghosty","skills":["alpha","ghost"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     http_code=$(get_preset_preview "$tmp_dir" "$port" only-alpha)
     json=$(preset_response "$tmp_dir")
@@ -305,13 +303,13 @@ test_preset_preview_returns_plan() {
 
 test_preset_apply_requires_confirm() {
   echo "Running test_preset_apply_requires_confirm..."
-  local port=18865
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" only-alpha '{"name":"only-alpha","skills":["alpha"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     http_code=$(post_preset "$tmp_dir" "$port" apply '{"name":"only-alpha"}')
     json=$(preset_response "$tmp_dir")
@@ -342,13 +340,13 @@ test_preset_apply_requires_confirm() {
 
 test_preset_apply_projects_to_all_four_places() {
   echo "Running test_preset_apply_projects_to_all_four_places..."
-  local port=18866
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" only-alpha '{"name":"only-alpha","skills":["alpha"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     http_code=$(post_preset "$tmp_dir" "$port" apply '{"name":"only-alpha","confirm":true}')
     json=$(preset_response "$tmp_dir")
@@ -414,13 +412,13 @@ test_preset_apply_projects_to_all_four_places() {
 
 test_preset_apply_restores_archived_skill() {
   echo "Running test_preset_apply_restores_archived_skill..."
-  local port=18867
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" both '{"name":"both","skills":["alpha","beta"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"beta":"archive"}}')
     [ "$http_code" = "200" ] && [ -e "$tmp_dir/archive/beta" ] \
@@ -463,13 +461,13 @@ test_preset_apply_restores_archived_skill() {
 
 test_preset_apply_rejects_unknown_and_unresolved() {
   echo "Running test_preset_apply_rejects_unknown_and_unresolved..."
-  local port=18868
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" ghosty '{"name":"ghosty","skills":["alpha","ghost"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_preset "$tmp_dir" "$port" apply '{"confirm":true}')
     [ "$http_code" = "400" ] && assert_contains "$(preset_response "$tmp_dir")" "Preset name is required" \
@@ -511,13 +509,13 @@ test_preset_apply_rejects_unknown_and_unresolved() {
 
 test_preset_restore_previous_returns_to_prior_state() {
   echo "Running test_preset_restore_previous_returns_to_prior_state..."
-  local port=18869
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" both '{"name":"both","skills":["alpha","beta"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     # 直前の状態 = alpha だけが active（beta は archive）。
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"beta":"archive"}}')
@@ -588,12 +586,12 @@ test_preset_restore_previous_returns_to_prior_state() {
 
 test_preset_restore_without_previous_returns_400() {
   echo "Running test_preset_restore_without_previous_returns_400..."
-  local port=18870
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     http_code=$(post_preset "$tmp_dir" "$port" restore '{"confirm":true}')
     json=$(preset_response "$tmp_dir")
@@ -620,14 +618,14 @@ test_preset_restore_without_previous_returns_400() {
 
 test_preset_delete_removes_preset() {
   echo "Running test_preset_delete_removes_preset..."
-  local port=18871
+  local port
   preset_sandbox
   local tmp_dir="$PRESET_TMP_DIR"
   write_preset_fixture "$tmp_dir" work '{"name":"work","skills":["alpha"]}'
   write_preset_fixture "$tmp_dir" _last '{"name":"_last","skills":["alpha","beta"]}'
-  start_preset_ui "$tmp_dir" "$port"
+  start_preset_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code json
     http_code=$(post_preset "$tmp_dir" "$port" delete '{}')
     [ "$http_code" = "400" ] && assert_contains "$(preset_response "$tmp_dir")" "Preset name is required" \

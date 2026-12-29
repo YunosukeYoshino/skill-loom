@@ -2,14 +2,12 @@
 
 test_ui_hides_repo_local_management_skills() {
   echo "Running test_ui_hides_repo_local_management_skills..."
-  local port=18800
-  ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+  local port
+  launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local json
-    json=$(curl -s "http://localhost:${port}/api/global" 2>/dev/null || true)
+    json=$(curl -s "http://127.0.0.1:${port}/api/global" 2>/dev/null || true)
 
     ! assert_contains "$json" '"name": "skills-add"' \
       && ! assert_contains "$json" '"name":"skills-add"' \
@@ -27,14 +25,12 @@ test_ui_hides_repo_local_management_skills() {
 
 test_ui_hides_ignored_skills() {
   echo "Running test_ui_hides_ignored_skills..."
-  local port=18801
-  ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+  local port
+  launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local json
-    json=$(curl -s "http://localhost:${port}/api/global" 2>/dev/null || true)
+    json=$(curl -s "http://127.0.0.1:${port}/api/global" 2>/dev/null || true)
 
     ! assert_contains "$json" '"name": "superpowers"' \
       && ! assert_contains "$json" '"name":"superpowers"' \

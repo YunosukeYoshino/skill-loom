@@ -222,18 +222,25 @@ test_install_deck_help() {
 
 test_ui_starts_specific_port() {
   echo "Running test_ui_starts_specific_port..."
-  local port=18799
-  MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+  local port
+  MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
-    http_code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${port}/" 2>/dev/null || echo "000")
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${port}/" 2>/dev/null || echo "000")
 
     [ "$http_code" = "200" ] \
       && pass "test_ui_starts_specific_port: HTTP 200 on port $port" \
       || fail "test_ui_starts_specific_port: got HTTP $http_code"
+
+    MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" launch_ui --port "$port"
+    for _ in {1..120}; do
+      grep -q "Is port $port in use" "$UI_LOG" && break
+      sleep 0.1
+    done
+    assert_contains "$(cat "$UI_LOG")" "Is port $port in use" \
+      && pass "test_ui_starts_specific_port: --port asks for exactly port $port" \
+      || fail "test_ui_starts_specific_port: --port $port was not honored" "$(cat "$UI_LOG")"
   else
     fail "test_ui_starts_specific_port: server did not start"
   fi

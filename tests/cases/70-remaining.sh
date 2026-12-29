@@ -5,7 +5,7 @@
 # start_remaining_ui() 経由にすること。MY_SKILLS_AUTO_COMMIT=0 は add-to-deck が
 # 本物の git commit を作るのを止めるために必須。
 start_remaining_ui() {
-  local tmp_dir="$1" port="$2" candidates="${3:-}"
+  local tmp_dir="$1" candidates="${2:-}"
   mkdir -p "$tmp_dir/presets" "$tmp_dir/project-decks"
   MY_SKILLS_LOCK_FILE="$tmp_dir/skills.lock.json" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
@@ -17,9 +17,7 @@ start_remaining_ui() {
     MY_SKILLS_IGNORE_FILE="$tmp_dir/.skills-ignore.json" \
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$candidates" \
     MY_SKILLS_AUTO_COMMIT=0 \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 }
 
 # custom skill の drift 判定は repoPath を REPO_ROOT 相対で解決するので、リポジトリ内に
@@ -60,21 +58,21 @@ JSON
 post_json() {
   local tmp_dir="$1" port="$2" path="$3" body="$4"
   curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-    -X POST "http://localhost:${port}${path}" \
+    -X POST "http://127.0.0.1:${port}${path}" \
     -H "Content-Type: application/json" \
     -d "$body" 2>/dev/null || echo "000"
 }
 
 test_bulk_off_turns_off_every_managed_active_skill() {
   echo "Running test_bulk_off_turns_off_every_managed_active_skill..."
-  local port=18901
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/bulk-off" '{}')
     body=$(cat "$tmp_dir/response.json")
@@ -106,14 +104,14 @@ test_bulk_off_turns_off_every_managed_active_skill() {
 
 test_bulk_off_without_active_returns_400() {
   echo "Running test_bulk_off_without_active_returns_400..."
-  local port=18902
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     post_json "$tmp_dir" "$port" "/api/bulk-off" '{}' > /dev/null
 
     local code body
@@ -134,14 +132,14 @@ test_bulk_off_without_active_returns_400() {
 
 test_custom_check_updates_reports_drifted_skills() {
   echo "Running test_custom_check_updates_reports_drifted_skills..."
-  local port=18903
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/check-updates" gamma
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/custom/check-updates" '{}')
     body=$(cat "$tmp_dir/response.json")
@@ -173,16 +171,16 @@ test_custom_check_updates_reports_drifted_skills() {
 
 test_custom_check_updates_reports_up_to_date() {
   echo "Running test_custom_check_updates_reports_up_to_date..."
-  local port=18904
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/up-to-date" gamma
   # インストール済みをリポジトリ側と一致させれば drift は消える。
   cp "$REPO_ROOT/tests/tmp/up-to-date/gamma/SKILL.md" "$tmp_dir/active/gamma/SKILL.md"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/custom/check-updates" '{}')
     body=$(cat "$tmp_dir/response.json")
@@ -205,14 +203,14 @@ test_custom_check_updates_reports_up_to_date() {
 
 test_custom_update_overwrites_installed_copy_from_repo() {
   echo "Running test_custom_update_overwrites_installed_copy_from_repo..."
-  local port=18905
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/update-one" gamma
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{"skill":"gamma"}')
     body=$(cat "$tmp_dir/response.json")
@@ -245,7 +243,7 @@ test_custom_update_overwrites_installed_copy_from_repo() {
 
 test_custom_update_reads_source_from_selected_catalog() {
   echo "Running test_custom_update_reads_source_from_selected_catalog..."
-  local port=18916
+  local port
   local tmp_dir catalog_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -268,11 +266,9 @@ JSON
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude-skills" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini-skills" \
     MY_SKILLS_PRESETS_DIR="$tmp_dir/presets" MY_SKILLS_AUTO_COMMIT=0 \
-    ./skill-loom ui --catalog-dir "$catalog_dir" --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui --catalog-dir "$catalog_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{"skill":"gamma"}')
 
@@ -287,16 +283,16 @@ JSON
 
 test_custom_update_rejects_bad_requests() {
   echo "Running test_custom_update_rejects_bad_requests..."
-  local port=18906
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/update-reject" gamma
   # インストールされていない custom skill も lock に載せておく。
   "$MY_SKILLS_TRASH_BIN" "$tmp_dir/active/gamma"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update" '{}')
@@ -323,14 +319,14 @@ test_custom_update_rejects_bad_requests() {
 
 test_custom_update_all_updates_every_drifted_skill() {
   echo "Running test_custom_update_all_updates_every_drifted_skill..."
-  local port=18907
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/update-all" gamma delta
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     # skills を省略すると drift のある全 skill が対象になる。
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update-all" '{}')
@@ -355,14 +351,14 @@ test_custom_update_all_updates_every_drifted_skill() {
 
 test_custom_update_all_rejects_bad_requests() {
   echo "Running test_custom_update_all_rejects_bad_requests..."
-  local port=18908
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_custom_drift_fixture "$tmp_dir" "tests/tmp/update-all-reject" gamma
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
 
     code=$(post_json "$tmp_dir" "$port" "/api/custom/update-all" '{"skills":["nonexistent"]}')
@@ -385,7 +381,7 @@ test_custom_update_all_rejects_bad_requests() {
 
 test_external_sources_groups_skills_by_repo() {
   echo "Running test_external_sources_groups_skills_by_repo..."
-  local port=18909
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -402,11 +398,11 @@ test_external_sources_groups_skills_by_repo() {
   "vendor": {}
 }
 JSON
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local body
-    body=$(curl -s "http://localhost:${port}/api/external-sources" 2>/dev/null || true)
+    body=$(curl -s "http://127.0.0.1:${port}/api/external-sources" 2>/dev/null || true)
 
     assert_contains "$body" '"page":"external-sources"' \
       && pass "test_external_sources_groups_skills_by_repo: returns the sources page" \
@@ -436,7 +432,7 @@ JSON
 
 test_external_preview_returns_candidate_rows() {
   echo "Running test_external_preview_returns_candidate_rows..."
-  local port=18910
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -448,9 +444,9 @@ test_external_preview_returns_candidate_rows() {
   {"name":"zeta","description":"Not installed yet","path":"skills/zeta/SKILL.md"}
 ]
 JSON
-  start_remaining_ui "$tmp_dir" "$port" "$fixture"
+  start_remaining_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/external/preview" \
       '{"source":"https://github.com/owner-one/repo-one"}')
@@ -484,16 +480,16 @@ JSON
 
 test_external_preview_without_candidates_returns_404() {
   echo "Running test_external_preview_without_candidates_returns_404..."
-  local port=18911
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
   local fixture="$tmp_dir/candidates.json"
   echo '[]' > "$fixture"
-  start_remaining_ui "$tmp_dir" "$port" "$fixture"
+  start_remaining_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/external/preview" '{"source":"owner-one/repo-one"}')
     body=$(cat "$tmp_dir/response.json")
@@ -513,15 +509,15 @@ test_external_preview_without_candidates_returns_404() {
 
 test_external_preview_reports_candidate_lookup_failure() {
   echo "Running test_external_preview_reports_candidate_lookup_failure..."
-  local port=18912
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
   # 候補取得そのものが失敗するケース（実際は clone 失敗）を、存在しない候補ファイルで再現する。
-  start_remaining_ui "$tmp_dir" "$port" "$tmp_dir/missing-candidates.json"
+  start_remaining_ui "$tmp_dir" "$tmp_dir/missing-candidates.json"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/external/preview" '{"source":"owner-one/repo-one"}')
     body=$(cat "$tmp_dir/response.json")
@@ -545,7 +541,7 @@ test_external_preview_reports_candidate_lookup_failure() {
 
 test_external_add_to_deck_registers_without_installing() {
   echo "Running test_external_add_to_deck_registers_without_installing..."
-  local port=18913
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -576,9 +572,9 @@ SH
 JSON
 
   MY_SKILLS_ADD_SCRIPT="$stub" MY_SKILLS_ADD_ARGS_FILE="$args_file" \
-    start_remaining_ui "$tmp_dir" "$port" "$fixture"
+    start_remaining_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/external/add-to-deck" \
       '{"deck":"sample","source":"owner-one/repo-one","skills":["zeta"]}')
@@ -614,7 +610,7 @@ JSON
 
 test_external_add_to_deck_rejects_bad_requests() {
   echo "Running test_external_add_to_deck_rejects_bad_requests..."
-  local port=18914
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -626,9 +622,9 @@ test_external_add_to_deck_rejects_bad_requests() {
   "skills": ["alpha"]
 }
 JSON
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
 
     code=$(post_json "$tmp_dir" "$port" "/api/external/add-to-deck" \
@@ -669,14 +665,14 @@ setup_restore_all_fixture() {
 
 test_all_preview_does_not_touch_projection() {
   echo "Running test_all_preview_does_not_touch_projection..."
-  local port=18918
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_restore_all_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/all" '{}')
     body=$(cat "$tmp_dir/response.json")
@@ -702,14 +698,14 @@ test_all_preview_does_not_touch_projection() {
 
 test_all_confirm_restores_all_and_backs_up_to_last() {
   echo "Running test_all_confirm_restores_all_and_backs_up_to_last..."
-  local port=18919
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_restore_all_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code
     code=$(post_json "$tmp_dir" "$port" "/api/all" '{"confirm":true}')
 
@@ -737,14 +733,14 @@ test_all_confirm_restores_all_and_backs_up_to_last() {
 
 test_restore_previous_reverts_restore_all_to_snapshot() {
   echo "Running test_restore_previous_reverts_restore_all_to_snapshot..."
-  local port=18920
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_restore_all_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local code body
     code=$(post_json "$tmp_dir" "$port" "/api/all" '{"confirm":true}')
     [ "$code" = "200" ] \
@@ -798,18 +794,18 @@ test_restore_previous_reverts_restore_all_to_snapshot() {
 
 test_ogp_rejects_unparsable_source() {
   echo "Running test_ogp_rejects_unparsable_source..."
-  local port=18915
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_remaining_ui "$tmp_dir" "$port"
+  start_remaining_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     # owner/repo に正規化できない入力は外部へ出る前に落とす。
     local code body
     code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      "http://localhost:${port}/api/ogp/notarepo" 2>/dev/null || echo "000")
+      "http://127.0.0.1:${port}/api/ogp/notarepo" 2>/dev/null || echo "000")
     body=$(cat "$tmp_dir/response.json")
 
     [ "$code" = "400" ] \
