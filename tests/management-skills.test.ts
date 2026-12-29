@@ -883,6 +883,33 @@ exec '${process.execPath}' "$@"
     expect(fs.existsSync(path.join(f.active, "alpha/SKILL.md"))).toBe(true);
   }, 60_000);
 
+  test.each([
+    ["an archived skill", "archive", "SKILL.md"],
+    ["an Active folder without SKILL.md", "active", "notes.md"],
+  ] as const)(
+    "%s from the same source survives a failed install",
+    (_, place, file) => {
+      const f = withInstalledSkills();
+      const base = {
+        archive: path.join(f.home, ".agents/skills-archive"),
+        active: f.active,
+      }[place];
+      fs.mkdirSync(path.join(base, "beta"), { recursive: true });
+      fs.writeFileSync(path.join(base, "beta", file), "original");
+      const cliLock = f.env.MY_SKILLS_GLOBAL_LOCK_FILE ?? "";
+      const lock = JSON.parse(fs.readFileSync(cliLock, "utf8"));
+      lock.skills.beta = { source: "owner/repo" };
+      fs.writeFileSync(cliLock, JSON.stringify(lock));
+      const before = placement(f);
+      const argsFile = path.join(f.root, "args.txt");
+      installer(f, `echo "$@" > '${argsFile}'\nplace alpha\nexit 7`);
+      expect(addAll(f).exitCode).toBe(7);
+      expect(fs.readFileSync(argsFile, "utf8")).toContain("--skill beta");
+      expect(placement(f)).toEqual(before);
+    },
+    60_000
+  );
+
   const RELINK = `relink() {
   rm "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
   ln -s "$MY_SKILLS_ACTIVE_DIR/$1" "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
