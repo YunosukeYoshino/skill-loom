@@ -47,12 +47,13 @@ const RULES: Rule[] = [
   },
   {
     name: "a test does not replace HOME alone in an inherited environment",
-    finds: (source, path) =>
-      (source.match(INHERITED_ENV_WITH_HOME) ?? []).some(
-        (env) =>
-          path !== READ_ONLY_ENV.path ||
-          env.replace(/\s+/g, " ").trim() !== READ_ONLY_ENV.source
-      ),
+    finds: (source, path) => {
+      const envs = (source.match(INHERITED_ENV_WITH_HOME) ?? []).map((env) =>
+        env.replace(/\s+/g, " ").trim()
+      );
+      const exempt = path === READ_ONLY_ENV.path ? READ_ONLY_ENV.source : null;
+      return envs.some((env, i) => env !== exempt || envs.indexOf(env) !== i);
+    },
     allowedIn: [],
     instead:
       "Build the environment with isolatedHomeEnv(home, extra) from tests/lib/isolated-home-env.ts. It drops the variables that win over HOME.",
@@ -96,11 +97,14 @@ describe("code that means to stay out of the user's real home", () => {
     ).toBe(true);
   });
 
-  test("only the one read-only environment is exempt, and only in its own file", () => {
+  test("the read-only environment is exempt once, and only in its own file", () => {
     const replacesHome = RULES[2]!.finds;
     const { path, source } = READ_ONLY_ENV;
     expect(replacesHome(`env: { ${source} }`, path)).toBe(false);
     expect(replacesHome(`env: { ${source} }`, "other.test.ts")).toBe(true);
+    expect(replacesHome(`env: { ${source} }, env: { ${source} }`, path)).toBe(
+      true
+    );
     expect(replacesHome(`env: { ${source} MY_SKILLS_ADD_BIN: b }`, path)).toBe(
       true
     );
