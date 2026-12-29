@@ -23,6 +23,15 @@ const registerByPath = async (
 const include = (screen: Screen, skill: string) =>
   screen.getByRole("checkbox", `Include ${skill} in this project`).check();
 
+const writeSkill = (name: string, description: string) => {
+  const skillDir = join(sandbox, "catalog", "skills", "dev", name);
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`
+  );
+};
+
 const manifestSkills = () =>
   Object.keys(
     JSON.parse(
@@ -178,10 +187,12 @@ describe("projects in a small window", () => {
       browser,
       screen,
     }) => {
-      writeFileSync(
-        join(sandbox, "catalog", "skills", "dev", "alpha", "SKILL.md"),
-        `---\nname: alpha\ndescription: ${"Use this skill to review code with care. ".repeat(12)}\n---\n\n# alpha\n`
+      writeSkill(
+        "alpha",
+        "Use this skill to review code with care. ".repeat(12)
       );
+      for (const index of [1, 2, 3, 4, 5, 6, 7, 8])
+        writeSkill(`row-${index}`, "Fills the list.");
       await browser.setViewport(size);
       await app.open("/projects");
       await registerByPath(screen, "demo");
@@ -195,6 +206,9 @@ describe("projects in a small window", () => {
             (element) => element.textContent === "Apply changes"
           );
           if (!button) return "missing";
+          document
+            .querySelectorAll("*")
+            .forEach((element) => element.scrollTo(0, 0));
           if (window.innerWidth <= 1200)
             button.scrollIntoView({ block: "nearest" });
           const box = button.getBoundingClientRect();

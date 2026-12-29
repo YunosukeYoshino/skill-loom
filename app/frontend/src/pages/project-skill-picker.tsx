@@ -390,6 +390,8 @@ export function ProjectSkillPicker({
                 ))}
               </ul>
             ) : null}
+          </section>
+          <div className="projects-selection-apply">
             <Button
               variant="primary"
               disabled={busy || changed.length === 0}
@@ -403,7 +405,7 @@ export function ProjectSkillPicker({
                 "Only this project changes. Your global skills stay unchanged."
               )}
             </p>
-          </section>
+          </div>
         </aside>
       </div>
     </section>

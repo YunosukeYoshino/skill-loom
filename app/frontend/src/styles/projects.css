@@ -103,24 +103,22 @@
   font-size: 15px;
   line-height: 1.6;
 }
-.projects-skill-picker .projects-selection-review {
+.projects-selection-apply {
   position: sticky;
   bottom: 0;
-  padding-bottom: 20px;
-  background: var(--surface);
+  padding-block: 8px 20px;
+  background: inherit;
 }
 .projects-selection-review ul {
   display: grid;
   gap: 8px;
-  max-height: 128px;
-  margin-block: 12px;
-  overflow-y: auto;
+  margin-block: 16px 8px;
   list-style: none;
   padding: 0;
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
-.projects-selection-review button {
+.projects-selection-apply button {
   width: 100%;
   justify-content: center;
 }
