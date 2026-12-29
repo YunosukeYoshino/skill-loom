@@ -254,7 +254,9 @@ describe("skills-vendor-fork", () => {
   });
 
   test("sync は skills CLI に利用者の書き込み先を渡さず、一時 HOME をゴミ箱に入れない", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-sync-env-"));
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-sync-env-"))
+    );
     const catalog = path.join(root, "catalog");
     for (const tree of ["vendor", "upstream"])
       fs.mkdirSync(path.join(catalog, tree, "alpha"), { recursive: true });
