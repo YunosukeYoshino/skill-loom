@@ -438,8 +438,6 @@ const en = {
   "preview.installAdd": "Install and add",
   "preview.installGlobal": "Install and add to global",
   "preview.installed": "Installed · {state}",
-
-  // external install result
   "install.failed": "The import failed.",
   "install.failedNext":
     "Your selection is kept. Check your connection and the source, then retry.",
