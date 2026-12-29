@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
-import { describe, sandbox, test } from "./fixtures.ts";
+import { describe, letSkillsCliSucceed, sandbox, test } from "./fixtures.ts";
 
 const source = "e2e-owner/e2e-skills";
 const previewPath = `/external-preview?source=${encodeURIComponent(source)}`;
@@ -53,16 +53,30 @@ describe("external skills", () => {
     ).toBe(2);
   });
 
-  test("reports the skills CLI failure on install", async ({ app, screen }) => {
+  test("explains a failed install and retries the same selection", async ({
+    app,
+    screen,
+  }) => {
     await app.open(previewPath);
     await pickExtThree(screen);
     await screen.getByRole("button", "Install and add to global").tap();
 
-    await expect(
-      screen
-        .getByRole("alert")
-        .getByText("e2e: the skills CLI is stubbed", { exact: false })
-    ).toBeVisible();
+    const failure = screen.getByRole("alert");
+    await expect(failure.getByText("The import failed.")).toBeVisible();
+    const stubOutput = failure.getByText("e2e: the skills CLI is stubbed", {
+      exact: false,
+    });
+    await expect(stubOutput).not.toBeVisible();
+    await failure.getByText("Error details").tap();
+    await expect(stubOutput).toBeVisible();
+    await expect(screen.getByRole("checkbox", "ext-three")).toBeChecked();
+    await expect(screen.getByRole("checkbox", "ext-one")).not.toBeChecked();
+
+    letSkillsCliSucceed();
+    await failure.getByRole("button", "Retry").tap();
+    await expect
+      .poll(() => existsSync(join(sandbox, "active", "ext-three", "SKILL.md")))
+      .toBe(true);
   });
 
   test("returns to global after a successful install", async ({

@@ -54,6 +54,10 @@ import {
   writeSourcesList,
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
+import {
+  InstallFailure,
+  type ExternalInstallRequest,
+} from "./external-install";
 import { DialogFrame, useConfirm } from "@/components/dialog";
 
 import { useT, useUiSettings } from "@/settings/react";
@@ -76,54 +80,6 @@ import {
   WorkbenchShell,
   pendingLabel,
 } from "@/components/ui";
-
-function InstallFailure({
-  error,
-  source,
-  skills,
-}: {
-  error: unknown;
-  source: string;
-  skills: string[];
-}) {
-  const t = useT();
-  const { settings } = useUiSettings();
-  const message = errMessage(t, error);
-  if (!message) return null;
-  const ja = settings.locale === "ja";
-  return (
-    <section
-      role="alert"
-      className="mb-3 rounded-[var(--radius-md)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3 text-sm"
-    >
-      <p className="m-0 whitespace-pre-wrap break-words">{message}</p>
-      <p className="my-2">
-        {ja
-          ? "選択したスキルを閲覧して Fork できます。エラー文は詳細画面の Codex 入力欄に引き継がれます。"
-          : "Inspect a selected skill and fork it. The error is carried into the detail page’s Codex prompt."}
-      </p>
-      <ul className="m-0 list-none space-y-1 p-0">
-        {skills.map((name) => (
-          <li key={name}>
-            <Link
-              to="/skills/$name"
-              params={{ name }}
-              search={{
-                source,
-                skillPath: undefined,
-                draft: undefined,
-                prompt: message,
-              }}
-              className="inline-flex min-h-10 items-center break-all text-[var(--color-accent)] underline underline-offset-4"
-            >
-              {name} · {ja ? "閲覧して Fork" : "Inspect and fork"}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function useOgp(source: string, enabled = true) {
   return useQuery({
@@ -1494,13 +1450,8 @@ export function ExternalPreviewPage({
   });
 
   const install = useMutation({
-    mutationFn: ({
-      skills,
-      replace,
-    }: {
-      skills: string[];
-      replace?: string[];
-    }) => api.installExternal(source, skills, deck, replace),
+    mutationFn: ({ skills, replace }: ExternalInstallRequest) =>
+      api.installExternal(source, skills, deck, replace),
     onSuccess: (data) => {
       if (deck) {
         qc.setQueryData(["project-deck", deck, true], data);
@@ -1535,7 +1486,7 @@ export function ExternalPreviewPage({
       </WorkbenchShell>
     );
   if (q.isPending) return <PageLoading variant="list" />;
-  if (q.isError) {
+  if (!q.data) {
     return (
       <PageError
         current={deck ? `project:${deck}` : "external-sources"}
@@ -1558,11 +1509,7 @@ export function ExternalPreviewPage({
       <Message
         text={renderApiMessage(t, data.message) || errMessage(t, addDeck.error)}
       />
-      <InstallFailure
-        error={install.error}
-        source={source}
-        skills={install.variables?.skills ?? []}
-      />
+      <InstallFailure install={install} source={source} />
       <ActionStatus
         text={previewBusy ? t("status.addingSelected") : undefined}
       />
@@ -1627,7 +1574,6 @@ function SelectableSkills({
   rows,
   actions,
   busy,
-  presetChecked = false,
   source,
   prompt,
 }: {
@@ -1638,7 +1584,6 @@ function SelectableSkills({
     onClick: (skills: string[]) => void;
   }[];
   busy?: boolean;
-  presetChecked?: boolean;
   source?: string;
   prompt?: string;
 }) {
@@ -1646,11 +1591,9 @@ function SelectableSkills({
   const [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useLoomFilter();
 
-  useEffect(() => {
-    setSelected(
-      presetChecked ? rows.filter((r) => r.checked).map((r) => r.name) : []
-    );
-  }, [rows, presetChecked]);
+  const submittable = rows
+    .map((row) => row.name)
+    .filter((name) => selected.includes(name));
 
   const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => selected.includes(name));
@@ -1682,8 +1625,8 @@ function SelectableSkills({
           <Button
             key={action.label}
             variant={action.primary ? "primary" : "secondary"}
-            disabled={busy || selected.length === 0}
-            onClick={() => action.onClick(selected)}
+            disabled={busy || submittable.length === 0}
+            onClick={() => action.onClick(submittable)}
           >
             {pendingLabel(!!busy, action.label, t("common.processing"))}
           </Button>
@@ -2689,7 +2632,7 @@ export function ExternalSourceDetailPage({ source }: { source: string }) {
   // このページの update / remove / install / apply のどれかが走っている間は操作を止める。
   const detailBusy = useIsMutating() > 0;
   if (q.isPending) return <PageLoading variant="detail" />;
-  if (q.isError)
+  if (!q.data)
     return (
       <PageError
         current="external-sources"
@@ -2760,13 +2703,8 @@ function useExternalSourceActions(
     onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
   const install = useMutation({
-    mutationFn: ({
-      skills,
-      replace,
-    }: {
-      skills: string[];
-      replace?: string[];
-    }) => api.installExternal(source, skills, "", replace),
+    mutationFn: ({ skills, replace }: ExternalInstallRequest) =>
+      api.installExternal(source, skills, "", replace),
     onSuccess: () => refetch(),
   });
   return { updateOne, updateAll, remove, removeSource, install };
@@ -2945,11 +2883,7 @@ function ExternalSourceDetailStatus({
   return (
     <>
       <Message text={message} />
-      <InstallFailure
-        error={install.error}
-        source={source}
-        skills={install.variables?.skills ?? []}
-      />
+      <InstallFailure install={install} source={source} />
       <ActionStatus text={activity && t(activity)} />
     </>
   );

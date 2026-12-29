@@ -149,7 +149,13 @@ const externalPreviewRoute = createRoute({
   }),
   component: function ExternalPreviewRoute() {
     const { source, deck } = externalPreviewRoute.useSearch();
-    return <ExternalPreviewPage source={source} deck={deck} />;
+    return (
+      <ExternalPreviewPage
+        key={JSON.stringify([source, deck])}
+        source={source}
+        deck={deck}
+      />
+    );
   },
 });
 

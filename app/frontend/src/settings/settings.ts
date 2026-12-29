@@ -439,6 +439,12 @@ const en = {
   "preview.installGlobal": "Install and add to global",
   "preview.installed": "Installed · {state}",
 
+  // external install result
+  "install.failed": "The import failed.",
+  "install.failedNext":
+    "Your selection is kept. Check your connection and the source, then retry.",
+  "install.failedDetails": "Error details",
+
   // external sources page
   "sources.overline": "Catalog · external sources",
   "sources.checkAll": "Check all for updates",
@@ -814,6 +820,11 @@ const ja: MessageCatalog = {
   "preview.installAdd": "インストールして追加",
   "preview.installGlobal": "グローバルにインストール",
   "preview.installed": "導入済み · {state}",
+
+  "install.failed": "取り込みに失敗しました。",
+  "install.failedNext":
+    "選択はそのまま残っています。通信の状態と取り込み元を確かめて、再試行してください。",
+  "install.failedDetails": "エラーの詳細",
 
   "sources.overline": "カタログ · 外部ソース",
   "sources.checkAll": "すべて更新を確認",
