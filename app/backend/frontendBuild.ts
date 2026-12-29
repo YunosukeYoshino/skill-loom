@@ -12,7 +12,7 @@ const BUILD_INPUTS = [
   "../shared",
 ];
 
-/** A directory's own mtime is included because deleting a file changes only that. */
+/** A directory's own mtime is included because deleting an entry changes only that. */
 function isNewerThan(time: number, path: string): boolean {
   const stat = statSync(path);
   return (
@@ -24,6 +24,7 @@ function isNewerThan(time: number, path: string): boolean {
 
 export function isFrontendBuildFresh(frontendDir: string): boolean {
   const builtAt = statSync(join(frontendDir, "dist", "index.html")).mtimeMs;
+  if (statSync(frontendDir).mtimeMs > builtAt) return false;
   return !BUILD_INPUTS.map((input) => join(frontendDir, input)).some(
     (path) => existsSync(path) && isNewerThan(builtAt, path)
   );

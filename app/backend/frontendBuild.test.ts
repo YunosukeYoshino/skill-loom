@@ -39,6 +39,7 @@ beforeEach(() => {
     "frontend/bun.lock",
     "frontend/tsconfig.json",
     "frontend/vite.config.ts",
+    "frontend/tsconfig.tsbuildinfo",
   ])
     write(file, SOURCE_TIME);
   for (const entry of readdirSync(app, {
@@ -71,10 +72,13 @@ describe("isFrontendBuildFresh", () => {
     expect(isFrontendBuildFresh(frontend)).toBe(false);
   });
 
-  test("rejects a build after a source file was deleted", () => {
-    rmSync(join(frontend, "src/api/client.ts"));
-    expect(isFrontendBuildFresh(frontend)).toBe(false);
-  });
+  test.each(["src/api/client.ts", "public"])(
+    "rejects a build after %s was deleted",
+    (path) => {
+      rmSync(join(frontend, path), { recursive: true });
+      expect(isFrontendBuildFresh(frontend)).toBe(false);
+    }
+  );
 
   test("ignores files the build itself writes", () => {
     write("frontend/tsconfig.tsbuildinfo", EDIT_TIME);
