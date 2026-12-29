@@ -883,6 +883,50 @@ exec '${process.execPath}' "$@"
     expect(fs.existsSync(path.join(f.active, "alpha/SKILL.md"))).toBe(true);
   }, 60_000);
 
+  const RELINK = `relink() {
+  rm "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
+  ln -s "$MY_SKILLS_ACTIVE_DIR/$1" "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
+}
+copy_over_link() {
+  rm "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
+  mkdir "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
+  printf 'copied' > "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1/SKILL.md"
+}`;
+
+  test.each([
+    ["fails before writing", "exit 7", 7],
+    ["fails after replacing the link", "relink beta\nexit 7", 7],
+    [
+      "fails after replacing the link with a copy",
+      "copy_over_link beta\nexit 7",
+      7,
+    ],
+    ["succeeds without installing it", "place alpha", 0],
+    [
+      "succeeds without installing it after replacing the link",
+      "place alpha\nrelink beta",
+      0,
+    ],
+  ])(
+    "links the user made themselves survive when the CLI %s",
+    (_, body, exitCode) => {
+      const f = withInstalledSkills();
+      const own = path.join(f.root, "dev/beta");
+      fs.mkdirSync(own, { recursive: true });
+      const links = [
+        path.join(f.env.MY_SKILLS_CLAUDE_SKILLS_DIR ?? "", "beta"),
+        path.join(f.env.MY_SKILLS_GEMINI_SKILLS_DIR ?? "", "beta"),
+      ];
+      const targets = [own, path.join(f.root, "no longer there")];
+      links.forEach((link, i) => fs.symlinkSync(targets[i] ?? "", link));
+      installer(f, `${RELINK}\n${body}`);
+      expect(addAll(f).exitCode).toBe(exitCode);
+      expect(links.map((link) => fs.readlinkSync(link))).toEqual(targets);
+      expect(fs.existsSync(path.join(f.active, "beta"))).toBe(false);
+    },
+    60_000
+  );
+
   test("an unfiltered new install keeps the upstream name", () => {
     const f = fixture();
     expect(f.runUnfiltered().exitCode).toBe(0);

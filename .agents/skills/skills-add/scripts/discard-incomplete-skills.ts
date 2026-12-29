@@ -2,14 +2,19 @@
  * discard-incomplete-skills — 途中で終わった導入を、始める前の状態へ戻す。
  *
  *   bun discard-incomplete-skills.ts LOCK_FILE [--unregister name]... [--discard name]...
+ *     [--prior-link=path --prior-link-target=target]...
  *
  * --unregister は Inventory lock の external からだけ外す。--discard は Active / Archive の実体、
- * agent のリンク、CLI lock の登録を捨てる。片付けきれなければ非 0 で終わる。
+ * agent のリンク、CLI lock の登録を捨てる。--prior-link は導入前からあった agent のリンクで、
+ * --discard した名前の分を元のリンク先へ戻す。片付けきれなければ非 0 で終わる。
  */
+import { symlinkSync } from "node:fs";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import {
   deregisterFromCliLock,
   discardDeployedSkill,
+  trashPath,
 } from "../../../../app/backend/domain/projection";
 import { readLockObject, updateInventoryLock } from "./update-inventory-lock";
 
@@ -35,6 +40,8 @@ const { positionals, values } = parseArgs({
   options: {
     unregister: { type: "string", multiple: true, default: [] },
     discard: { type: "string", multiple: true, default: [] },
+    "prior-link": { type: "string", multiple: true, default: [] },
+    "prior-link-target": { type: "string", multiple: true, default: [] },
   },
 });
 const [lockPath] = positionals;
@@ -45,6 +52,11 @@ if (!lockPath) {
   process.exit(2);
 }
 
+const targets = values["prior-link-target"];
+const priorLinks = values["prior-link"]
+  .map((link, i) => ({ link, target: targets[i] ?? "" }))
+  .filter(({ link }) => values.discard.includes(basename(link)));
+
 const steps = [
   () => unregister(lockPath, values.unregister),
   () => {
@@ -52,6 +64,10 @@ const steps = [
     if (warning) throw new Error(warning);
   },
   ...values.discard.map((name) => () => discardDeployedSkill(name)),
+  ...priorLinks.map(({ link, target }) => () => {
+    trashPath(link);
+    symlinkSync(target, link);
+  }),
 ];
 for (const step of steps) {
   try {

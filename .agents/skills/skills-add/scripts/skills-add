@@ -122,6 +122,18 @@ TREE_FILE=$(mktemp)
 PLANNED=()
 UNSETTLED_NAMES=()
 UNSETTLED_FILES=()
+PRIOR_LINKS=()
+PRIOR_LINK_TARGETS=()
+
+record_agent_links() {
+    local base link
+    for base in "$CLAUDE_DIR" "$GEMINI_DIR"; do
+        link="$base/$1"
+        [ -L "$link" ] || continue
+        PRIOR_LINKS+=("$link")
+        PRIOR_LINK_TARGETS+=("$(readlink "$link")")
+    done
+}
 
 is_placed() {
     local base
@@ -132,10 +144,13 @@ is_placed() {
 }
 
 discard_unsettled() {
-    local args=() name
+    local args=() name i
     for name in ${UNSETTLED_NAMES[@]+"${UNSETTLED_NAMES[@]}"}; do args+=(--unregister "$name"); done
     for name in ${UNSETTLED_FILES[@]+"${UNSETTLED_FILES[@]}"}; do args+=(--discard "$name"); done
     [ "${#args[@]}" -gt 0 ] || return 0
+    for i in ${PRIOR_LINKS[@]+"${!PRIOR_LINKS[@]}"}; do
+        args+=("--prior-link=${PRIOR_LINKS[$i]}" "--prior-link-target=${PRIOR_LINK_TARGETS[$i]}")
+    done
     MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" MY_SKILLS_CATALOG_EXPLICIT=1 \
         MY_SKILLS_ACTIVE_DIR="$ACTIVE_DIR" MY_SKILLS_ARCHIVE_DIR="$ARCHIVE_DIR" \
         MY_SKILLS_CLAUDE_SKILLS_DIR="$CLAUDE_DIR" MY_SKILLS_GEMINI_SKILLS_DIR="$GEMINI_DIR" \
@@ -216,7 +231,10 @@ for skill in "${PLANNED[@]}"; do
         continue
     fi
     SKILL_ARGS+=(--skill "$skill")
-    is_placed "$skill" || UNSETTLED_FILES+=("$skill")
+    if ! is_placed "$skill"; then
+        UNSETTLED_FILES+=("$skill")
+        record_agent_links "$skill"
+    fi
 done
 UNSETTLED_NAMES=("${PLANNED[@]}")
 if [ "${#SKILL_ARGS[@]}" -gt 0 ]; then
