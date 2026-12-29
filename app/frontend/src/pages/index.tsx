@@ -1478,6 +1478,7 @@ export function ExternalPreviewPage({
   const install = useExternalInstall({
     source,
     deck,
+    history: "push",
     preview: q.data,
   });
 
@@ -2700,7 +2701,11 @@ function useExternalSourceActions(
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
-  const install = useExternalInstall({ source, deck: "" });
+  const install = useExternalInstall({
+    source,
+    deck: "",
+    history: "replace",
+  });
   return { updateOne, updateAll, remove, removeSource, install };
 }
 

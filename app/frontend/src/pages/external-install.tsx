@@ -40,10 +40,12 @@ function externalImport(message: ApiMessage, added: string[]): ExternalImport {
 export function useExternalInstall({
   source,
   deck,
+  history,
   preview = { source, rows: [] },
 }: {
   source: string;
   deck: string;
+  history: "push" | "replace";
   preview?: Pick<ExternalPreviewPayload, "source" | "rows">;
 }) {
   const qc = useQueryClient();
@@ -89,7 +91,7 @@ export function useExternalInstall({
             )
           ),
         },
-        replace: window.location.pathname.startsWith("/external-sources/"),
+        replace: history === "replace",
       });
     },
     onError: refreshInventory,
