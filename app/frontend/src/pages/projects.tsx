@@ -174,7 +174,7 @@ export function ProjectsPage() {
       revision?: string;
     }) =>
       action === "preview"
-        ? api.syncProject(selected, force, true)
+        ? api.planProjectSync(selected, force)
         : api.projectSkill(
             selected,
             skill!,

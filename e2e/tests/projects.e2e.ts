@@ -278,4 +278,38 @@ describe("project deck sync", () => {
     expect(hasSkill("beta")).toBe(true);
     expect(hasSkill("alpha")).toBe(false);
   });
+
+  test("asks again when the deck changes after the approval", async ({
+    browser,
+    screen,
+  }) => {
+    await screen.getByRole("button", "Sync deck").tap();
+    await expect.poll(() => hasSkill("alpha")).toBe(true);
+    await applyBeta(screen);
+    let deckChanged = false;
+    await browser.route(
+      { method: "POST", url: "**/api/projects/demo/sync" },
+      (route) => {
+        const { dryRun } = JSON.parse(route.request.postData ?? "{}");
+        if (!dryRun && !deckChanged) {
+          deckChanged = true;
+          writeFileSync(
+            join(sandbox, "catalog", "project-decks", "web.json"),
+            JSON.stringify({ skills: [] })
+          );
+        }
+        return route.fallback();
+      }
+    );
+    await screen.getByRole("button", "Sync deck").tap();
+    const dialog = screen.getByRole("dialog", "Sync demo with web?");
+    await expect(dialog.getByText("beta", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", "Sync and remove").tap();
+
+    await expect(dialog.getByText("alpha, beta")).toBeVisible();
+    expect(hasSkill("alpha")).toBe(true);
+    expect(hasSkill("beta")).toBe(true);
+    await dialog.getByRole("button", "Sync and remove").tap();
+    await expect.poll(manifestSkills).toEqual([]);
+  });
 });

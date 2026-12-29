@@ -16,3 +16,5 @@ export class NotFoundError extends Error {}
 
 /** Python の `FileExistsError`。preset save / deck create が 409 に落とす。 */
 export class AlreadyExistsError extends Error {}
+
+export class UnapprovedRemovalError extends Error {}

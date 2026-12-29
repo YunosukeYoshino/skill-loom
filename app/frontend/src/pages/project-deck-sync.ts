@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/api/client";
+import { ApiError, api } from "@/api/client";
 import { useConfirm } from "@/components/dialog";
 import { useUiSettings } from "@/settings/react";
 import type { ProjectStatus } from "@shared/project-types";
@@ -7,7 +7,7 @@ import type { ProjectStatus } from "@shared/project-types";
 async function syncAfterApproval(
   approve: (removed: string[], deck?: string) => Promise<boolean>,
   plan: () => Promise<ProjectStatus>,
-  sync: () => Promise<ProjectStatus>
+  sync: (approved: string[]) => Promise<ProjectStatus | "unapproved">
 ): Promise<ProjectStatus | null> {
   let approved: string[] = [];
   for (;;) {
@@ -15,11 +15,21 @@ async function syncAfterApproval(
     const removed = planned.plan
       .filter((change) => change.action === "remove")
       .map((change) => change.name);
-    if (removed.every((name) => approved.includes(name))) return sync();
-    if (!(await approve(removed, planned.project.deck))) return null;
-    approved = removed;
+    if (!removed.every((name) => approved.includes(name))) {
+      if (!(await approve(removed, planned.project.deck))) return null;
+      approved = removed;
+      continue;
+    }
+    const synced = await sync(approved);
+    if (synced !== "unapproved") return synced;
   }
 }
+
+const unlessUnapproved = (error: Error) => {
+  if (error instanceof ApiError && error.status === 409)
+    return "unapproved" as const;
+  throw error;
+};
 
 export function useDeckSync({
   project,
@@ -56,8 +66,11 @@ export function useDeckSync({
             confirmLabel: l("外して同期", "Sync and remove"),
             tone: "danger",
           }),
-        () => api.syncProject(project, force, true),
-        () => api.syncProject(project, force, false, revision)
+        () => api.planProjectSync(project, force),
+        (approved) =>
+          api
+            .syncProject(project, force, approved, revision)
+            .catch(unlessUnapproved)
       ),
     onSuccess: (status) => {
       if (!status) return;

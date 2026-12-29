@@ -152,15 +152,20 @@ export const api = {
     }),
   project: (name: string) =>
     request<ProjectStatus>(`/api/projects/${encodeURIComponent(name)}`),
+  planProjectSync: (name: string, force: boolean) =>
+    request<ProjectStatus>(`/api/projects/${encodeURIComponent(name)}/sync`, {
+      method: "POST",
+      body: JSON.stringify({ force, dryRun: true }),
+    }),
   syncProject: (
     name: string,
-    force = false,
-    dryRun = false,
+    force: boolean,
+    approvedRemovals: string[],
     revision?: string
   ) =>
     request<ProjectStatus>(`/api/projects/${encodeURIComponent(name)}/sync`, {
       method: "POST",
-      body: JSON.stringify({ force, dryRun, revision }),
+      body: JSON.stringify({ force, approvedRemovals, revision }),
     }),
   unregisterProject: (name: string) =>
     request<{ removed: string }>(`/api/projects/${encodeURIComponent(name)}`, {
