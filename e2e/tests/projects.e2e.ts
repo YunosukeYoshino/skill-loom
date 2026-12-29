@@ -145,22 +145,27 @@ describe("projects in a small window", () => {
 
     await expect
       .poll(() =>
-        browser.evaluate(() => {
-          const row = [
-            ...document.querySelectorAll(
-              ".workbench-project-row[aria-current]"
-            ),
-          ].find((element) => element.getClientRects().length > 0);
-          const list = row?.closest("ul");
-          if (!row || !list) return "no selected row";
-          const inner = row.getBoundingClientRect();
-          const outer = list.getBoundingClientRect();
-          return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1
-            ? "inside"
-            : "outside";
-        })
+        browser.evaluate(() =>
+          [...document.querySelectorAll("ul:has([aria-current])")].flatMap(
+            (list) => {
+              const outer = list.getBoundingClientRect();
+              return [
+                ...list.querySelectorAll(
+                  ".workbench-project-row[aria-current]"
+                ),
+              ]
+                .map((row) => row.getBoundingClientRect())
+                .filter((inner) => inner.height > 0)
+                .map(
+                  (inner) =>
+                    inner.top >= outer.top - 1 &&
+                    inner.bottom <= outer.bottom + 1
+                );
+            }
+          )
+        )
       )
-      .toBe("inside");
+      .toEqual([true]);
   });
 
   for (const size of [
