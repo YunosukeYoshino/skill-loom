@@ -18,6 +18,7 @@ import type { ApiMessage, ApiNotice } from "../shared/api-types";
 import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { createHermesRoutes } from "./hermesRoutes";
+import { isFrontendBuildFresh } from "./frontendBuild";
 import { inspectDeployments } from "./inspectDeployments";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
 import { ignoreFile, lockFile, projectDecksDir } from "./domain/config";
@@ -420,21 +421,12 @@ const args = parseArgs(Bun.argv.slice(2));
 const publicPort = resolvePort(args.port);
 const useVite = viteEnabled(args.dev);
 
-function isFrontendBuildFresh(indexPath: string): boolean {
-  const distMtime = statSync(indexPath).mtimeMs;
-  for (const name of ["package.json", "bun.lock"]) {
-    const file = join(FRONTEND_DIR, name);
-    if (existsSync(file) && statSync(file).mtimeMs > distMtime) return false;
-  }
-  return true;
-}
-
 async function hasCompatibleFrontendBuild(): Promise<boolean> {
   const indexPath = join(DIST_DIR, "index.html");
   const index = Bun.file(indexPath);
   return (
     (await index.exists()) &&
-    isFrontendBuildFresh(indexPath) &&
+    isFrontendBuildFresh(FRONTEND_DIR) &&
     (await index.text()).includes(FRONTEND_API_MARKER)
   );
 }

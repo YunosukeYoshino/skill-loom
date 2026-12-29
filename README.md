@@ -102,7 +102,7 @@ Start the local Web UI against the same Catalog:
 ./skill-loom ui
 ```
 
-When serving in static mode, the UI builds the frontend if it is missing or targets an older API. For hot reload during development, use `./skill-loom ui --dev`.
+When serving in static mode, the UI builds the frontend if it is missing, older than its sources, or targets an older API. For hot reload during development, use `./skill-loom ui --dev`.
 
 Common command families:
 

@@ -253,6 +253,35 @@ describe("inspectDeployments", () => {
     });
   });
 
+  test("keeps the response alive while a slow inspection runs", async () => {
+    const finish = join(root, "finish");
+    fakeSkillSpector(
+      `while [ ! -e "${finish}" ]; do sleep 0.05; done; printf '%s' '${REPORT}' > "$output"`
+    );
+    const pending = post(() => {
+      placeSkill("tin-kettle");
+      return Response.json({ message: "placed" }, { status: 201 });
+    });
+    const early = await Promise.race([pending, Bun.sleep(3_000)]);
+    if (!early) writeFileSync(finish, "");
+    const response = await pending;
+    const reader = response.body!.getReader();
+    const chunks: Uint8Array[] = [];
+    for (let i = 0; early && i < 3; i++)
+      chunks.push((await reader.read()).value!);
+    writeFileSync(finish, "");
+    for (let next = await reader.read(); !next.done; next = await reader.read())
+      chunks.push(next.value);
+
+    expect(early).toBeDefined();
+    expect(response.status).toBe(201);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await new Response(Buffer.concat(chunks)).json()).toMatchObject({
+      message: "placed",
+      inspections: [{ skill: "tin-kettle", state: "inspected" }],
+    });
+  });
+
   test("reports skills placed before an unhandled error", async () => {
     const response = await post(() => {
       placeSkill("tin-kettle");
