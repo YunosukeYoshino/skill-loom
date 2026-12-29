@@ -18,14 +18,14 @@ type Rule = {
 
 const TRASH_COMMAND = /\/usr\/bin\/trash|\[\s*["'`]trash["'`]/;
 const SHELL_HOME = /(^|[\s;(])HOME=/m;
-const INHERITED_ENV_WITH_HOME = /\.\.\.\(?process\.env\b[^}]*\bHOME:[^}]*/g;
+const INHERITED_ENV_WITH_HOME = /\.\.\.\(?process\.env\b[^}]*\bHOME:/;
 
 // Sets the state home that a --dry-run script reads, and writes nothing:
 // https://github.com/YunosukeYoshino/skill-loom/pull/92
-const READ_ONLY_ENV = {
+const DRY_RUN_COMMAND = {
   path: "tests/management-skills.test.ts",
   source:
-    '...process.env, HOME: home, MY_SKILLS_CATALOG_DIR: root, MY_SKILLS_GLOBAL_LOCK_FILE: "", XDG_STATE_HOME: stateHome,',
+    'path.join( REPO_ROOT, ".agents/skills/check-vendor-updates/scripts", script ), "--dry-run", ], { cwd: root, env: { ...process.env, HOME: home, MY_SKILLS_CATALOG_DIR: root, MY_SKILLS_GLOBAL_LOCK_FILE: "", XDG_STATE_HOME: stateHome, }, }',
 };
 
 const RULES: Rule[] = [
@@ -48,11 +48,12 @@ const RULES: Rule[] = [
   {
     name: "a test does not replace HOME alone in an inherited environment",
     finds: (source, path) => {
-      const envs = (source.match(INHERITED_ENV_WITH_HOME) ?? []).map((env) =>
-        env.replace(/\s+/g, " ").trim()
+      const code = source.replace(/\s+/g, " ");
+      return INHERITED_ENV_WITH_HOME.test(
+        path === DRY_RUN_COMMAND.path
+          ? code.replaceAll(DRY_RUN_COMMAND.source, "")
+          : code
       );
-      const exempt = path === READ_ONLY_ENV.path ? READ_ONLY_ENV.source : null;
-      return envs.some((env, i) => env !== exempt || envs.indexOf(env) !== i);
     },
     allowedIn: [],
     instead:
@@ -97,17 +98,21 @@ describe("code that means to stay out of the user's real home", () => {
     ).toBe(true);
   });
 
-  test("the read-only environment is exempt once, and only in its own file", () => {
+  test("only the known --dry-run command is exempt, and only in its own file", () => {
     const replacesHome = RULES[2]!.finds;
-    const { path, source } = READ_ONLY_ENV;
-    expect(replacesHome(`env: { ${source} }`, path)).toBe(false);
-    expect(replacesHome(`env: { ${source} }`, "other.test.ts")).toBe(true);
-    expect(replacesHome(`env: { ${source} }, env: { ${source} }`, path)).toBe(
-      true
-    );
-    expect(replacesHome(`env: { ${source} MY_SKILLS_ADD_BIN: b }`, path)).toBe(
-      true
-    );
+    const { path, source } = DRY_RUN_COMMAND;
+    const env = source.slice(source.indexOf("env: {"));
+    expect(replacesHome(source, path)).toBe(false);
+    expect(replacesHome(source, "other.test.ts")).toBe(true);
+    expect(replacesHome(env, path)).toBe(true);
+    expect(replacesHome(`${source} ${env}`, path)).toBe(true);
+    expect(replacesHome(source.replace('"--dry-run", ', ""), path)).toBe(true);
+    expect(
+      replacesHome(source.replace("check-vendor-updates", "vendor-fork"), path)
+    ).toBe(true);
+    expect(
+      replacesHome(source.replace("stateHome,", "stateHome, A: b,"), path)
+    ).toBe(true);
   });
 
   test("the e2e server starts with every home variable unset or in its sandbox", () => {
