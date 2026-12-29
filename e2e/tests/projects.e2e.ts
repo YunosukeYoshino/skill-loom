@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
@@ -105,5 +105,45 @@ describe("projects", () => {
 
     await expect(screen.getByText("No projects registered.")).toBeVisible();
     expect(existsSync(demoPath)).toBe(true);
+  });
+});
+
+describe("projects in a small window", () => {
+  test("keeps the selected project inside the sidebar list", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    for (const index of [1, 2, 3, 4, 5, 6]) {
+      const path = join(sandbox, "repos", `repo-${index}`);
+      mkdirSync(path);
+      writeFileSync(
+        join(sandbox, "projects", `repo-${index}.json`),
+        JSON.stringify({ name: `repo-${index}`, path })
+      );
+    }
+    await app.open("/projects");
+    await screen.getByRole("button", "Add a project").tap();
+    await registerByPath(screen, "zulu");
+    await expect(screen.getByRole("heading", "zulu")).toBeVisible();
+
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const row = [
+            ...document.querySelectorAll(
+              ".workbench-project-row[aria-current]"
+            ),
+          ].find((element) => element.getClientRects().length > 0);
+          const list = row?.closest("ul");
+          if (!row || !list) return "no selected row";
+          const inner = row.getBoundingClientRect();
+          const outer = list.getBoundingClientRect();
+          return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1
+            ? "inside"
+            : "outside";
+        })
+      )
+      .toBe("inside");
   });
 });

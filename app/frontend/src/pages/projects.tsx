@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
@@ -40,6 +40,25 @@ function FolderIcon() {
   );
 }
 
+function useSelectedRowInView(selected: string, projects: Project[]) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !selected) return;
+    const reveal = new ResizeObserver(() => {
+      const row = list.querySelector("[aria-current]")?.getBoundingClientRect();
+      if (!row) return;
+      const frame = list.getBoundingClientRect();
+      if (row.top < frame.top) list.scrollTop -= frame.top - row.top;
+      else if (row.bottom > frame.bottom)
+        list.scrollTop += row.bottom - frame.bottom;
+    });
+    reveal.observe(list);
+    return () => reveal.disconnect();
+  }, [selected, projects]);
+  return listRef;
+}
+
 function ProjectNavigation({
   projects,
   selected,
@@ -57,6 +76,7 @@ function ProjectNavigation({
   const ja = settings.locale === "ja";
   const heading = ja ? "登録済みプロジェクト" : "Registered projects";
   const addLabel = ja ? "プロジェクトを追加" : "Add a project";
+  const listRef = useSelectedRowInView(selected, projects);
   return (
     <section aria-label={heading} className="min-w-0">
       <header className="projects-navigation-heading flex items-center justify-between gap-2 text-xs font-medium text-[var(--color-ink-2)]">
@@ -72,7 +92,7 @@ function ProjectNavigation({
           <span aria-hidden="true">＋</span>
         </button>
       </header>
-      <ul className="grid max-h-48 gap-0.5 overflow-y-auto px-1">
+      <ul ref={listRef} className="grid max-h-48 gap-0.5 overflow-y-auto px-1">
         {projects.map(({ name, path }) => (
           <li key={name} className="min-w-0">
             <button
