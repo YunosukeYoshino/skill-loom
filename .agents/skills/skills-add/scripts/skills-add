@@ -119,7 +119,20 @@ plan_skill() {
 
 # --- Temp files ---
 TREE_FILE=$(mktemp)
-trap 'rm -f "$TREE_FILE"' EXIT
+PLANNED=()
+
+finish() {
+    local status=$?
+    rm -f "$TREE_FILE"
+    if [ "${#PLANNED[@]}" -gt 0 ] && [ "${MY_SKILLS_INSPECTION:-}" != "caller" ]; then
+        echo ""
+        echo "=== Inspecting installed skills ==="
+        "$ENGINE_ROOT/skill-loom" --catalog-dir "$CATALOG_ROOT" external inspect "${PLANNED[@]}" ||
+            echo "Warning: the inspection did not run: ${PLANNED[*]}" >&2
+    fi
+    exit "$status"
+}
+trap finish EXIT
 
 mkdir -p "$ACTIVE_DIR"
 
@@ -132,7 +145,6 @@ else
     echo "  Warning: Could not fetch repo tree. Will use pattern matching for skillPath."
 fi
 
-PLANNED=()
 # PLANNED と同じ並び。上流名が展開名と違う（`X MCP guide`）ときだけ上流名が入る。
 PLANNED_UPSTREAM=()
 

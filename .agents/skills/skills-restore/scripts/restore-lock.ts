@@ -15,7 +15,9 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { SKILLS_CLI_PACKAGE } from "../../../../app/backend/domain/config";
+import { trackExternalDeployments } from "../../../../app/backend/domain/external-deployments";
 import { syncSkillMdName } from "../../../../app/backend/domain/skillMd";
+import { inspectAndReport } from "../../../../app/backend/inspectDeployments";
 
 interface ExternalSkillMeta {
   source?: unknown;
@@ -53,9 +55,9 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-function loadPlans(
-  lockPath: string
-): Array<{ source: string; skills: string[] }> {
+type InstallPlan = { source: string; skills: string[] };
+
+function loadPlans(lockPath: string): InstallPlan[] {
   let lock: RestoreLock;
   try {
     lock = JSON.parse(fs.readFileSync(lockPath, "utf-8")) as RestoreLock;
@@ -230,16 +232,11 @@ function aliasedJobs(
   return jobs;
 }
 
-function main(): void {
-  const argv = process.argv.slice(2);
-  const install = argv[0] === "--install";
-  const lockPath = install ? argv[1] : argv[0];
-  if (lockPath === undefined) {
-    console.error("Error: restore-lock requires LOCK_FILE");
-    process.exit(2);
-  }
-
-  const plans = loadPlans(lockPath);
+function restoreExternalSkills(
+  lockPath: string,
+  plans: InstallPlan[],
+  install: boolean
+): number {
   const aliased = aliasedJobs(lockPath);
   const aliasedKeys = new Set(
     aliased.map((job) => `${job.source}\0${job.deployName}`)
@@ -260,7 +257,7 @@ function main(): void {
           stderr: "inherit",
         });
         if ((result.exitCode ?? 1) !== 0) {
-          process.exit(result.exitCode ?? 1);
+          return result.exitCode ?? 1;
         }
       }
     }
@@ -284,11 +281,34 @@ function main(): void {
         }
         placeAliasedSkill(activeDir, job.deployName, job.installSkill);
       });
-      if (failed !== 0) process.exit(failed);
+      if (failed !== 0) return failed;
     }
+  }
+  return 0;
+}
+
+async function main(): Promise<number> {
+  const argv = process.argv.slice(2);
+  const install = argv[0] === "--install";
+  const lockPath = install ? argv[1] : argv[0];
+  if (lockPath === undefined) {
+    console.error("Error: restore-lock requires LOCK_FILE");
+    return 2;
+  }
+  const plans = loadPlans(lockPath);
+  if (!install) return restoreExternalSkills(lockPath, plans, false);
+
+  const placedSkills = trackExternalDeployments(() => [
+    ...plans.flatMap(({ skills }) => skills),
+    ...aliasedJobs(lockPath).map(({ installSkill }) => installSkill),
+  ]);
+  try {
+    return restoreExternalSkills(lockPath, plans, true);
+  } finally {
+    await inspectAndReport(placedSkills());
   }
 }
 
 if (import.meta.main) {
-  main();
+  process.exit(await main());
 }

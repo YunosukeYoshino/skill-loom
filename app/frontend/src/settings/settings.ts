@@ -172,6 +172,28 @@ const en = {
   "project.reason.unsafe": "Unsafe skill path",
   "project.reason.conflict": "Conflicts with an unmanaged skill",
   "project.reason.unchanged": "Unchanged",
+  "inspection.title": "Skill inspection (SkillSpector)",
+  "inspection.dismiss": "Dismiss inspection results",
+  "inspection.finding":
+    "{skill}: {severity} {category}: {rule} ×{count} {example}",
+  "inspection.none":
+    "{skill}: no findings reported (this does not prove safety)",
+  "inspection.incomplete":
+    "{skill}: inspection incomplete [{status}]: files not inspected: {uninspected}, files partly inspected: {partial}. {details}",
+  "inspection.report": "{skill} details: {path}",
+  "inspection.notInstalled":
+    "Not inspected: {skills}. SkillSpector {version} is not installed.",
+  "inspection.versionMismatch":
+    "Not inspected: {skills}. SkillSpector {version} is required, but {found} was found.",
+  "inspection.timeout":
+    "Not inspected: {skills}. No result within {seconds} seconds.",
+  "inspection.missing": "Not inspected: {skills}. No installed copy found.",
+  "inspection.failed":
+    "Not inspected: {skills}. SkillSpector failed ({detail}).",
+  "inspection.install": "Install:",
+  "inspection.again": "Inspect again:",
+  "inspection.osv":
+    "The inspection sends dependency names and versions to OSV.dev unless SKILLSPECTOR_OSV_DB_PATH is set.",
   "api.searchFailed": "Search failed: {detail}",
   "api.ogpFailed": "Could not fetch repository metadata: {detail}",
   "api.diagnostic": "{detail}",
@@ -537,6 +559,29 @@ const ja: MessageCatalog = {
   "project.reason.unsafe": "安全でないスキルのパス",
   "project.reason.conflict": "管理対象外のスキルと競合",
   "project.reason.unchanged": "変更なし",
+  "inspection.title": "スキルの検査（SkillSpector）",
+  "inspection.dismiss": "検査結果を閉じる",
+  "inspection.finding":
+    "{skill}: {severity} {category}: {rule} ×{count} {example}",
+  "inspection.none":
+    "{skill}: 指摘は報告されていません（安全の証明ではありません）",
+  "inspection.incomplete":
+    "{skill}: 検査しきれていません [{status}]: 未検査のファイル {uninspected} 件、一部だけ検査したファイル {partial} 件。{details}",
+  "inspection.report": "{skill} の詳細: {path}",
+  "inspection.notInstalled":
+    "検査していません: {skills}。SkillSpector {version} が入っていません。",
+  "inspection.versionMismatch":
+    "検査していません: {skills}。SkillSpector {version} が必要ですが、{found} が見つかりました。",
+  "inspection.timeout":
+    "検査していません: {skills}。{seconds} 秒以内に結果が出ませんでした。",
+  "inspection.missing":
+    "検査していません: {skills}。導入された実体が見つかりません。",
+  "inspection.failed":
+    "検査していません: {skills}。SkillSpector が失敗しました（{detail}）。",
+  "inspection.install": "導入:",
+  "inspection.again": "再検査:",
+  "inspection.osv":
+    "検査では、依存パッケージの名前と版を OSV.dev に送ります（SKILLSPECTOR_OSV_DB_PATH を設定したときを除く）。",
   "api.searchFailed": "検索に失敗しました: {detail}",
   "api.ogpFailed": "リポジトリの情報を取得できませんでした: {detail}",
   "api.diagnostic": "{detail}",

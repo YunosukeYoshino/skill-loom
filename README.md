@@ -64,7 +64,7 @@ Skill Loom distinguishes three pieces of state:
 - It is a local, single-user control plane, not a hosted service. It does not provide authentication, authorization, or multi-user isolation.
 - The Web UI is intended for localhost only. Do not expose it through a public tunnel or internet-facing proxy.
 - It manages Skill files and Projection directories; it does not execute agents or replace their runtime configuration.
-- External Skill installation and updates cross network and trust boundaries. Review upstream sources and diffs before applying them.
+- External Skill installation and updates cross network and trust boundaries. Review upstream sources and diffs before applying them. Skill Loom warns about [SkillSpector findings](docs/security-model.md#external-skill-inspection) after placing the files, but does not block them.
 - The Catalog has a required file contract. If you want unstructured skill folders without a lock file or Decks, Skill Loom adds more structure than you need.
 
 ## Installation
@@ -110,7 +110,7 @@ Common command families:
 | ---------------- | -------------------------------------------------------------------- |
 | `status`, `list` | Inspect Inventory, Projection state, and Project Decks               |
 | `skill`          | Move named Skills between Active, Archive, and Off                   |
-| `external`       | List, preview, check, and update External Skills                     |
+| `external`       | List, preview, check, update, and inspect External Skills            |
 | `custom`         | Check and update Custom Skills                                       |
 | `draft`          | List, promote, and install Draft Skills                              |
 | `deck`           | Show, save, merge, and apply Project or Shared Decks                 |

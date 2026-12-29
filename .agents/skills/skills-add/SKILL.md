@@ -39,6 +39,7 @@ MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" \
 - GitHub API で各 SKILL.md の frontmatter `name` を突合して `skillPath` を解決
 - `.skills-ignore.json` に含まれるスキルはスキップ
 - 同じ名前の skill は 1 つしか管理しない。lock・active・archive のどこかに同名があれば（別 source でも）インストールせず skip し、対話時は skip / Vendor fork を選ぶ。別名や `owner--name` での共存はしない。入れ替えたいときは既存を外してから add する。同一 source の再 add は skip
+- 導入した skill を SkillSpector で検査し、警告を stderr に出す。指摘があっても検査できなくても、導入は止めず終了コードも変えない
 - Catalog の `skills.lock.json` に上流名をキーとして追記
 - デフォルトで Catalog repository にコミット（`--no-commit` でスキップ）
 
@@ -46,7 +47,7 @@ MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" \
 
 ### Step 3: 完了報告
 
-登録されたスキル名・`source`・`skillPath` を出力してユーザーに報告する。
+登録されたスキル名・`source`・`skillPath` を出力してユーザーに報告する。検査の警告（指摘、検査しきれなかった箇所、「not inspected」）も省かずに伝える。指摘が 0 件でも「安全」とは書かない。
 
 ## Troubleshooting
 

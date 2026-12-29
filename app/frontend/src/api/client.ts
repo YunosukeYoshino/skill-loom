@@ -21,6 +21,7 @@ import type {
   ProjectPreview,
   ProjectStatus,
 } from "@shared/project-types";
+import { recordInspections } from "./inspections";
 
 export class ApiError extends Error {
   status: number;
@@ -44,6 +45,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   const body = await responseBody(res);
+  recordInspections(body);
 
   if (!res.ok) {
     const message = (body as { message?: unknown } | null)?.message;

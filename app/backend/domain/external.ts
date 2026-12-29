@@ -953,6 +953,7 @@ async function runSkillsAdd(source: string, names: string[]): Promise<void> {
   const command = ["bash", skillsAddScript(), source, "--no-commit"];
   for (const name of names) command.push("--skill", name);
   const proc = Bun.spawn(command, {
+    env: { ...process.env, MY_SKILLS_INSPECTION: "caller" },
     stdout: "pipe",
     stderr: "pipe",
     timeout: 180_000 * names.length,

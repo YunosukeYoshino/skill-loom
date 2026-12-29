@@ -13,6 +13,7 @@ import type { Counts } from "@shared/api-types";
 import { useListViewSearch } from "@/router-search";
 import { useUiSettings, useT } from "@/settings/react";
 import { errMessage, type Translator } from "@/api/messages";
+import { InspectionPanel } from "./inspection-panel";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 import { WovenS } from "./woven-s";
 import "../styles/refined-components.css";
@@ -616,6 +617,7 @@ export function WorkbenchShell({
       >
         <main id="stage" className="workbench-stage">
           <WorkbenchMetadataFailure />
+          <InspectionPanel />
           {children}
           {renderFooterDrawer()}
         </main>

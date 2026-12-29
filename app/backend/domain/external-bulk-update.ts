@@ -47,6 +47,7 @@ import {
   runSkillsCli,
   trashPath,
 } from "./projection";
+import { mapWithWorkers } from "./workers";
 import {
   normalizeGithubSource,
   skillMdFolderPath,
@@ -458,26 +459,6 @@ async function planSource(
   return { ...base, head, skills };
 }
 
-async function mapWithWorkers<T, R>(
-  items: T[],
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const lanes = Math.min(externalUpdateCheckWorkers(), items.length);
-  const settled = await Promise.allSettled(
-    Array.from({ length: lanes }, async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await worker(items[index] as T, index);
-      }
-    })
-  );
-  const rejected = settled.find((lane) => lane.status === "rejected");
-  if (rejected) throw rejected.reason;
-  return results;
-}
-
 type SessionInternals = {
   workspace: string;
   pinsTracked: boolean;
@@ -503,8 +484,10 @@ export async function planExternalBulkUpdate(
   const dispose = () => rmSync(workspace, { recursive: true, force: true });
   let sources: SourcePlan[];
   try {
-    sources = await mapWithWorkers(groups, (group, index) =>
-      planSource(group, workspace, index, context)
+    sources = await mapWithWorkers(
+      groups,
+      externalUpdateCheckWorkers(),
+      (group, index) => planSource(group, workspace, index, context)
     );
   } catch (error) {
     dispose();

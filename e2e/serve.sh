@@ -26,6 +26,8 @@ export MY_SKILLS_TRASH_BIN="$sandbox/bin/trash"
 export MY_SKILLS_ADD_BIN="$sandbox/bin/skills"
 export MY_SKILLS_UPDATE_BIN="$sandbox/bin/skills"
 export MY_SKILLS_REMOVE_BIN="$sandbox/bin/skills"
+export MY_SKILLS_INSPECTIONS_DIR="$sandbox/skill-inspections"
+export MY_SKILLS_SKILLSPECTOR_BIN="$sandbox/bin/skillspector"
 export MY_SKILLS_AUTO_COMMIT=0
 export MY_SKILLS_VITE=0
 

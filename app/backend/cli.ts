@@ -50,6 +50,7 @@ import {
   activeExternalSkillNames,
   collectExternalUpdateStatus,
   externalSourceSummary,
+  isArgvSafeSkillName,
   runExternalSkillUpdate,
 } from "./domain/external";
 import {
@@ -87,6 +88,8 @@ import {
   planRestoreAll,
   restorePreviousPreset,
 } from "./domain/projection";
+import { trackExternalDeployments } from "./domain/external-deployments";
+import { inspectAndReport } from "./inspectDeployments";
 import { exportPlugin, UnresolvedPluginSkillsError } from "./domain/plugin";
 import { computeTristateApplyDelta, TRISTATE_VALUES } from "./domain/tristate";
 import {
@@ -474,6 +477,34 @@ async function cmdExternalUpdateAll(argv: string[]): Promise<number> {
   }
 }
 
+async function cmdExternalInspect(names: string[]): Promise<number> {
+  if (names.length === 0)
+    return cliError(
+      "missing required argument",
+      "skill-loom external inspect: the following arguments are required: names"
+    );
+  const invalid = names.filter((name) => !isArgvSafeSkillName(name));
+  if (invalid.length > 0)
+    return cliError(
+      "invalid skill names",
+      `skill-loom external inspect: invalid skill names: ${invalid.join(", ")}`
+    );
+  const inspections = await inspectAndReport([...new Set(names)]);
+  if (jsonMode) emitJson({ inspections });
+  return 0;
+}
+
+async function inspectingDeployments(
+  run: () => number | Promise<number>
+): Promise<number> {
+  const placedSkills = trackExternalDeployments();
+  try {
+    return await run();
+  } finally {
+    await inspectAndReport(placedSkills());
+  }
+}
+
 // fallow-ignore-next-line complexity
 async function cmdExternal(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
@@ -491,9 +522,10 @@ async function cmdExternal(argv: string[]): Promise<number> {
     return rest.includes("--all")
       ? await cmdExternalUpdateAll(rest)
       : cmdExternalUpdate(rest);
+  if (subcommand === "inspect") return await cmdExternalInspect(rest);
   return cliError(
     "invalid choice",
-    "usage: skill-loom external {list,check,preview,update} ...",
+    "usage: skill-loom external {list,check,preview,update,inspect} ...",
     `skill-loom external: invalid choice: ${subcommand ?? ""}`
   );
 }
@@ -1464,7 +1496,7 @@ switch (command) {
     process.exit(cmdStatus());
     break;
   case "all":
-    process.exit(cmdAll(rest));
+    process.exit(await inspectingDeployments(() => cmdAll(rest)));
     break;
   case "install-deck":
     // argparse が出していた 2 行をそのまま再現する。
@@ -1477,7 +1509,8 @@ switch (command) {
           "skill-loom install-deck: error: the following arguments are required: name"
         )
       );
-    process.exit(cmdInstallDeck(rest[0]));
+    const deckName = rest[0];
+    process.exit(await inspectingDeployments(() => cmdInstallDeck(deckName)));
     break;
   case "link-agents":
     // argparse (nargs="+") が出していた 2 行をそのまま再現する。
@@ -1493,10 +1526,10 @@ switch (command) {
     process.exit(cmdLinkAgents(rest));
     break;
   case "preset":
-    process.exit(cmdPreset(rest));
+    process.exit(await inspectingDeployments(() => cmdPreset(rest)));
     break;
   case "external":
-    process.exit(await cmdExternal(rest));
+    process.exit(await inspectingDeployments(() => cmdExternal(rest)));
     break;
   case "custom":
     process.exit(cmdCustom(rest));
@@ -1505,10 +1538,10 @@ switch (command) {
     process.exit(cmdDraft(rest));
     break;
   case "deck":
-    process.exit(cmdDeck(rest));
+    process.exit(await inspectingDeployments(() => cmdDeck(rest)));
     break;
   case "skill":
-    process.exit(cmdSkill(rest));
+    process.exit(await inspectingDeployments(() => cmdSkill(rest)));
     break;
   case "plugin":
     process.exit(cmdPlugin(rest));

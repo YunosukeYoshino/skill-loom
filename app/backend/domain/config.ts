@@ -230,3 +230,18 @@ export const CLI_SKILL_MD_PRIORITY_PREFIXES = [
   ".windsurf/skills/",
   ".zencoder/skills/",
 ] as const;
+
+export function skillSpectorBin(): string {
+  return envPath("MY_SKILLS_SKILLSPECTOR_BIN", "skillspector");
+}
+
+export function skillInspectionTimeoutSeconds(): number {
+  return envInt("MY_SKILLS_INSPECTION_TIMEOUT", 120, 1);
+}
+
+export function skillInspectionsDir(): string {
+  return envPath(
+    "MY_SKILLS_INSPECTIONS_DIR",
+    join(homedir(), ".agents", "skill-inspections")
+  );
+}

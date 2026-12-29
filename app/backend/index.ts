@@ -18,6 +18,7 @@ import type { ApiMessage, ApiNotice } from "../shared/api-types";
 import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { createHermesRoutes } from "./hermesRoutes";
+import { inspectDeployments } from "./inspectDeployments";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
 import { ignoreFile, lockFile, projectDecksDir } from "./domain/config";
 import {
@@ -559,7 +560,7 @@ function errorResponse(
  * tristate の Apply。#68 で移植。projection の 4 か所書き込みはここから始まる。
  */
 // fallow-ignore-next-line complexity
-app.post("/api/apply", async (c) => {
+app.post("/api/apply", inspectDeployments, async (c) => {
   const states = parseTristateStates(await readJson(c.req.raw));
   const base = globalPayload(loadLock(), "");
   if (Object.keys(states).length === 0)
@@ -639,7 +640,7 @@ app.post("/api/bulk-off", () => {
  * projection は動かさない（presets/apply と同じ preview→confirm 形）。
  * 適用時の直前の状態は `_last` preset に退避される。
  */
-app.post("/api/all", async (c) => {
+app.post("/api/all", inspectDeployments, async (c) => {
   const body = await readJson(c.req.raw);
   const lock = loadLock();
   const plan = planRestoreAll(lock);
@@ -735,7 +736,7 @@ app.post("/api/presets/save", async (c) => {
  * preset の適用。confirm が無い間は preview を返すだけで、projection は動かさない。
  */
 // fallow-ignore-next-line code-duplication complexity
-app.post("/api/presets/apply", async (c) => {
+app.post("/api/presets/apply", inspectDeployments, async (c) => {
   const body = await readJson(c.req.raw);
   const name = bodyString(body, "name");
   const base = globalPayload(loadLock(), "");
@@ -778,7 +779,7 @@ app.post("/api/presets/apply", async (c) => {
 
 /** 直前の active に戻す。解決できない skill はスキップして進む（止めると戻れなくなる）。 */
 // fallow-ignore-next-line complexity
-app.post("/api/presets/restore", async (c) => {
+app.post("/api/presets/restore", inspectDeployments, async (c) => {
   const body = await readJson(c.req.raw);
   const base = globalPayload(loadLock(), "");
   if (!hasPreviousPreset())
@@ -1006,7 +1007,7 @@ app.post("/api/external-sources/check-all-updates", () => {
 });
 
 // fallow-ignore-next-line complexity
-app.post("/api/external-sources/update", async (c) => {
+app.post("/api/external-sources/update", inspectDeployments, async (c) => {
   const skill = bodyString(await readJson(c.req.raw), "skill");
   const base = externalSourcesSnapshotPayload();
   if (!skill) return errorResponse(notice("api.pickUpdate"), 400, base);
@@ -1041,7 +1042,7 @@ app.post("/api/external-sources/update", async (c) => {
 });
 
 // fallow-ignore-next-line complexity
-app.post("/api/external-sources/update-all", async (c) => {
+app.post("/api/external-sources/update-all", inspectDeployments, async (c) => {
   const sourceFilter = bodyString(await readJson(c.req.raw), "source") || null;
   const [updatable, fetchErrors] = await collectUpdatableSkillNames(
     loadLock(),
@@ -1422,6 +1423,8 @@ app.get("/api/project-decks/:deckName", (c) => {
   }
 });
 
+app.post("/api/project-decks/:deckName/:action", inspectDeployments);
+
 /**
  * deck の保存と Apply。
  *
@@ -1565,7 +1568,7 @@ app.post("/api/external/preview", async (c) => {
  * deck にだけ足す `/add-to-deck` とはここが違う（あちらは install しない）。
  */
 // fallow-ignore-next-line complexity
-app.post("/api/external/install", async (c) => {
+app.post("/api/external/install", inspectDeployments, async (c) => {
   const body = await readJson(c.req.raw);
   const deckName = bodyString(body, "deck");
   const source = bodyString(body, "source");
