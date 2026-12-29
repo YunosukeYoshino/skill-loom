@@ -64,7 +64,7 @@ export type Lock = {
 };
 
 /**
- * `~/.agents/.skill-lock.json` の 1 エントリ。書くのは skills CLI で、こちらは読むだけ。
+ * skills CLI の lock（`globalLockFile()`）の 1 エントリ。書くのは skills CLI で、こちらは読むだけ。
  * `skillFolderHash` は CLI が更新判定に使う git tree SHA で、これが無いと
  * 更新確認は内容ハッシュへフォールバックする。
  */

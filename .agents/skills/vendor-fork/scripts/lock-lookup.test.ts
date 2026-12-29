@@ -44,4 +44,26 @@ describe("lock-lookup", () => {
     expect(out.exitCode).toBe(0);
     expect(out.stdout).toBe("\n");
   });
+
+  test("global-source は skills CLI が XDG_STATE_HOME の下に書いた lock を読む", () => {
+    const stateHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), "lock-lookup-xdg-")
+    );
+    fs.mkdirSync(path.join(stateHome, "skills"));
+    fs.writeFileSync(
+      path.join(stateHome, "skills", ".skill-lock.json"),
+      JSON.stringify({ skills: { "zz-unit-alpha": { source: "owner/alpha" } } })
+    );
+    const result = Bun.spawnSync(
+      ["bun", SCRIPT, "global-source", "zz-unit-alpha"],
+      {
+        env: {
+          ...process.env,
+          MY_SKILLS_GLOBAL_LOCK_FILE: "",
+          XDG_STATE_HOME: stateHome,
+        },
+      }
+    );
+    expect(result.stdout.toString()).toBe("Source: owner/alpha\n");
+  });
 });

@@ -1013,4 +1013,64 @@ describe("check-vendor-updates", () => {
       "✅ zz-unit-alpha  (owner/alpha)"
     );
   });
+
+  test.each([
+    ["check-vendor-updates.ts", "❓ zz-unit-beta  (owner/beta)"],
+    ["register_unmanaged.ts", "owner/beta"],
+  ])(
+    "%s takes unmanaged skill sources from the CLI lock under XDG_STATE_HOME",
+    (script, expected) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "mgmt-vendor-xdg-"));
+      const home = path.join(root, "home");
+      const stateHome = path.join(root, "state");
+      fs.mkdirSync(path.join(home, ".agents/skills/zz-unit-beta"), {
+        recursive: true,
+      });
+      fs.mkdirSync(path.join(stateHome, "skills"), { recursive: true });
+      fs.writeFileSync(
+        path.join(stateHome, "skills", ".skill-lock.json"),
+        JSON.stringify({
+          version: 3,
+          skills: {
+            "zz-unit-beta": {
+              source: "owner/beta",
+              skillPath: "skills/zz-unit-beta/SKILL.md",
+            },
+          },
+        })
+      );
+      fs.writeFileSync(
+        path.join(root, "skills.lock.json"),
+        JSON.stringify({
+          version: 1,
+          custom: { repo: "owner/catalog", skills: {} },
+          external: {},
+          vendor: {},
+        })
+      );
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(
+            REPO_ROOT,
+            ".agents/skills/check-vendor-updates/scripts",
+            script
+          ),
+          "--dry-run",
+        ],
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            HOME: home,
+            MY_SKILLS_CATALOG_DIR: root,
+            MY_SKILLS_GLOBAL_LOCK_FILE: "",
+            XDG_STATE_HOME: stateHome,
+          },
+        }
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toContain(expected);
+    }
+  );
 });

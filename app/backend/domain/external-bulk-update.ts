@@ -762,7 +762,7 @@ function restoreAll(
 
 /**
  * 計画を適用する。適用は直列で、source ごとに `skills add` を 1 回だけ呼ぶ
- * （CLI が `~/.agents/.skill-lock.json` を書くので、並べると互いの書き込みを消す）。
+ * （CLI が 1 つの lock を書くので、並べると互いの書き込みを消す）。
  */
 export function applyExternalBulkUpdate(
   session: ExternalBulkUpdateSession,

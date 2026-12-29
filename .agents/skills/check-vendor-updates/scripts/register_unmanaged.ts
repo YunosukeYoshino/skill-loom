@@ -14,11 +14,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { globalLockFile } from "../../../../app/backend/domain/config";
 import { updateInventoryLock } from "../../skills-add/scripts/update-inventory-lock";
 
 const CATALOG_ROOT_ENV = "MY_SKILLS_CATALOG_DIR";
 const REPO_ROOT_ENV = "REPO_ROOT";
-const GLOBAL_LOCK_PATH = path.join(os.homedir(), ".agents", ".skill-lock.json");
 const GLOBAL_SKILLS_DIR = path.join(os.homedir(), ".agents", "skills");
 const LOCAL_SKILLS_DIR_STR = ".agents/skills";
 
@@ -171,7 +171,7 @@ function getLocalSkillDirs(repoRoot: string): Set<string> {
 }
 
 function getGlobalLockSkills(): Record<string, Record<string, unknown>> {
-  const data = loadJson(GLOBAL_LOCK_PATH);
+  const data = loadJson(globalLockFile());
   if (
     data &&
     !Array.isArray(data) &&

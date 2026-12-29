@@ -36,6 +36,11 @@ function setEnv(name: string, value: string): void {
   process.env[name] = value;
 }
 
+function unsetEnv(name: string): void {
+  if (!savedEnv.has(name)) savedEnv.set(name, process.env[name]);
+  delete process.env[name];
+}
+
 const GIT_ENV_OVERRIDES = [
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -134,7 +139,7 @@ if (failing.includes(source)) {
 }
 const skipped = (process.env.FAKE_SKIP_SKILLS ?? "").split(",");
 const unhashed = (process.env.FAKE_NO_HASH_SKILLS ?? "").split(",");
-const lockPath = process.env.MY_SKILLS_GLOBAL_LOCK_FILE;
+const lockPath = process.env.MY_SKILLS_GLOBAL_LOCK_FILE || join(process.env.XDG_STATE_HOME, "skills", ".skill-lock.json");
 const lock = existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, "utf8")) : { version: 3, skills: {} };
 for (const name of names) {
   if (skipped.includes(name)) continue;
@@ -581,6 +586,27 @@ describe("applyExternalBulkUpdate", () => {
     expect(oneCalls.filter((line) => !line.includes('"react"'))).toHaveLength(
       1
     );
+  });
+
+  test("XDG_STATE_HOME を設定した環境では、CLI がその下に書いた lock で導入結果を確かめる", async () => {
+    unsetEnv("MY_SKILLS_GLOBAL_LOCK_FILE");
+    setEnv("XDG_STATE_HOME", dir("state"));
+    mkdirSync(dir("state", "skills"), { recursive: true });
+    renameSync(
+      dir("cli-lock.json"),
+      dir("state", "skills", ".skill-lock.json")
+    );
+    const session = await planExternalBulkUpdate(buildLock());
+    let outcomes: BulkUpdateSkillOutcome[];
+    try {
+      outcomes = applyExternalBulkUpdate(session, buildLock());
+    } finally {
+      session.dispose();
+    }
+
+    expect(outcomeOf(outcomes, "alpha").outcome).toBe("updated");
+    expect(installedBody("alpha")).toContain("alpha v2");
+    expect(pinCommits().alpha).toBe(commits.oneV2);
   });
 
   test("差分が読めない skill は中身を確かめられないので risky と同じく保留する", async () => {

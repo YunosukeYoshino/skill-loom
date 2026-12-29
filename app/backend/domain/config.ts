@@ -53,11 +53,18 @@ export function hermesStateFile(): string {
   return catalogFile("MY_SKILLS_HERMES_STATE_FILE", ".hermes-skills.json");
 }
 
-/** skills CLI 側の lock。my-skills の inventory lock とは別物なので取り違えない。 */
+/**
+ * skills CLI 側の lock。my-skills の inventory lock とは別物なので取り違えない。
+ * 場所を決めるのは CLI で、`XDG_STATE_HOME` があるとその下に書く。規則がずれると
+ * CLI が記録した内容を読めない。
+ */
 export function globalLockFile(): string {
+  const stateHome = process.env.XDG_STATE_HOME;
   return envPath(
     "MY_SKILLS_GLOBAL_LOCK_FILE",
-    join(homedir(), ".agents", ".skill-lock.json")
+    stateHome
+      ? join(stateHome, "skills", ".skill-lock.json")
+      : join(homedir(), ".agents", ".skill-lock.json")
   );
 }
 
