@@ -444,6 +444,9 @@ const en = {
   "install.failedNext":
     "Your selection is kept. Check your connection and the source, then retry.",
   "install.failedDetails": "Error details",
+  "install.justImported": "Just imported",
+  "install.nothingNew":
+    "Nothing new was added. The selected skills were already installed.",
 
   // external sources page
   "sources.overline": "Catalog · external sources",
@@ -825,6 +828,9 @@ const ja: MessageCatalog = {
   "install.failedNext":
     "選択はそのまま残っています。通信の状態と取り込み元を確かめて、再試行してください。",
   "install.failedDetails": "エラーの詳細",
+  "install.justImported": "今回追加",
+  "install.nothingNew":
+    "新しく追加したスキルはありません。選んだスキルは導入済みでした。",
 
   "sources.overline": "カタログ · 外部ソース",
   "sources.checkAll": "すべて更新を確認",

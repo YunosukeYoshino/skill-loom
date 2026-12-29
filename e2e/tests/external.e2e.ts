@@ -20,6 +20,15 @@ const openSourcePage = async (
   await screen.getByRole("heading", "ext-one").waitFor();
 };
 
+const fetchCandidates = async (screen: Screen) => {
+  await screen.getByRole("button", "Add skills").tap();
+  const dialog = screen.getByRole("dialog", "Add skills");
+  await dialog
+    .getByRole("textbox", "Or enter owner/repo or a GitHub URL")
+    .fill(source);
+  await dialog.getByRole("button", "Fetch candidates").tap();
+};
+
 const pickExtThree = async (screen: Screen) => {
   await screen.getByRole("checkbox", "ext-three").check();
 };
@@ -27,12 +36,7 @@ const pickExtThree = async (screen: Screen) => {
 describe("external skills", () => {
   test("fetches candidates from Add skills", async ({ app, screen }) => {
     await app.open("/global");
-    await screen.getByRole("button", "Add skills").tap();
-    const dialog = screen.getByRole("dialog", "Add skills");
-    await dialog
-      .getByRole("textbox", "Or enter owner/repo or a GitHub URL")
-      .fill(source);
-    await dialog.getByRole("button", "Fetch candidates").tap();
+    await fetchCandidates(screen);
 
     await expect(
       screen.getByRole("heading", `Import external skills · ${source}`)
@@ -74,41 +78,80 @@ describe("external skills", () => {
 
     letSkillsCliSucceed();
     await failure.getByRole("button", "Retry").tap();
-    await expect
-      .poll(() => existsSync(join(sandbox, "active", "ext-three", "SKILL.md")))
-      .toBe(true);
+    await expect(
+      screen.getByText("Imported external skills: ext-three")
+    ).toBeVisible();
+    expect(existsSync(join(sandbox, "active", "ext-three", "SKILL.md"))).toBe(
+      true
+    );
   });
 
-  test("returns to global after a successful install", async ({
+  test("lands on the imported skill and refreshes the counts", async ({
     app,
-    browser,
     screen,
   }) => {
-    const global = await appJson(app.baseUrl, "/api/global?catalog=1");
-    await browser.route(
-      { method: "POST", url: "**/api/external/install" },
-      (route) =>
-        route.fulfill({
-          status: 200,
-          json: {
-            ...global,
-            message: {
-              code: "api.installedExternal",
-              params: { names: "ext-three", commitNote: "" },
-            },
-          },
-        })
-    );
+    letSkillsCliSucceed();
+    const { globalCounts } = await appJson(app.baseUrl, "/api/workbench");
+    const before = `${globalCounts.active} / ${globalCounts.total}`;
+    const after = `${globalCounts.active + 1} / ${globalCounts.total + 1}`;
+    await app.open("/global");
+    await expect(screen.getByText(before)).toBeVisible();
+    await fetchCandidates(screen);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install and add to global").tap();
+
+    await expect(screen.getByRole("heading", "ext-three")).toBeVisible();
+    await expect(
+      screen.getByText("Imported external skills: ext-three")
+    ).toBeVisible();
+    await expect(screen.getByText("Just imported")).toBeVisible();
+    await expect(screen.getByText(after)).toBeVisible();
+    await expect(
+      screen.getByRole("region", "Skill inspection (SkillSpector)")
+    ).toBeVisible();
+
+    await screen
+      .getByRole("navigation", "Sections")
+      .getByRole("link", "Global skills", { exact: false })
+      .tap();
+    await expect(
+      screen.getByText(`${globalCounts.active + 1} active`, { exact: false })
+    ).toBeVisible();
+    await expect(screen.getByText(after)).toBeVisible();
+  });
+
+  test("names only the new skill when the selection was partly installed", async ({
+    app,
+    screen,
+  }) => {
+    letSkillsCliSucceed();
     await app.open(previewPath);
+    await screen.getByRole("checkbox", "ext-one").check();
     await pickExtThree(screen);
     await screen.getByRole("button", "Install and add to global").tap();
 
     await expect(
       screen.getByText("Imported external skills: ext-three")
     ).toBeVisible();
+    expect(await screen.getByText("Just imported").count()).toBe(1);
+    expect(existsSync(join(sandbox, "active", "ext-one", "SKILL.md"))).toBe(
+      true
+    );
+  });
+
+  test("says that nothing is new when the selection was installed", async ({
+    app,
+    screen,
+  }) => {
+    letSkillsCliSucceed();
+    await app.open(previewPath);
+    await screen.getByRole("checkbox", "ext-one").check();
+    await screen.getByRole("button", "Install and add to global").tap();
+
     await expect(
-      screen.getByRole("textbox", "Source for external skills")
+      screen.getByText("Nothing new was added.", { exact: false })
     ).toBeVisible();
+    await expect(screen.getByText("Just imported")).not.toBeVisible();
   });
 
   test("adds a candidate to a deck without installing", async ({
@@ -184,6 +227,22 @@ describe("external sources", () => {
     await expect(
       screen.getByRole("checkbox", "All global on (1/2)")
     ).not.toBeChecked();
+  });
+
+  test("installs an available skill from the source page", async ({
+    app,
+    screen,
+  }) => {
+    letSkillsCliSucceed();
+    const { globalCounts } = await appJson(app.baseUrl, "/api/workbench");
+    await openSourcePage(app, screen);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install selected").tap();
+
+    await expect(screen.getByText("Just imported")).toBeVisible();
+    await expect(
+      screen.getByText(`${globalCounts.active + 1} / ${globalCounts.total + 1}`)
+    ).toBeVisible();
   });
 
   test("turns a source skill off globally", async ({ app, screen }) => {

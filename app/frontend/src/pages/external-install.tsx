@@ -1,16 +1,129 @@
-import type { UseMutationResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ApiError } from "@/api/client";
-import { errMessage } from "@/api/messages";
-import { Button } from "@/components/ui";
+import type {
+  ApiMessage,
+  ApiNotice,
+  ExternalPreviewPayload,
+  InstalledExternal,
+} from "@shared/api-types";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ApiError, api } from "@/api/client";
+import { errMessage, renderApiMessage } from "@/api/messages";
+import { Button, Message } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 
-export type ExternalInstallRequest = { skills: string[]; replace?: string[] };
+type ExternalInstallRequest = { skills: string[]; replace?: string[] };
 
-type ExternalInstall = Pick<
-  UseMutationResult<unknown, Error, ExternalInstallRequest>,
-  "error" | "variables" | "mutate"
->;
+type ExternalImport = {
+  added: string[];
+  commitNote: string;
+  notices: ApiNotice[];
+};
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    externalImport?: ExternalImport;
+  }
+}
+
+function externalImport(message: ApiMessage, added: string[]): ExternalImport {
+  const notices = [message]
+    .flat()
+    .filter((notice) => typeof notice !== "string");
+  const installed = notices.find(({ code }) => code === "api.installedGlobal");
+  return {
+    added,
+    commitNote: String(installed?.params?.commitNote ?? ""),
+    notices: notices.filter((notice) => notice !== installed),
+  };
+}
+
+export function useExternalInstall({
+  source,
+  deck,
+  preview = { source, rows: [] },
+}: {
+  source: string;
+  deck: string;
+  preview?: Pick<ExternalPreviewPayload, "source" | "rows">;
+}) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const installed = new Set(
+    preview.rows.filter((row) => row.state !== "missing").map((row) => row.name)
+  );
+  const refreshInventory = () => {
+    for (const queryKey of [
+      ["workbench"],
+      ["global"],
+      ["external-sources"],
+      ["external-source"],
+    ])
+      void qc.invalidateQueries({ queryKey });
+    void qc.invalidateQueries({
+      queryKey: ["external-preview"],
+      refetchType: "none",
+    });
+  };
+  return useMutation({
+    mutationFn: ({ skills, replace }: ExternalInstallRequest) =>
+      api.installExternal(source, skills, deck, replace),
+    onSuccess: (data, { skills, replace = [] }) => {
+      refreshInventory();
+      if (deck) {
+        qc.setQueryData(["project-deck", deck, true], data);
+        void navigate({
+          to: "/project-decks/$deckName",
+          params: { deckName: deck },
+          search: { catalog: true },
+        });
+        return;
+      }
+      void navigate({
+        to: "/external-sources/$source",
+        params: { source: preview.source },
+        state: {
+          externalImport: externalImport(
+            data.message,
+            skills.filter(
+              (name) => replace.includes(name) || !installed.has(name)
+            )
+          ),
+        },
+        replace: window.location.pathname.startsWith("/external-sources/"),
+      });
+    },
+    onError: refreshInventory,
+  });
+}
+
+type ExternalInstall = ReturnType<typeof useExternalInstall>;
+
+export function ImportedNotice({
+  imported,
+  installed,
+}: {
+  imported: ExternalImport;
+  installed: InstalledExternal[];
+}) {
+  const t = useT();
+  const present = installed
+    .map((skill) => skill.name)
+    .filter((name) => imported.added.includes(name));
+  if (imported.added.length && !present.length) return null;
+  const summary = present.length
+    ? t("api.installedExternal", {
+        names: present.join(", "),
+        commitNote: imported.commitNote,
+      })
+    : t("install.nothingNew") + imported.commitNote;
+  return (
+    <Message
+      text={[summary, renderApiMessage(t, imported.notices)]
+        .filter(Boolean)
+        .join(" / ")}
+    />
+  );
+}
 
 const isRefusedRequest = (error: Error) =>
   error instanceof ApiError && error.status < 500;
