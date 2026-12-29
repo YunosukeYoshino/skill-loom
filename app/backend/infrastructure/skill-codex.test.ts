@@ -7,6 +7,7 @@ import {
   realpathSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,8 +148,7 @@ beforeEach(() => {
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.shutdown()));
   await shutdownAllSkillCodexSessions();
-  const result = Bun.spawnSync(["/usr/bin/trash", root]);
-  expect(result.exitCode).toBe(0);
+  rmSync(root, { recursive: true, force: true });
 });
 
 function session(scenario: Record<string, unknown> = {}) {

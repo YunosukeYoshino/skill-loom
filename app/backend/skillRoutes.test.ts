@@ -9,6 +9,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,8 +94,7 @@ afterEach(() => {
     else process.env[key] = value;
   }
   previous.clear();
-  // 一時 Catalog だけをゴミ箱へ回収する。
-  Bun.spawnSync(["/usr/bin/trash", root]);
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("HTTP で正本と付属ファイルを閲覧でき、利用環境は変更しない", async () => {

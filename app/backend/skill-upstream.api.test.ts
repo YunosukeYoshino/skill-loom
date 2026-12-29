@@ -8,6 +8,7 @@ import {
   renameSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -158,7 +159,7 @@ afterEach(() => {
     else process.env[key] = previous;
   }
   previousEnv.clear();
-  Bun.spawnSync(["/usr/bin/trash", sandbox], { stderr: "pipe" });
+  rmSync(sandbox, { recursive: true, force: true });
 });
 
 describe("skill upstream HTTP seam (local Git, isolated Catalog)", () => {

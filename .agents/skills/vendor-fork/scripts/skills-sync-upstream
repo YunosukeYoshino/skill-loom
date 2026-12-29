@@ -58,19 +58,15 @@ sync_upstream_skill() {
     local tmp_home
     tmp_home=$(mktemp -d)
 
-    if ! HOME="$tmp_home" skills_cli add "$source" --skill "$skill_name" -g -y >/dev/null; then
-        "$TRASH_BIN" "$tmp_home"
-        return 1
-    fi
-
-    if [ ! -d "$tmp_home/.agents/skills/$skill_name" ]; then
-        "$TRASH_BIN" "$tmp_home"
+    if ! skills_cli_in_home "$tmp_home" add "$source" --skill "$skill_name" -g -y >/dev/null ||
+        [ ! -d "$tmp_home/.agents/skills/$skill_name" ]; then
+        rm -rf -- "$tmp_home"
         return 1
     fi
 
     [ ! -e "$upstream" ] || "$TRASH_BIN" "$upstream"
     cp -R "$tmp_home/.agents/skills/$skill_name" "$upstream"
-    "$TRASH_BIN" "$tmp_home"
+    rm -rf -- "$tmp_home"
     return 0
 }
 
