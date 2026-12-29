@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
@@ -16,6 +16,16 @@ const registerByPath = async (
   await screen.getByRole("textbox", "Project name").fill(name);
   await screen.getByRole("button", "Register").tap();
 };
+
+const include = (screen: Screen, skill: string) =>
+  screen.getByRole("checkbox", `Include ${skill} in this project`).check();
+
+const manifestSkills = () =>
+  Object.keys(
+    JSON.parse(
+      readFileSync(join(demoPath, ".agents", "skill-loom.json"), "utf8")
+    ).skills
+  ).sort();
 
 describe("projects", () => {
   test.beforeEach(async ({ app, screen }) => {
@@ -146,4 +156,48 @@ describe("projects in a small window", () => {
       )
       .toBe("inside");
   });
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 600 },
+    { width: 1100, height: 600 },
+  ])
+    test(`shows the whole Apply changes button at ${size.width}x${size.height}`, async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      writeFileSync(
+        join(sandbox, "catalog", "skills", "dev", "alpha", "SKILL.md"),
+        `---\nname: alpha\ndescription: ${"Use this skill to review code with care. ".repeat(12)}\n---\n\n# alpha\n`
+      );
+      await browser.setViewport(size);
+      await app.open("/projects");
+      await registerByPath(screen, "demo");
+      for (const skill of ["alpha", "beta", "delta", "gamma"])
+        await include(screen, skill);
+      await expect(screen.getByText("4 add · 0 remove")).toBeVisible();
+
+      expect(
+        await browser.evaluate(() => {
+          const button = [...document.querySelectorAll("button")].find(
+            (element) => element.textContent === "Apply changes"
+          );
+          if (!button) return "missing";
+          if (window.innerWidth <= 1200)
+            button.scrollIntoView({ block: "nearest" });
+          const box = button.getBoundingClientRect();
+          const reachable = [box.top + 2, box.bottom - 2].every((y) =>
+            button.contains(
+              document.elementFromPoint(box.left + box.width / 2, y)
+            )
+          );
+          return reachable ? "whole" : "cut off";
+        })
+      ).toBe("whole");
+      await screen.getByRole("button", "Apply changes").tap();
+      await expect
+        .poll(manifestSkills)
+        .toEqual(["alpha", "beta", "delta", "gamma"]);
+    });
 });
