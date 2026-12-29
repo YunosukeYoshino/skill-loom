@@ -64,7 +64,7 @@ bun "$ENGINE_ROOT/.agents/skills/check-vendor-updates/scripts/check-vendor-updat
 
 ### Step 5: 未管理スキルの棚卸し（source 付き）
 
-Step 4 と同じ出力の「未管理スキル」セクションを使う。インストール済みだが `skills.lock.json` にも `.skills-ignore.json` にも含まれないスキルを、`~/.agents/.skill-lock.json` から引いた source 付きで検出する。
+Step 4 と同じ出力の「未管理スキル」セクションを使う。インストール済みだが `skills.lock.json` にも `.skills-ignore.json` にも含まれないスキルを、skills CLI の lock（`XDG_STATE_HOME` があれば `$XDG_STATE_HOME/skills/.skill-lock.json`、なければ `~/.agents/.skill-lock.json`）から引いた source 付きで検出する。
 
 完了基準: 未管理スキルごとに source 付きの一覧、または「未管理スキルはありません」が出力されていること。
 

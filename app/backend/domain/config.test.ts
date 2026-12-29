@@ -29,16 +29,19 @@ const SANDBOX_VARS = [
   ["MY_SKILLS_PROJECT_DECKS_DIR", config.projectDecksDir],
 ] as const;
 
-const touched: string[] = [];
+const savedEnv = new Map<string, string | undefined>();
 
-function setEnv(name: string, value: string): void {
-  touched.push(name);
-  process.env[name] = value;
+function setEnv(name: string, value: string | undefined): void {
+  if (!savedEnv.has(name)) savedEnv.set(name, process.env[name]);
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }
 
 afterEach(() => {
-  for (const name of touched) delete process.env[name];
-  touched.length = 0;
+  for (const [name, value] of savedEnv)
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  savedEnv.clear();
 });
 
 describe("サンドボックス差し替え", () => {
@@ -50,7 +53,8 @@ describe("サンドボックス差し替え", () => {
   });
 
   test("差し替えないとホーム配下を指す（テストが偽陽性でないことの確認）", () => {
-    for (const [name] of SANDBOX_VARS) delete process.env[name];
+    for (const [name] of SANDBOX_VARS) setEnv(name, undefined);
+    setEnv("XDG_STATE_HOME", undefined);
 
     const home = homedir();
     expect(config.activeDir()).toBe(join(home, ".agents", "skills"));
@@ -63,6 +67,25 @@ describe("サンドボックス差し替え", () => {
     expect(config.globalLockFile()).toBe(
       join(home, ".agents", ".skill-lock.json")
     );
+  });
+
+  test("CLI の lock は skills CLI と同じ規則で XDG_STATE_HOME の下を指す", () => {
+    setEnv("MY_SKILLS_GLOBAL_LOCK_FILE", undefined);
+    setEnv("XDG_STATE_HOME", "/tmp/sandbox/state");
+    expect(config.globalLockFile()).toBe(
+      "/tmp/sandbox/state/skills/.skill-lock.json"
+    );
+
+    setEnv("XDG_STATE_HOME", "");
+    expect(config.globalLockFile()).toBe(
+      join(homedir(), ".agents", ".skill-lock.json")
+    );
+  });
+
+  test("CLI の lock の差し替えは XDG_STATE_HOME より優先する", () => {
+    setEnv("XDG_STATE_HOME", "/tmp/sandbox/state");
+    setEnv("MY_SKILLS_GLOBAL_LOCK_FILE", "/tmp/sandbox/cli-lock.json");
+    expect(config.globalLockFile()).toBe("/tmp/sandbox/cli-lock.json");
   });
 
   test("空文字は未設定として扱う", () => {

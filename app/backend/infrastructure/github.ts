@@ -5,7 +5,7 @@
  * テストは `MY_SKILLS_EXTERNAL_CANDIDATES_FILE` で候補一覧を差し替えて素通りさせる。
  *
  * 更新判定は 2 段構え:
- *  1. skills CLI の lock（`~/.agents/.skill-lock.json`）に folder hash があれば、
+ *  1. skills CLI の lock（`globalLockFile()`）に folder hash があれば、
  *     GitHub の git tree SHA と突き合わせる。CLI 自身の判定と完全に同じ土俵に乗る。
  *  2. lock に情報が無ければ SKILL.md の内容ハッシュを比較する。
  *

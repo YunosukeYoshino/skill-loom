@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { globalLockFile } from "../../../../app/backend/domain/config";
 
 function readJson(filePath: string): Record<string, unknown> | null {
   try {
@@ -136,7 +137,7 @@ function main(): void {
     .filter((n) => !managed.has(n) && !ignored.has(n))
     .sort();
 
-  const globalLockObj = readJson(`${os.homedir()}/.agents/.skill-lock.json`);
+  const globalLockObj = readJson(globalLockFile());
   const globalSkills =
     (globalLockObj?.skills as
       | Record<string, { source?: unknown }>

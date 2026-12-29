@@ -8,8 +8,8 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import process from "node:process";
+import { globalLockFile } from "../../../../app/backend/domain/config";
 
 function readJson(path: string): unknown {
   return JSON.parse(fs.readFileSync(path, "utf-8"));
@@ -24,8 +24,7 @@ function externalSource(lockFile: string, skillName: string): string {
 }
 
 function globalSource(skillName: string): string {
-  const lockPath = `${os.homedir()}/.agents/.skill-lock.json`;
-  const lock = readJson(lockPath) as {
+  const lock = readJson(globalLockFile()) as {
     skills?: Record<string, { source?: unknown }>;
   };
   const source = lock.skills?.[skillName]?.source;
