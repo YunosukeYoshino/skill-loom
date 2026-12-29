@@ -22,7 +22,11 @@ const INHERITED_ENV_WITH_HOME = /\.\.\.\(?process\.env\b[^}]*\bHOME:[^}]*/g;
 
 // Sets the state home that a --dry-run script reads, and writes nothing:
 // https://github.com/YunosukeYoshino/skill-loom/pull/92
-const READS_STATE_HOME = "tests/management-skills.test.ts";
+const READ_ONLY_ENV = {
+  path: "tests/management-skills.test.ts",
+  source:
+    '...process.env, HOME: home, MY_SKILLS_CATALOG_DIR: root, MY_SKILLS_GLOBAL_LOCK_FILE: "", XDG_STATE_HOME: stateHome,',
+};
 
 const RULES: Rule[] = [
   {
@@ -45,7 +49,9 @@ const RULES: Rule[] = [
     name: "a test does not replace HOME alone in an inherited environment",
     finds: (source, path) =>
       (source.match(INHERITED_ENV_WITH_HOME) ?? []).some(
-        (env) => path !== READS_STATE_HOME || !env.includes("XDG_STATE_HOME:")
+        (env) =>
+          path !== READ_ONLY_ENV.path ||
+          env.replace(/\s+/g, " ").trim() !== READ_ONLY_ENV.source
       ),
     allowedIn: [],
     instead:
@@ -88,6 +94,16 @@ describe("code that means to stay out of the user's real home", () => {
     expect(
       testHome!("env: { ...process.env, HOME: home, XDG_STATE_HOME: s }")
     ).toBe(true);
+  });
+
+  test("only the one read-only environment is exempt, and only in its own file", () => {
+    const replacesHome = RULES[2]!.finds;
+    const { path, source } = READ_ONLY_ENV;
+    expect(replacesHome(`env: { ${source} }`, path)).toBe(false);
+    expect(replacesHome(`env: { ${source} }`, "other.test.ts")).toBe(true);
+    expect(replacesHome(`env: { ${source} MY_SKILLS_ADD_BIN: b }`, path)).toBe(
+      true
+    );
   });
 
   test("the e2e server starts with every home variable unset or in its sandbox", () => {
