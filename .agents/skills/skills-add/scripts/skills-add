@@ -120,15 +120,42 @@ plan_skill() {
 # --- Temp files ---
 TREE_FILE=$(mktemp)
 PLANNED=()
+UNSETTLED_NAMES=()
+UNSETTLED_FILES=()
+
+is_placed() {
+    local base
+    for base in "$ACTIVE_DIR" "$ARCHIVE_DIR"; do
+        if [ -e "$base/$1" ] || [ -L "$base/$1" ]; then return 0; fi
+    done
+    return 1
+}
+
+discard_unsettled() {
+    local args=() name
+    for name in ${UNSETTLED_NAMES[@]+"${UNSETTLED_NAMES[@]}"}; do args+=(--unregister "$name"); done
+    for name in ${UNSETTLED_FILES[@]+"${UNSETTLED_FILES[@]}"}; do args+=(--discard "$name"); done
+    [ "${#args[@]}" -gt 0 ] || return 0
+    MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" MY_SKILLS_CATALOG_EXPLICIT=1 \
+        MY_SKILLS_ACTIVE_DIR="$ACTIVE_DIR" MY_SKILLS_ARCHIVE_DIR="$ARCHIVE_DIR" \
+        MY_SKILLS_CLAUDE_SKILLS_DIR="$CLAUDE_DIR" MY_SKILLS_GEMINI_SKILLS_DIR="$GEMINI_DIR" \
+        bun "$DIR/discard-incomplete-skills.ts" "$LOCK_FILE" "${args[@]}" ||
+        echo "Warning: the incomplete install was not fully removed" >&2
+}
 
 finish() {
     local status=$?
     rm -f "$TREE_FILE"
-    if [ "${#PLANNED[@]}" -gt 0 ] && [ "${MY_SKILLS_INSPECTION:-}" != "caller" ]; then
+    discard_unsettled
+    local kept=() name
+    for name in ${PLANNED[@]+"${PLANNED[@]}"}; do
+        [[ " ${UNSETTLED_FILES[*]-} " == *" $name "* ]] || kept+=("$name")
+    done
+    if [ "${#kept[@]}" -gt 0 ] && [ "${MY_SKILLS_INSPECTION:-}" != "caller" ]; then
         echo ""
         echo "=== Inspecting installed skills ==="
-        "$ENGINE_ROOT/skill-loom" --catalog-dir "$CATALOG_ROOT" external inspect "${PLANNED[@]}" ||
-            echo "Warning: the inspection did not run: ${PLANNED[*]}" >&2
+        "$ENGINE_ROOT/skill-loom" --catalog-dir "$CATALOG_ROOT" external inspect "${kept[@]}" ||
+            echo "Warning: the inspection did not run: ${kept[*]}" >&2
     fi
     exit "$status"
 }
@@ -189,7 +216,9 @@ for skill in "${PLANNED[@]}"; do
         continue
     fi
     SKILL_ARGS+=(--skill "$skill")
+    is_placed "$skill" || UNSETTLED_FILES+=("$skill")
 done
+UNSETTLED_NAMES=("${PLANNED[@]}")
 if [ "${#SKILL_ARGS[@]}" -gt 0 ]; then
     skills_cli add "$OWNER_REPO" "${SKILL_ARGS[@]}" -g -a claude-code -a codex -a antigravity -y
 fi
@@ -201,11 +230,13 @@ echo ""
 echo "=== Registering in skills.lock.json ==="
 
 REGISTERED_NAMES=()
+NOT_INSTALLED=()
 for i in "${!PLANNED[@]}"; do
     skill_name="${PLANNED[$i]}"
     upstream_name="${PLANNED_UPSTREAM[$i]}"
     if [ ! -f "$ACTIVE_DIR/$skill_name/SKILL.md" ]; then
         echo "  Warning: $skill_name was not installed; not registering"
+        if [[ " ${UNSETTLED_FILES[*]-} " == *" $skill_name "* ]]; then NOT_INSTALLED+=("$skill_name"); fi
         continue
     fi
     SKILL_PATH=""
@@ -225,6 +256,8 @@ for i in "${!PLANNED[@]}"; do
     bun "$DIR/register-skill-lock.ts" "$LOCK_FILE" "$skill_name" "$OWNER_REPO" "$SOURCE_URL" "$SKILL_PATH" ${upstream_name:+"$upstream_name"}
     REGISTERED_NAMES+=("$skill_name")
 done
+UNSETTLED_NAMES=()
+UNSETTLED_FILES=(${NOT_INSTALLED[@]+"${NOT_INSTALLED[@]}"})
 
 if [ "${#REGISTERED_NAMES[@]}" -eq 0 ]; then
     echo ""

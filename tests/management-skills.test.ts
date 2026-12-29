@@ -50,6 +50,7 @@ const SKILLS_ADD_SCRIPTS = [
   ".agents/skills/skills-add/scripts/resolve-skill-path.ts",
   ".agents/skills/skills-add/scripts/register-skill-lock.ts",
   ".agents/skills/skills-add/scripts/update-inventory-lock.ts",
+  ".agents/skills/skills-add/scripts/discard-incomplete-skills.ts",
   ".agents/skills/skills-add/scripts/lock-check.ts",
   ".agents/skills/skills-add/scripts/plan-candidates.ts",
   ".agents/skills/skills-add/scripts/run-skills-cli.sh",
@@ -669,7 +670,16 @@ printf -- '---\\nname: alpha\\n---\\nincoming\\n' > "$MY_SKILLS_ACTIVE_DIR/alpha
 `
     );
     fs.chmodSync(stub, 0o755);
+    const trash = path.join(root, "trash");
+    fs.mkdirSync(trash);
+    const trashStub = path.join(bin, "trash");
+    fs.writeFileSync(
+      trashStub,
+      `#!/bin/sh\nmv "$1" "$(mktemp -d '${trash}/XXXXXX')"\n`,
+      { mode: 0o755 }
+    );
     const env = isolatedHomeEnv(home, {
+      MY_SKILLS_TRASH_BIN: trashStub,
       MY_SKILLS_ACTIVE_DIR: active,
       MY_SKILLS_CATALOG_DIR: catalog,
       MY_SKILLS_CLAUDE_SKILLS_DIR: path.join(home, ".claude/skills"),
@@ -695,8 +705,183 @@ printf -- '---\\nname: alpha\\n---\\nincoming\\n' > "$MY_SKILLS_ACTIVE_DIR/alpha
         ["Owner/repo", "--no-commit"],
         { env }
       );
-    return { root, active, catalog, stub, run, runUnfiltered };
+    return { root, home, active, catalog, stub, env, run, runUnfiltered };
   }
+
+  type Fixture = ReturnType<typeof fixture>;
+
+  const PLACE = `place() {
+  mkdir -p "$MY_SKILLS_ACTIVE_DIR/$1"
+  printf -- '---\\nname: %s\\n---\\nincoming\\n' "$1" > "$MY_SKILLS_ACTIVE_DIR/$1/SKILL.md"
+  for agent in "$MY_SKILLS_CLAUDE_SKILLS_DIR" "$MY_SKILLS_GEMINI_SKILLS_DIR"; do
+    ln -s "$MY_SKILLS_ACTIVE_DIR/$1" "$agent/$1"
+  done
+  bun -e '
+    const fs = require("node:fs");
+    const [file, name] = process.argv.slice(1);
+    const lock = JSON.parse(fs.readFileSync(file, "utf8"));
+    lock.skills[name] = { source: "owner/repo" };
+    fs.writeFileSync(file, JSON.stringify(lock));
+  ' "$MY_SKILLS_GLOBAL_LOCK_FILE" "$1"
+}
+start() {
+  mkdir -p "$MY_SKILLS_ACTIVE_DIR/$1/references"
+  printf 'partial' > "$MY_SKILLS_ACTIVE_DIR/$1/references/notes.md"
+  ln -s "$MY_SKILLS_ACTIVE_DIR/$1" "$MY_SKILLS_CLAUDE_SKILLS_DIR/$1"
+}`;
+
+  function installer(f: Fixture, body: string): void {
+    fs.writeFileSync(f.stub, `#!/bin/bash\nset -eu\n${PLACE}\n${body}\n`);
+  }
+
+  function withInstalledSkills(): Fixture {
+    const f = fixture();
+    const agentDirs = [
+      f.env.MY_SKILLS_CLAUDE_SKILLS_DIR ?? "",
+      f.env.MY_SKILLS_GEMINI_SKILLS_DIR ?? "",
+    ];
+    for (const dir of agentDirs) fs.mkdirSync(dir, { recursive: true });
+    for (const name of ["registered", "unregistered"]) {
+      const dir = path.join(f.active, name);
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "SKILL.md"), `${name} original\n`);
+      for (const agentDir of agentDirs)
+        fs.symlinkSync(path.relative(agentDir, dir), path.join(agentDir, name));
+    }
+    fs.writeFileSync(
+      f.env.MY_SKILLS_GLOBAL_LOCK_FILE ?? "",
+      JSON.stringify({
+        skills: {
+          registered: { source: "owner/repo" },
+          unregistered: { source: "owner/repo" },
+        },
+      })
+    );
+    fs.writeFileSync(
+      path.join(f.catalog, "skills.lock.json"),
+      JSON.stringify({
+        version: 1,
+        custom: { repo: "owner/catalog", skills: {} },
+        vendor: {},
+        external: { registered: { source: "owner/repo" } },
+      })
+    );
+    return f;
+  }
+
+  function placement(f: Fixture): Record<string, unknown> {
+    const files: Record<string, unknown> = {};
+    const visit = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        const key = path.relative(f.root, file);
+        if (entry.isSymbolicLink()) files[key] = fs.readlinkSync(file);
+        else if (entry.isDirectory()) {
+          files[key] = "directory";
+          visit(file);
+        } else {
+          const text = fs.readFileSync(file, "utf8");
+          files[key] = file.endsWith(".json") ? JSON.parse(text) : text;
+        }
+      }
+    };
+    for (const dir of [".agents", ".claude", ".gemini"])
+      visit(path.join(f.home, dir));
+    visit(f.catalog);
+    return files;
+  }
+
+  const ALL_SKILLS = ["registered", "unregistered", "alpha", "beta"].flatMap(
+    (name) => ["--skill", name]
+  );
+
+  function addAll(f: Fixture, timeout?: number) {
+    const result = Bun.spawnSync(
+      [
+        "bash",
+        path.join(SKILLS_ADD_DIR, "skills-add"),
+        "Owner/repo",
+        ...ALL_SKILLS,
+        "--no-commit",
+      ],
+      { cwd: REPO_ROOT, env: { ...f.env, MISE_YES: "1" }, timeout }
+    );
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    };
+  }
+
+  function expectRetryInstallsEverything(f: Fixture): void {
+    installer(f, "place alpha\nplace beta");
+    const retried = addAll(f);
+    expect(retried.exitCode).toBe(0);
+    expect(retried.stdout).toContain(
+      "=== Done: registered unregistered, alpha, beta (--no-commit, commit skipped) ==="
+    );
+  }
+
+  test.each([
+    ["before writing anything", "exit 7", 7],
+    ["partway through the second skill", "place alpha\nstart beta\nexit 7", 7],
+    ["with only a folder that has no SKILL.md", "start alpha\nexit 7", 7],
+    ["after placing every skill", "place alpha\nplace beta\nexit 7", 7],
+  ])(
+    "an install that fails %s leaves only what was there before",
+    (_, body, exitCode) => {
+      const f = withInstalledSkills();
+      const before = placement(f);
+      installer(f, body);
+      expect(addAll(f).exitCode).toBe(exitCode);
+      expect(placement(f)).toEqual(before);
+      expectRetryInstallsEverything(f);
+    },
+    60_000
+  );
+
+  test("an interrupted install leaves only what was there before", () => {
+    const f = withInstalledSkills();
+    const before = placement(f);
+    installer(f, "place alpha\nstart beta\nexec sleep 8");
+    expect(addAll(f, 5_000).exitCode).not.toBe(0);
+    expect(placement(f)).toEqual(before);
+    expectRetryInstallsEverything(f);
+  }, 60_000);
+
+  test("a registration that fails on the second skill leaves only what was there before", () => {
+    const f = withInstalledSkills();
+    const before = placement(f);
+    const bun = path.join(f.root, "bin/bun");
+    fs.writeFileSync(
+      bun,
+      `#!/bin/bash
+case "$*" in *register-skill-lock.ts*" beta "*) exit 9 ;; esac
+exec '${process.execPath}' "$@"
+`,
+      { mode: 0o755 }
+    );
+    installer(f, "place alpha\nplace beta");
+    const added = addAll(f);
+    fs.unlinkSync(bun);
+    expect(added.exitCode).toBe(9);
+    expect(placement(f)).toEqual(before);
+    expectRetryInstallsEverything(f);
+  }, 60_000);
+
+  test("a skill the CLI left without SKILL.md is not kept when the rest succeed", () => {
+    const f = withInstalledSkills();
+    installer(f, "place alpha\nstart beta");
+    const added = addAll(f);
+    expect(added.exitCode).toBe(0);
+    expect(added.stdout).toContain(
+      "Warning: beta was not installed; not registering"
+    );
+    expect(Object.keys(placement(f)).filter((key) => /beta/.test(key))).toEqual(
+      []
+    );
+    expect(fs.existsSync(path.join(f.active, "alpha/SKILL.md"))).toBe(true);
+  }, 60_000);
 
   test("an unfiltered new install keeps the upstream name", () => {
     const f = fixture();
