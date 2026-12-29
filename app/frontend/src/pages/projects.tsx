@@ -6,6 +6,7 @@ import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import "@/styles/projects.css";
 import type { Project, ProjectPreview } from "@shared/project-types";
+import { useDeckSync } from "./project-deck-sync";
 import {
   applyProjectSkillSelection,
   ProjectSkillPicker,
@@ -168,12 +169,12 @@ export function ProjectsPage() {
       skill,
       revision,
     }: {
-      action: "install" | "update" | "remove" | "sync" | "preview";
+      action: "install" | "update" | "remove" | "preview";
       skill?: string;
       revision?: string;
     }) =>
-      action === "sync" || action === "preview"
-        ? api.syncProject(selected, force, action === "preview", revision)
+      action === "preview"
+        ? api.syncProject(selected, force, true)
         : api.projectSkill(
             selected,
             skill!,
@@ -181,10 +182,16 @@ export function ProjectsPage() {
             Boolean(revision),
             revision
           ),
+    onMutate: () => deckSync.reset(),
     onSuccess: (data) => {
       setReview(null);
       qc.setQueryData(["project", selected], data);
     },
+  });
+  const deckSync = useDeckSync({
+    project: selected,
+    force,
+    onSynced: () => setReview(null),
   });
   const skillSelection = useMutation({
     mutationFn: (selection: ProjectSkillSelection) =>
@@ -229,12 +236,14 @@ export function ProjectsPage() {
     setReview(null);
     setImported("");
     change.reset();
+    deckSync.reset();
     preview.reset();
     importSkill.reset();
     unregister.reset();
   }
   const error =
     change.error ||
+    deckSync.error ||
     preview.error ||
     importSkill.error ||
     unregister.error ||
@@ -242,6 +251,7 @@ export function ProjectsPage() {
     status.error;
   const busy =
     change.isPending ||
+    deckSync.isPending ||
     skillSelection.isPending ||
     unregister.isPending ||
     registration.isPending ||
@@ -550,12 +560,10 @@ export function ProjectsPage() {
                           ) &&
                           !status.data.review)
                       }
-                      onClick={() =>
-                        change.mutate({
-                          action: "sync",
-                          revision: status.data?.review?.revision,
-                        })
-                      }
+                      onClick={() => {
+                        change.reset();
+                        deckSync.mutate(status.data.review?.revision);
+                      }}
                     >
                       {force
                         ? l(

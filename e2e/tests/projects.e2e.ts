@@ -9,11 +9,14 @@ const demoPath = join(sandbox, "repos", "demo");
 const registerByPath = async (
   screen: Screen,
   name: string,
-  path = demoPath
+  path = demoPath,
+  deck?: string
 ) => {
   await screen.getByRole("button", "Enter path manually").tap();
   await screen.getByRole("textbox", "Absolute folder path").fill(path);
   await screen.getByRole("textbox", "Project name").fill(name);
+  if (deck)
+    await screen.getByRole("combobox", "Deck (optional)").selectOption(deck);
   await screen.getByRole("button", "Register").tap();
 };
 
@@ -26,6 +29,9 @@ const manifestSkills = () =>
       readFileSync(join(demoPath, ".agents", "skill-loom.json"), "utf8")
     ).skills
   ).sort();
+
+const hasSkill = (skill: string) =>
+  existsSync(join(demoPath, ".agents", "skills", skill, "SKILL.md"));
 
 describe("projects", () => {
   test.beforeEach(async ({ app, screen }) => {
@@ -200,4 +206,57 @@ describe("projects in a small window", () => {
         .poll(manifestSkills)
         .toEqual(["alpha", "beta", "delta", "gamma"]);
     });
+});
+
+describe("project deck sync", () => {
+  test.beforeEach(async ({ app, screen }) => {
+    await app.open("/projects");
+    await registerByPath(screen, "demo", demoPath, "web");
+    await screen.getByRole("heading", "demo").waitFor();
+  });
+
+  const applyBeta = async (screen: Screen) => {
+    await include(screen, "beta");
+    await screen.getByRole("button", "Apply changes").tap();
+    await expect(screen.getByText("0 add · 0 remove")).toBeVisible();
+    await expect.poll(() => hasSkill("beta")).toBe(true);
+  };
+
+  test("syncs without asking when nothing is removed", async ({ screen }) => {
+    await screen.getByRole("button", "Sync deck").tap();
+
+    await expect.poll(() => hasSkill("alpha")).toBe(true);
+    await expect(screen.getByRole("dialog")).not.toBeVisible();
+    expect(manifestSkills()).toEqual(["alpha"]);
+  });
+
+  test("names the removed skills and removes them once confirmed", async ({
+    screen,
+  }) => {
+    await applyBeta(screen);
+    await screen.getByRole("button", "Sync deck").tap();
+    const dialog = screen.getByRole("dialog", "Sync demo with web?");
+    await expect(dialog.getByText("beta")).toBeVisible();
+    expect(hasSkill("beta")).toBe(true);
+    await dialog.getByRole("button", "Sync and remove").tap();
+
+    await expect.poll(() => hasSkill("beta")).toBe(false);
+    await expect.poll(manifestSkills).toEqual(["alpha"]);
+    expect(hasSkill("alpha")).toBe(true);
+  });
+
+  test("changes nothing when the sync is cancelled", async ({ screen }) => {
+    await applyBeta(screen);
+    const manifestFile = join(demoPath, ".agents", "skill-loom.json");
+    const manifestBefore = readFileSync(manifestFile, "utf8");
+    await screen.getByRole("button", "Sync deck").tap();
+    const dialog = screen.getByRole("dialog", "Sync demo with web?");
+    await dialog.getByRole("button", "Cancel").tap();
+
+    await expect(dialog).not.toBeVisible();
+    await expect(screen.getByRole("button", "Sync deck")).toBeEnabled();
+    expect(readFileSync(manifestFile, "utf8")).toBe(manifestBefore);
+    expect(hasSkill("beta")).toBe(true);
+    expect(hasSkill("alpha")).toBe(false);
+  });
 });
