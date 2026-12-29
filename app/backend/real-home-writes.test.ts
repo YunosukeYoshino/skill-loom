@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOME_OVERRIDES } from "../../tests/lib/isolated-home-env";
 
@@ -10,7 +11,7 @@ const SCRIPT = /(\.(ts|tsx|js|sh)|\/[^/.]+)$/;
 
 type Rule = {
   name: string;
-  finds: (source: string) => boolean;
+  finds: (source: string, path: string) => boolean;
   allowedIn: string[];
   instead: string;
 };
@@ -18,6 +19,10 @@ type Rule = {
 const TRASH_COMMAND = /\/usr\/bin\/trash|\[\s*["'`]trash["'`]/;
 const SHELL_HOME = /(^|[\s;(])HOME=/m;
 const INHERITED_ENV_WITH_HOME = /\.\.\.\(?process\.env\b[^}]*\bHOME:[^}]*/g;
+
+// Sets the state home that a --dry-run script reads, and writes nothing:
+// https://github.com/YunosukeYoshino/skill-loom/pull/92
+const READS_STATE_HOME = "tests/management-skills.test.ts";
 
 const RULES: Rule[] = [
   {
@@ -38,9 +43,9 @@ const RULES: Rule[] = [
   },
   {
     name: "a test does not replace HOME alone in an inherited environment",
-    finds: (source) =>
+    finds: (source, path) =>
       (source.match(INHERITED_ENV_WITH_HOME) ?? []).some(
-        (env) => !env.includes("XDG_STATE_HOME:")
+        (env) => path !== READS_STATE_HOME || !env.includes("XDG_STATE_HOME:")
       ),
     allowedIn: [],
     instead:
@@ -50,12 +55,12 @@ const RULES: Rule[] = [
 
 function trackedScripts(): string[] {
   const listed = Bun.spawnSync(
-    ["git", "ls-files", "app", "scripts", "tests", "e2e", ".agents"],
+    ["git", "ls-files", "-z", "app", "scripts", "tests", "e2e", ".agents"],
     { cwd: REPO_ROOT }
   );
   return listed.stdout
     .toString()
-    .split("\n")
+    .split("\0")
     .filter((path) => SCRIPT.test(path) && path !== SELF);
 }
 
@@ -64,13 +69,17 @@ describe("code that means to stay out of the user's real home", () => {
     const offenders = trackedScripts().filter(
       (path) =>
         !allowedIn.includes(path) &&
-        finds(readFileSync(join(REPO_ROOT, path), "utf8"))
+        finds(readFileSync(join(REPO_ROOT, path), "utf8"), path)
     );
     expect(offenders, instead).toEqual([]);
   });
 
   test("the rules recognise each way this has gone wrong", () => {
-    const [trash, shellHome, testHome] = RULES.map((rule) => rule.finds);
+    const [trash, shellHome, testHome] = RULES.map(
+      ({ finds }) =>
+        (source: string) =>
+          finds(source, "any.test.ts")
+    );
     expect(trash!('Bun.spawnSync(["/usr/bin/trash", root])')).toBe(true);
     expect(trash!('Bun.spawnSync(["trash", root])')).toBe(true);
     expect(shellHome!('if ! HOME="$tmp" skills_cli add; then')).toBe(true);
@@ -78,11 +87,33 @@ describe("code that means to stay out of the user's real home", () => {
     expect(testHome!("env: { ...process.env, A: b, HOME: home }")).toBe(true);
     expect(
       testHome!("env: { ...process.env, HOME: home, XDG_STATE_HOME: s }")
-    ).toBe(false);
+    ).toBe(true);
   });
 
-  test("the e2e server drops every variable that wins over HOME", () => {
-    const serve = readFileSync(join(REPO_ROOT, "e2e/serve.sh"), "utf8");
-    expect(HOME_OVERRIDES.filter((name) => !serve.includes(name))).toEqual([]);
+  test("the e2e server starts with every home variable unset or in its sandbox", () => {
+    const names = ["HOME", ...HOME_OVERRIDES];
+    const bin = mkdtempSync(join(tmpdir(), "e2e-serve-env-"));
+    try {
+      writeFileSync(join(bin, "bash"), "#!/bin/sh\n", { mode: 0o755 });
+      writeFileSync(join(bin, "bun"), "#!/bin/sh\nenv\n", { mode: 0o755 });
+      const served = Bun.spawnSync(["/bin/bash", "e2e/serve.sh", "0"], {
+        cwd: REPO_ROOT,
+        env: {
+          ...Object.fromEntries(names.map((name) => [name, "/user"])),
+          PATH: `${bin}:${process.env.PATH}`,
+        },
+      });
+      expect(served.exitCode).toBe(0);
+      const homes = served.stdout
+        .toString()
+        .split("\n")
+        .filter((line) => names.includes(line.split("=")[0]!));
+      expect(homes.length).toBeGreaterThan(0);
+      expect(
+        homes.filter((line) => !line.includes("/e2e/.e2e/sandbox/"))
+      ).toEqual([]);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 });
