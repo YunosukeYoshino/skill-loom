@@ -1528,7 +1528,7 @@ export function ExternalPreviewPage({
 
   if (!source)
     return (
-      <WorkbenchShell title={t("preview.title")} current="global">
+      <WorkbenchShell title={t("preview.title")} current="external-sources">
         <p className="m-0">{t("preview.noSource")}</p>
       </WorkbenchShell>
     );
@@ -1536,7 +1536,7 @@ export function ExternalPreviewPage({
   if (q.isError) {
     return (
       <PageError
-        current={deck ? `project:${deck}` : "global"}
+        current={deck ? `project:${deck}` : "external-sources"}
         message={errMessage(t, q.error) ?? ""}
       />
     );
@@ -1548,7 +1548,7 @@ export function ExternalPreviewPage({
     <WorkbenchShell
       title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
-      current={deck ? `project:${deck}` : "global"}
+      current={deck ? `project:${deck}` : "external-sources"}
       screen="sources"
       decks={data.decks}
       searchable

@@ -13,10 +13,15 @@ import { draftRows } from "./domain/drafts";
 import { externalSourceSummary } from "./domain/external";
 import { hermesProfileDirs } from "./domain/hermes";
 import { hermesProfileState } from "./domain/hermes-sync";
-import { globalTristateRows, type Lock } from "./domain/inventory";
+import {
+  globalCounts,
+  globalTristateRows,
+  type Lock,
+} from "./domain/inventory";
 
 export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
-  const rows = globalTristateRows(lock).flat();
+  const [mainRows, archivedRows] = globalTristateRows(lock);
+  const rows = [...mainRows, ...archivedRows];
   const sources = externalSourceSummary(lock);
   const hermesDirs = hermesProfileDirs();
   const profileState = hermesDirs.length ? hermesProfileState() : null;
@@ -55,7 +60,7 @@ export function workbenchMetadata(lock: Lock): WorkbenchMetadata {
           };
         })
       : [],
-    globalCount: rows.length,
+    globalCounts: globalCounts(mainRows, archivedRows),
     sourceCount: sources.length,
     draftCount: draftRows(lock).length,
     deckCounts: Object.fromEntries(

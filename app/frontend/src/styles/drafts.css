@@ -29,7 +29,7 @@
 .drafts-review-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
-  min-height: calc(100dvh - 200px);
+  min-height: calc(100dvh - 204px);
   border-top: 1px solid var(--border);
 }
 .drafts-review-list {

@@ -134,10 +134,9 @@ const en = {
   "tristate.off": "Off",
   "api.invalidJson": "Invalid JSON response ({status})",
   "api.unexpectedResponse": "Unexpected non-JSON response ({status})",
-  "projection.title": "Projection",
-  "projection.targets": "Agent targets",
-  "projection.visibleCounts":
-    "{active} active / {off} off / {archive} archived",
+  "projection.title": "Global projection",
+  "projection.activeSkills": "Active skills",
+  "projection.availability": "Available to local agents",
   "global.syncHelp": "Changes apply on Sync",
   "global.projectionStateHelp":
     "{state}. Actual links. Targets are shared; change the skill state and Sync to project.",
@@ -294,6 +293,7 @@ const en = {
   "deck.installation": "Installation",
   // nav / chrome
   "nav.aria": "Sections",
+  "nav.workspace": "Workspace",
   "nav.global": "Global skills",
   "nav.external": "External",
   "nav.drafts": "Drafts",
@@ -329,7 +329,6 @@ const en = {
   "common.updating": "Updating…",
   "common.noMatches": "No matching skills",
   "toast.dismiss": "Dismiss",
-  "projection.caption": "Runtime subset woven from Catalog {total}.",
 
   // error chrome
   "error.title": "Failed to load",
@@ -521,10 +520,9 @@ const ja: MessageCatalog = {
   "tristate.off": "無効",
   "api.invalidJson": "無効な JSON レスポンスです（{status}）",
   "api.unexpectedResponse": "JSON ではないレスポンスを受信しました（{status}）",
-  "projection.title": "投影",
-  "projection.targets": "エージェントへの投影先",
-  "projection.visibleCounts":
-    "有効 {active} 件 / 無効 {off} 件 / アーカイブ {archive} 件",
+  "projection.title": "グローバル投影",
+  "projection.activeSkills": "有効なスキル",
+  "projection.availability": "ローカルエージェントが利用可能",
   "global.syncHelp": "変更は「同期」で反映",
   "global.projectionStateHelp":
     "{state}。実際のリンク状態です。投影先は共有され、状態の変更は「同期」で反映します。",
@@ -682,6 +680,7 @@ const ja: MessageCatalog = {
   "deck.title": "{deck} デッキ",
   "deck.installation": "インストール",
   "nav.aria": "セクション",
+  "nav.workspace": "ワークスペース",
   "nav.global": "グローバルスキル",
   "nav.external": "外部ソース",
   "nav.drafts": "下書き",
@@ -716,7 +715,6 @@ const ja: MessageCatalog = {
   "common.updating": "更新中…",
   "common.noMatches": "一致するスキルがありません",
   "toast.dismiss": "閉じる",
-  "projection.caption": "カタログの全 {total} 件から選んだ有効なスキル",
 
   "error.title": "読み込みに失敗しました",
   "error.hint":

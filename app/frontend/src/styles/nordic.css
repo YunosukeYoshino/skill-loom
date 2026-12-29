@@ -46,127 +46,14 @@ select,
 textarea {
   font: inherit;
 }
-.workbench {
-  display: grid;
-  grid-template-columns: 228px minmax(0, 1fr);
-  min-height: 100dvh;
-  padding: 10px 10px 10px 0;
-}
-.workbench-sidebar {
-  display: flex;
-  flex-direction: column;
-  padding: 16px 12px;
-  min-width: 0;
-  height: calc(100dvh - 20px);
-  position: sticky;
-  top: 10px;
-}
-.workbench-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 6px;
-  margin-bottom: 22px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink);
-  text-decoration: none;
-}
-.workbench-brand > span {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--accent);
-}
-.workbench-brand svg {
-  color: white;
-}
-.workbench-brand svg circle {
-  fill: white;
-}
-.workbench-sidebar > div {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.workbench-sidebar nav {
-  gap: 2px;
-}
-.workbench-nav-heading {
-  margin: 0;
-  padding: 0 10px 6px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.workbench-sidebar nav a,
-.workbench-sidebar nav button {
-  min-height: 32px;
-  font-size: 13px;
-  font-weight: 400;
-  padding: 7px 10px;
-  border: 1px solid transparent;
-}
-.workbench-sidebar nav a[aria-current="page"] {
-  background: white;
-  border-color: var(--color-rule-strong);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px #0f172a0a;
-}
-.workbench-project-row,
-.workbench-sidebar nav .workbench-project-row {
+.workbench-project-row {
   min-height: 32px;
   padding: 4px 8px;
 }
-.workbench-project-add,
-.workbench-sidebar nav .workbench-project-add {
+.workbench-project-add {
   min-height: 32px;
   width: 32px;
   padding: 0;
-}
-.workbench-sidebar nav .workbench-project-row svg {
-  display: block;
-}
-.workbench-sidebar nav svg,
-.workbench-sidebar nav a > i,
-.workbench-sidebar nav a > span > span {
-  display: none;
-}
-.workbench-sidebar nav > div {
-  margin-top: 18px;
-  padding: 0 10px 8px;
-  font: 11px var(--font-body);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.workbench-sidebar > div > div:last-child {
-  margin: 12px 0 0;
-  padding: 12px 8px 0;
-}
-.nav-count {
-  margin-left: auto;
-  color: #64748b;
-  font: 11px var(--font-mono);
-}
-.workbench-sidebar a[aria-current="page"] .nav-count {
-  color: var(--accent);
-}
-.workbench-projected-targets {
-  margin-top: auto;
-  padding: 12px 8px 0;
-  border-top: 1px solid #dce3eb;
-  font-size: 11px;
-  color: #64748b;
-}
-.workbench-projected-targets p {
-  margin: 0 0 5px;
 }
 .nordic-projection-target {
   display: flex;
@@ -257,18 +144,6 @@ textarea {
 .diff-raw pre {
   padding: 12px;
 }
-.workbench-sidebar .weave-bar {
-  display: none;
-}
-.workbench-surface {
-  overflow: clip;
-  min-width: 0;
-  min-height: calc(100dvh - 20px);
-  border: 1px solid #dce3eb;
-  border-radius: 12px;
-  background: white;
-  box-shadow: 0 2px 8px #0f172a03;
-}
 .workbench-header {
   display: flex;
   align-items: center;
@@ -316,11 +191,7 @@ textarea {
 .workbench-menu {
   display: none;
 }
-.workbench-body {
-  min-height: calc(100dvh - 76px);
-}
 .workbench-body.has-drawer {
-  display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
 }
 .workbench-stage {
@@ -496,7 +367,7 @@ textarea {
 .nordic-skill-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  min-height: calc(100dvh - 114px);
+  min-height: calc(100dvh - 118px);
 }
 .nordic-skill-inspector {
   padding: 20px;
@@ -813,7 +684,7 @@ textarea {
 .codex-conversation {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - 112px);
+  min-height: calc(100dvh - 116px);
 }
 .codex-conversation > div:first-child {
   padding-bottom: 12px;
@@ -957,9 +828,6 @@ textarea {
   font: 11px var(--font-mono);
 }
 @media (max-width: 1150px) {
-  .workbench {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
   .nordic-skill-body,
   .workbench-body.has-drawer {
     grid-template-columns: minmax(0, 1fr) 290px;
@@ -1009,13 +877,6 @@ textarea {
   }
   .nordic-sources .nordic-table td:first-child a {
     overflow-wrap: anywhere;
-  }
-  .workbench {
-    display: block;
-    padding: 6px 6px 80px;
-  }
-  .workbench-sidebar {
-    display: none;
   }
   .workbench-header {
     padding: 12px;

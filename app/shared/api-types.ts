@@ -41,7 +41,7 @@ export type WorkbenchMetadata = {
     excluded: string[];
     managed: string[];
   }[];
-  globalCount: number;
+  globalCounts: Counts;
   sourceCount: number;
   draftCount: number;
   catalogName: string;

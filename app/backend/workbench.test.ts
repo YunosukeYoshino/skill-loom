@@ -78,7 +78,12 @@ test("workbench reports real sandbox links, inherited deck counts without remote
     const result = workbenchMetadata(lock);
     expect(result.catalogName).toBe(basename(root));
     expect(result.deckSkills.test).toEqual(["alpha", "beta"]);
-    expect(result.globalCount).toBe(3);
+    expect(result.globalCounts).toEqual({
+      active: 1,
+      off: 2,
+      archive: 0,
+      total: 3,
+    });
     expect(result.sourceCount).toBe(1);
     expect(result.deckCounts.test).toBe(2);
     expect(result.targets.map((target) => target.skills)).toEqual([
