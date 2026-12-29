@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { Counts } from "@shared/api-types";
 import {
   activeDir,
   archiveDir,
@@ -466,6 +467,18 @@ function compareLower(a: string, b: string): number {
 
 export function globalTristateRows(lock: Lock): [TristateRow[], TristateRow[]] {
   return splitTristateRows(lock, visibleGlobalSkillNames(lock));
+}
+
+export function globalCounts(
+  mainRows: TristateRow[],
+  archivedRows: TristateRow[]
+): Counts {
+  return {
+    active: mainRows.filter((row) => row.selection === "active").length,
+    off: mainRows.filter((row) => row.selection === "off").length,
+    archive: archivedRows.length,
+    total: mainRows.length + archivedRows.length,
+  };
 }
 
 export function skillRows(

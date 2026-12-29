@@ -6,7 +6,6 @@
  */
 
 import type {
-  Counts,
   ApiMessage,
   ApiNotice,
   DraftsPayload,
@@ -43,6 +42,7 @@ import type { ExternalCandidate } from "./infrastructure/github";
 import { normalizeGithubSource } from "./infrastructure/github";
 import {
   allSkillNames,
+  globalCounts,
   globalTristateRows,
   installedNames,
   type Lock,
@@ -51,7 +51,6 @@ import {
   skillProjectionState,
   skillRows,
   sortNames,
-  type TristateRow,
   visibleInstalledNames,
 } from "./domain/inventory";
 import { hasPreviousPreset, listUserPresets } from "./domain/presets";
@@ -68,18 +67,6 @@ function shellCommandText(command: string[]): string {
 
 function deckNames(): string[] {
   return listProjectDecks();
-}
-
-function countsDict(
-  mainRows: TristateRow[],
-  archivedRows: TristateRow[]
-): Counts {
-  return {
-    active: mainRows.filter((row) => row.selection === "active").length,
-    off: mainRows.filter((row) => row.selection === "off").length,
-    archive: archivedRows.length,
-    total: mainRows.length + archivedRows.length,
-  };
 }
 
 type GlobalPayloadOptions = {
@@ -123,7 +110,7 @@ export function globalPayload(
     showCatalog: false,
     rows: mainRows,
     archivedRows,
-    counts: countsDict(mainRows, archivedRows),
+    counts: globalCounts(mainRows, archivedRows),
     customUpdatesChecked: options.customUpdatesChecked ?? false,
     customUpdatable: options.customUpdatable ?? [],
     presets: listUserPresets(),
