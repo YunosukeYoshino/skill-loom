@@ -91,7 +91,7 @@ const externalSourceDetailRoute = createRoute({
   path: "/external-sources/$source",
   component: function ExternalSourceDetailRoute() {
     const { source } = externalSourceDetailRoute.useParams();
-    return <ExternalSourceDetailPage source={source} />;
+    return <ExternalSourceDetailPage key={source} source={source} />;
   },
 });
 

@@ -322,6 +322,39 @@ describe("external sources", () => {
     ).toBeVisible();
   });
 
+  test("drops a failed install when another source opens", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const detail = await appJson(
+      app.baseUrl,
+      `/api/external-sources/${encodeURIComponent(source)}`
+    );
+    await browser.route(
+      { method: "GET", url: "**/api/external-sources/e2e-owner/other" },
+      (route) =>
+        route.fulfill({
+          status: 200,
+          json: { ...detail, source: "e2e-owner/other" },
+        })
+    );
+    await openSourcePage(app, screen);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install selected").tap();
+    await expect(screen.getByText("The import failed.")).toBeVisible();
+
+    await browser.evaluate(() => {
+      window.history.pushState({}, "", "/external-sources/e2e-owner%2Fother");
+      return true;
+    });
+
+    await expect(screen.getByRole("heading", "e2e-owner/other")).toBeVisible();
+    await expect(screen.getByRole("checkbox", "ext-three")).toBeVisible();
+    await expect(screen.getByRole("checkbox", "ext-three")).not.toBeChecked();
+    await expect(screen.getByText("The import failed.")).not.toBeVisible();
+  });
+
   test("turns a source skill off globally", async ({ app, screen }) => {
     const { globalCounts } = await appJson(app.baseUrl, "/api/workbench");
     await openSourcePage(app, screen);
