@@ -83,19 +83,6 @@
   background: #fff;
   color: #18202e;
 }
-.workbench-brand > span:has(svg[viewBox="0 0 512 512"]) {
-  width: 34px;
-  height: 34px;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  color: #18202e;
-}
-.workbench-brand > span svg[viewBox="0 0 512 512"] {
-  width: 34px;
-  height: 34px;
-  color: #18202e;
-}
 @media (max-width: 767px) {
   .refined-detail-panel {
     padding: 20px;

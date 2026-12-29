@@ -40,6 +40,48 @@ describe("project deck", () => {
       .toEqual(["alpha", "gamma"]);
   });
 
+  test("clears and restores the selection before applying it", async ({
+    app,
+    screen,
+  }) => {
+    await app.open("/project-decks/web");
+    await screen.getByRole("button", "Clear all").tap();
+    await expect(screen.getByRole("checkbox", "alpha")).not.toBeChecked();
+    await expect(screen.getByRole("button", "Apply this deck")).toBeDisabled();
+
+    await screen.getByRole("button", "Select all").tap();
+    await expect(screen.getByRole("checkbox", "alpha")).toBeChecked();
+    await expect(screen.getByRole("button", "Add to global")).toBeEnabled();
+  });
+
+  test("copies the install commands", async ({ app, browser, screen }) => {
+    await browser.addInitScript(() => {
+      navigator.clipboard.writeText = (text) => {
+        document.documentElement.dataset.copied = text;
+        return Promise.resolve();
+      };
+    });
+    await app.open("/project-decks/web");
+    await screen.getByRole("button", "Copy commands").tap();
+
+    await expect(screen.getByRole("button", "Copied")).toBeVisible();
+    expect(
+      await browser.evaluate(
+        () => document.documentElement.dataset.copied ?? null
+      )
+    ).toContain("alpha");
+  });
+
+  test("opens a deck from the Projects sidebar", async ({ app, screen }) => {
+    await app.open("/projects");
+    await screen
+      .getByRole("navigation", "Sections")
+      .getByRole("link", "web", { exact: false })
+      .tap();
+
+    await expect(screen.getByRole("heading", "web deck")).toBeVisible();
+  });
+
   test("creates an empty deck from the sidebar", async ({ app, screen }) => {
     await app.open("/global");
     await screen.getByRole("button", "+ Deck").tap();

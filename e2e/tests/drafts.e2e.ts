@@ -32,7 +32,13 @@ describe("drafts", () => {
     expect(existsSync(join(sandbox, "active", "draft-one"))).toBe(false);
   });
 
-  test("promotes a draft and adds it to global skills", async ({ screen }) => {
+  test("promotes a draft and adds it to global skills", async ({
+    app,
+    screen,
+  }) => {
+    const { globalCounts } = await fetch(
+      new URL("/api/workbench", app.baseUrl)
+    ).then((response) => response.json());
     await screen.getByRole("checkbox", "draft-one").check();
     await screen
       .getByRole("group", "Bulk actions")
@@ -48,6 +54,9 @@ describe("drafts", () => {
     await expect
       .poll(() => existsSync(join(sandbox, "active", "draft-one")))
       .toBe(true);
+    await expect(
+      screen.getByText(`${globalCounts.active + 1} / ${globalCounts.total + 1}`)
+    ).toBeVisible();
   });
 
   test("keeps promotion disabled until a draft is selected", async ({

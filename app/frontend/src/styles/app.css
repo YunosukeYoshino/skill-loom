@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./nordic.css";
+@import "./shell.css";
 
 @theme {
   --color-paper: var(--color-paper);
@@ -167,38 +168,6 @@ h3 {
     animation: none;
     border-top-color: var(--color-accent);
   }
-}
-
-/* ===== Loom motif — 織り機モチーフの装飾部品 ===== */
-
-/* Projection の織りバー: セグメント + 糸テクスチャ */
-.weave-bar {
-  display: flex;
-  height: 9px;
-  border-radius: 5px;
-  overflow: hidden;
-  background: var(--color-paper-3);
-  position: relative;
-}
-.weave-bar > i {
-  display: block;
-  height: 100%;
-}
-.weave-bar > .weave-active {
-  background: var(--color-accent);
-}
-.weave-bar > .weave-off {
-  background: var(--color-rule-strong);
-}
-.weave-bar::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    90deg,
-    oklch(100% 0 0 / 0.28) 0 1px,
-    transparent 1px 4px
-  );
 }
 
 /* 長いリストの描画コスト抑止 — 画面外の行はレイアウトだけ計算し描画を省く。

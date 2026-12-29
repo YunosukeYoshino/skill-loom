@@ -1528,7 +1528,7 @@ export function ExternalPreviewPage({
 
   if (!source)
     return (
-      <WorkbenchShell title={t("preview.title")} current="global">
+      <WorkbenchShell title={t("preview.title")} current="external-sources">
         <p className="m-0">{t("preview.noSource")}</p>
       </WorkbenchShell>
     );
@@ -1536,7 +1536,7 @@ export function ExternalPreviewPage({
   if (q.isError) {
     return (
       <PageError
-        current={deck ? `project:${deck}` : "global"}
+        current={deck ? `project:${deck}` : "external-sources"}
         message={errMessage(t, q.error) ?? ""}
       />
     );
@@ -1548,7 +1548,7 @@ export function ExternalPreviewPage({
     <WorkbenchShell
       title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
-      current={deck ? `project:${deck}` : "global"}
+      current={deck ? `project:${deck}` : "external-sources"}
       screen="sources"
       decks={data.decks}
       searchable
@@ -2732,6 +2732,7 @@ function useExternalSourceActions(
         navigate({ to: "/external-sources" });
       }
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
   const removeSource = useMutation({
     mutationFn: () => api.removeSource(source),
@@ -2747,6 +2748,7 @@ function useExternalSourceActions(
       );
       void refetch();
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
   const install = useMutation({
     mutationFn: ({
@@ -2784,6 +2786,7 @@ function useExternalGlobal(source: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["global"] });
+      void qc.invalidateQueries({ queryKey: ["workbench"] });
       void qc.invalidateQueries({ queryKey: ["external-source", source] });
     },
   });
@@ -3076,6 +3079,7 @@ export function DraftsPage() {
     onSuccess: (data) => qc.setQueryData(["drafts"], data),
     onError: (err) =>
       applyErrorBody(err, (body) => qc.setQueryData(["drafts"], body)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
 
   if (q.isPending) return <PageLoading variant="list" />;

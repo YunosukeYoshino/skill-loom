@@ -1,11 +1,9 @@
 .workbench:has(.deck-page) {
-  --ink: #18202e;
-  --muted: #59677b;
-  --border: #dde3eb;
-  --accent: #135fce;
-  font-family: "Instrument Sans Variable", sans-serif;
+  font-family: var(--font-body);
 }
 .workbench:has(.deck-page) .workbench-stage {
+  display: flex;
+  flex-direction: column;
   padding: 0;
 }
 .workbench:has(.deck-page) .workbench-header {
@@ -20,7 +18,7 @@
 .deck-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(300px, 29vw, 418px);
-  min-height: calc(100dvh - 112px);
+  flex: 1;
 }
 .deck-workspace {
   min-width: 0;

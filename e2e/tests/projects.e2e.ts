@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
@@ -6,9 +6,13 @@ import { describe, sandbox, test } from "./fixtures.ts";
 
 const demoPath = join(sandbox, "repos", "demo");
 
-const registerByPath = async (screen: Screen, name: string) => {
+const registerByPath = async (
+  screen: Screen,
+  name: string,
+  path = demoPath
+) => {
   await screen.getByRole("button", "Enter path manually").tap();
-  await screen.getByRole("textbox", "Absolute folder path").fill(demoPath);
+  await screen.getByRole("textbox", "Absolute folder path").fill(path);
   await screen.getByRole("textbox", "Project name").fill(name);
   await screen.getByRole("button", "Register").tap();
 };
@@ -80,6 +84,19 @@ describe("projects", () => {
     expect(
       existsSync(join(demoPath, ".agents", "skills", "beta", "SKILL.md"))
     ).toBe(true);
+  });
+
+  test("switches projects from the sidebar", async ({ screen }) => {
+    const secondPath = join(sandbox, "repos", "second");
+    mkdirSync(secondPath);
+    await registerByPath(screen, "demo");
+    await screen.getByRole("heading", "demo").waitFor();
+    await screen.getByRole("button", "Add a project").tap();
+    await registerByPath(screen, "second", secondPath);
+    await expect(screen.getByRole("heading", "second")).toBeVisible();
+
+    await screen.getByRole("button", "demo").tap();
+    await expect(screen.getByRole("heading", "demo")).toBeVisible();
   });
 
   test("unregisters a project and keeps its files", async ({ screen }) => {

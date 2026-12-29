@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { ProjectDeckPayload, SkillRow } from "@shared/api-types";
 import { api } from "@/api/client";
 import { errMessage, renderApiMessage } from "@/api/messages";
+import { ButtonIcon } from "@/components/button-icon";
 import {
   ExternalImportForm,
   SearchField,
@@ -168,6 +169,28 @@ interface DeckDetailsProps {
   onAction: (action: string) => void;
 }
 
+const InstallCommands = ({ commands }: { commands: string[] }) => {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
+    <section>
+      <h2>{t("deck.installation")}</h2>
+      <pre>{commands.map((command) => `$ ${command}`).join("\n")}</pre>
+      <Button
+        onClick={() => {
+          navigator.clipboard
+            ?.writeText(commands.join("\n"))
+            .then(() => setCopied(true))
+            .catch(() => undefined);
+        }}
+      >
+        <ButtonIcon id="copy" />
+        {copied ? t("deck.copied") : t("deck.copy")}
+      </Button>
+    </section>
+  );
+};
+
 const DeckDetails = ({
   data,
   catalog,
@@ -179,7 +202,6 @@ const DeckDetails = ({
   const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
-  const [copied, setCopied] = useState(false);
   const deckName = data.deckName;
   const help = catalog
     ? l(
@@ -219,6 +241,7 @@ const DeckDetails = ({
           disabled={busy || !selectedCount}
           onClick={() => onAction(catalog ? "save" : "merge")}
         >
+          {catalog ? null : <ButtonIcon id="plus" />}
           {pendingLabel(
             applying,
             t(catalog ? "deck.save" : "deck.addGlobal"),
@@ -235,22 +258,7 @@ const DeckDetails = ({
         ) : null}
       </section>
       {data.installCommands.length ? (
-        <section>
-          <h2>{t("deck.installation")}</h2>
-          <pre>
-            {data.installCommands.map((command) => `$ ${command}`).join("\n")}
-          </pre>
-          <Button
-            onClick={() => {
-              navigator.clipboard
-                ?.writeText(data.installCommands.join("\n"))
-                .then(() => setCopied(true))
-                .catch(() => undefined);
-            }}
-          >
-            {copied ? t("deck.copied") : t("deck.copy")}
-          </Button>
-        </section>
+        <InstallCommands commands={data.installCommands} />
       ) : null}
     </aside>
   );

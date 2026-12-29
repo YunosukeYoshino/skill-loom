@@ -5,7 +5,7 @@
   min-height: 44px;
   padding-inline: 8px;
 }
-.workbench:has(.projects-navigation-heading) .workbench-project-row {
+.workbench-stage .workbench-project-row {
   min-height: 44px;
   border-radius: var(--radius-sm);
 }
