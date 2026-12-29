@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
+import type { Browser } from "@e2e-dev/web";
 import { describe, letSkillsCliSucceed, sandbox, test } from "./fixtures.ts";
 
 const source = "e2e-owner/e2e-skills";
@@ -31,6 +32,20 @@ const fetchCandidates = async (screen: Screen) => {
 
 const pickExtThree = async (screen: Screen) => {
   await screen.getByRole("checkbox", "ext-three").check();
+};
+
+const holdInstall = async (browser: Browser) => {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  await browser.route(
+    { method: "POST", url: "**/api/external/install" },
+    async (route) => {
+      start();
+      await released;
+      return route.fallback();
+    }
+  );
+  return { release, started };
 };
 
 describe("external skills", () => {
@@ -152,6 +167,68 @@ describe("external skills", () => {
       screen.getByText("Nothing new was added.", { exact: false })
     ).toBeVisible();
     await expect(screen.getByText("Just imported")).not.toBeVisible();
+  });
+
+  test("still names the new skill when the candidates reload meanwhile", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    letSkillsCliSucceed();
+    const install = await holdInstall(browser);
+    await browser.clock.install();
+    await app.open(previewPath);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install and add to global").tap();
+    await install.started;
+    const placed = await fetch(new URL("/api/external/install", app.baseUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, skills: ["ext-three"] }),
+    });
+    expect(placed.status).toBe(200);
+    await browser.clock.fastForward(6_000);
+    await browser.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange"))
+    );
+    await expect
+      .poll(() => screen.getByText("Installed · Active").count())
+      .toBe(2);
+    install.release();
+
+    await expect(
+      screen.getByText("Imported external skills: ext-three")
+    ).toBeVisible();
+    await expect(screen.getByText("Just imported")).toBeVisible();
+  });
+
+  test("stays on the page opened while the import was running", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    letSkillsCliSucceed();
+    const { globalCounts } = await appJson(app.baseUrl, "/api/workbench");
+    const install = await holdInstall(browser);
+    await openSourcePage(app, screen);
+    await pickExtThree(screen);
+    await screen.getByRole("button", "Install selected").tap();
+    await install.started;
+    await screen
+      .getByRole("navigation", "Sections")
+      .getByRole("link", "Global skills", { exact: false })
+      .tap();
+    await expect(
+      screen.getByText(`${globalCounts.active} active`, { exact: false })
+    ).toBeVisible();
+    install.release();
+
+    await expect(
+      screen.getByText(`${globalCounts.active + 1} / ${globalCounts.total + 1}`)
+    ).toBeVisible();
+    expect(await browser.evaluate(() => window.location.pathname)).toBe(
+      "/global"
+    );
   });
 
   test("adds a candidate to a deck without installing", async ({

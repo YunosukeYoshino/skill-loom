@@ -5,7 +5,7 @@ import type {
   InstalledExternal,
 } from "@shared/api-types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
 import { errMessage, renderApiMessage } from "@/api/messages";
 import { Button, Message } from "@/components/ui";
@@ -50,9 +50,7 @@ export function useExternalInstall({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const installed = new Set(
-    preview.rows.filter((row) => row.state !== "missing").map((row) => row.name)
-  );
+  const router = useRouter();
   const refreshInventory = () => {
     for (const queryKey of [
       ["workbench"],
@@ -69,10 +67,19 @@ export function useExternalInstall({
   return useMutation({
     mutationFn: ({ skills, replace }: ExternalInstallRequest) =>
       api.installExternal(source, skills, deck, replace),
-    onSuccess: (data, { skills, replace = [] }) => {
+    onMutate: () => ({
+      startedAt: router.latestLocation.href,
+      installed: new Set(
+        preview.rows
+          .filter((row) => row.state !== "missing")
+          .map((row) => row.name)
+      ),
+    }),
+    onSuccess: (data, { skills, replace = [] }, { startedAt, installed }) => {
       refreshInventory();
+      if (deck) qc.setQueryData(["project-deck", deck, true], data);
+      if (router.latestLocation.href !== startedAt) return;
       if (deck) {
-        qc.setQueryData(["project-deck", deck, true], data);
         void navigate({
           to: "/project-decks/$deckName",
           params: { deckName: deck },
