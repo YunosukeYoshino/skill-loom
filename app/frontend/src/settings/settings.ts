@@ -491,8 +491,8 @@ const en = {
   "drafts.install": "Promote and add to global",
 
   // project deck page
-  "deck.copy": "copy",
-  "deck.copied": "copied",
+  "deck.copy": "Copy commands",
+  "deck.copied": "Copied",
   "deck.showOnly": "Show deck only",
   "deck.save": "Save deck",
   "deck.apply": "Apply this deck",
@@ -862,7 +862,7 @@ const ja: MessageCatalog = {
   "drafts.promote": "正式登録",
   "drafts.install": "正式登録してグローバルに追加",
 
-  "deck.copy": "コピー",
+  "deck.copy": "コマンドをコピー",
   "deck.copied": "コピーしました",
   "deck.showOnly": "デッキだけ表示",
   "deck.save": "デッキを保存",
