@@ -2732,6 +2732,7 @@ function useExternalSourceActions(
         navigate({ to: "/external-sources" });
       }
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
   const removeSource = useMutation({
     mutationFn: () => api.removeSource(source),
@@ -2747,6 +2748,7 @@ function useExternalSourceActions(
       );
       void refetch();
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
   const install = useMutation({
     mutationFn: ({
@@ -2784,6 +2786,7 @@ function useExternalGlobal(source: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["global"] });
+      void qc.invalidateQueries({ queryKey: ["workbench"] });
       void qc.invalidateQueries({ queryKey: ["external-source", source] });
     },
   });
@@ -3076,6 +3079,7 @@ export function DraftsPage() {
     onSuccess: (data) => qc.setQueryData(["drafts"], data),
     onError: (err) =>
       applyErrorBody(err, (body) => qc.setQueryData(["drafts"], body)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
 
   if (q.isPending) return <PageLoading variant="list" />;

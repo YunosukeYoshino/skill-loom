@@ -160,7 +160,11 @@ describe("external sources", () => {
   });
 
   test("turns a source skill off globally", async ({ app, screen }) => {
+    const { globalCounts } = await appJson(app.baseUrl, "/api/workbench");
     await openSourcePage(app, screen);
+    await expect(
+      screen.getByText(`${globalCounts.active} / ${globalCounts.total}`)
+    ).toBeVisible();
     await screen.getByRole("checkbox", "Global").first().uncheck();
 
     await expect(
@@ -169,5 +173,8 @@ describe("external sources", () => {
     await expect
       .poll(() => existsSync(join(sandbox, "active", "ext-one")))
       .toBe(false);
+    await expect(
+      screen.getByText(`${globalCounts.active - 1} / ${globalCounts.total}`)
+    ).toBeVisible();
   });
 });
