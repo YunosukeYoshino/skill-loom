@@ -86,7 +86,10 @@ type ReplacedRow = LockRecord & {
   restored?: true;
 };
 
-type KeptRow = LockRecord & { places: ReplacedState[] };
+type KeptRow = LockRecord & {
+  places: ReplacedState[];
+  filesRestored?: true;
+};
 
 type Journal = {
   version: 1;
@@ -233,7 +236,7 @@ export function setAsideForReplacement(
   const lock = loadLock();
   const cliLock = loadGlobalLock();
   const rows = names.map((name) => replacedRowOf(lock, cliLock, name));
-  const kept = keep.map((name) => ({
+  const kept: KeptRow[] = keep.map((name) => ({
     ...lockRecordOf(lock, cliLock, name),
     places: PLACES.filter((place) => present(join(dirOf(place), name))),
   }));
@@ -280,7 +283,12 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
     ...pending.map((row) => restoreFiles(handle, row)),
     ...handle.rows.map((row) => restoreCatalogDir(handle, row)),
   ];
-  for (const row of handle.kept) restoreKept(handle, row);
+  for (const row of handle.kept) {
+    if (row.filesRestored) continue;
+    restoreKept(handle, row);
+    row.filesRestored = true;
+    writeJournal(handle, "prepared");
+  }
   const records: LockRecord[] = [...pending, ...handle.kept];
   const lock = loadLock();
   const external = (lock.external ??= {});
@@ -312,8 +320,8 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
       present(join(handle.dir, row.name)) ||
       present(stashedCatalogDir(handle, row.name))
   );
+  markRestored(handle);
   if (!leftover) trashPath(handle.dir);
-  else markRestored(handle);
   return warnings.filter(Boolean).join("\n");
 }
 

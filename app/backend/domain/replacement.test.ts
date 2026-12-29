@@ -760,6 +760,32 @@ exit 1`);
     expect(body("active", "alpha")).toBe("edited later");
   });
 
+  test.each([
+    ["退避所の後始末", "*/.replace/*"],
+    ["ほかの導入済みの戻し", "*/active/beta"],
+  ])(
+    "%sに失敗しても、戻し終えた導入済みのその後の配置を起動時に変えない",
+    (_label, untrashable) => {
+      place("archive", "alpha", "old alpha");
+      place("active", "beta", "old beta");
+      const handle = setAsideForReplacement([], ["alpha", "beta"]);
+      const trashStub = readFileSync(dir("trash-stub"), "utf8");
+      writeFileSync(
+        dir("trash-stub"),
+        `#!/bin/bash\ncase "$1" in ${untrashable}) exit 1;; esac\nrm -rf -- "$@"\n`
+      );
+      expect(() => rollbackReplacement(handle)).toThrow("trash failed");
+      writeFileSync(dir("trash-stub"), trashStub);
+      renameSync(dir("archive", "alpha"), dir("active", "alpha"));
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(body("active", "alpha")).toBe("old alpha");
+      expect(body("active", "beta")).toBe("old beta");
+      expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+    }
+  );
+
   test("失敗の後に同じ選択でやり直すと、導入済みを残したまま未導入が入る", async () => {
     place("active", "alpha", "old alpha");
     stubInstaller(overwriteInstalled);
