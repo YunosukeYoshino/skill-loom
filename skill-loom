@@ -37,7 +37,7 @@ if [[ -n "$CATALOG_DIR" ]]; then
   export MY_SKILLS_CATALOG_DIR="$CATALOG_DIR"
   export MY_SKILLS_CATALOG_EXPLICIT=1
 fi
-set -- "${ARGS[@]}"
+set -- ${ARGS[@]+"${ARGS[@]}"}
 
 # ui は Hono が公開ポートを所有する（Vite を開発時だけ内部ポートで起動する）。
 # 他の全サブコマンドは TypeScript (app/backend/cli.ts) で処理する（#75 で Python 版を撤去）。
