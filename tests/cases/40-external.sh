@@ -704,6 +704,102 @@ JSON
   fi
 }
 
+test_external_install_failure_keeps_installed_skill() {
+  local name=test_external_install_failure_keeps_installed_skill
+  echo "Running $name..."
+  local port=18985
+  local tmp_dir
+  tmp_dir=$(mktemp -d)
+  TMP_DIRS+=("$tmp_dir")
+  local stub="$tmp_dir/skills-add-stub"
+  local trash_stub="$tmp_dir/trash-stub"
+  local lock_file="$tmp_dir/skills.lock.json"
+  local candidates_file="$tmp_dir/candidates.json"
+  mkdir -p "$tmp_dir/decks" "$tmp_dir/active/alpha" "$tmp_dir/archive" \
+    "$tmp_dir/claude" "$tmp_dir/gemini"
+  printf 'old alpha\n' > "$tmp_dir/active/alpha/SKILL.md"
+  ln -s ../active/alpha "$tmp_dir/claude/alpha"
+  ln -s ../active/alpha "$tmp_dir/gemini/alpha"
+
+  cat > "$stub" <<'SH'
+#!/bin/bash
+mkdir -p "$MY_SKILLS_ACTIVE_DIR/alpha" "$MY_SKILLS_ACTIVE_DIR/beta"
+printf 'new alpha\n' > "$MY_SKILLS_ACTIVE_DIR/alpha/SKILL.md"
+[ -e "$MY_SKILLS_ADD_FAIL_FLAG" ] && exit 1
+printf 'new beta\n' > "$MY_SKILLS_ACTIVE_DIR/beta/SKILL.md"
+exit 0
+SH
+  cat > "$trash_stub" <<'SH'
+#!/bin/bash
+rm -rf -- "$@"
+SH
+  chmod +x "$stub" "$trash_stub"
+  touch "$tmp_dir/fail"
+
+  cat > "$lock_file" <<'JSON'
+{
+  "version": 1,
+  "custom": {"repo": "owner/catalog", "skills": {}},
+  "external": {
+    "alpha": {"source": "owner/repo", "sourceUrl": "https://github.com/owner/repo.git", "skillPath": "skills/alpha/SKILL.md"}
+  },
+  "vendor": {}
+}
+JSON
+  cat > "$candidates_file" <<'JSON'
+[{"name":"alpha","path":"skills/alpha/SKILL.md"},{"name":"beta","path":"skills/beta/SKILL.md"}]
+JSON
+
+  MY_SKILLS_ADD_SCRIPT="$stub" MY_SKILLS_ADD_FAIL_FLAG="$tmp_dir/fail" \
+    MY_SKILLS_TRASH_BIN="$trash_stub" \
+    MY_SKILLS_LOCK_FILE="$lock_file" MY_SKILLS_PROJECT_DECKS_DIR="$tmp_dir/decks" \
+    MY_SKILLS_IGNORE_FILE="$tmp_dir/.skills-ignore.json" \
+    MY_SKILLS_GLOBAL_LOCK_FILE="$tmp_dir/.skill-lock.json" \
+    MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$candidates_file" \
+    MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
+    MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
+    MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude" \
+    MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini" \
+    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
+  UI_PIDS+=($!)
+  sleep 2
+
+  if wait_for_port "$port"; then
+    local url="http://localhost:${port}/api/external/install"
+    local body='{"source":"owner/repo","skills":["alpha","beta"]}'
+    local registered='console.log(Object.keys((await Bun.file(process.argv[1]).json()).external).sort().join())'
+    local http_code
+
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$url" \
+      -H "Content-Type: application/json" -d "$body" 2>/dev/null || echo "000")
+    [ "$http_code" = "500" ] \
+      && pass "$name: failed install is reported" \
+      || fail "$name: failed install got HTTP $http_code"
+    [ "$(bun -e "$registered" "$lock_file")" = "alpha" ] \
+      && pass "$name: installed skill stays registered" \
+      || fail "$name: lock has '$(bun -e "$registered" "$lock_file")'"
+    [ "$(cat "$tmp_dir/active/alpha/SKILL.md" 2>/dev/null)" = "old alpha" ] \
+      && [ "$(cat "$tmp_dir/claude/alpha/SKILL.md" 2>/dev/null)" = "old alpha" ] \
+      && [ "$(cat "$tmp_dir/gemini/alpha/SKILL.md" 2>/dev/null)" = "old alpha" ] \
+      && pass "$name: installed skill keeps its files and stays Active" \
+      || fail "$name: rollback left $(ls "$tmp_dir/active" "$tmp_dir/archive")"
+    [ ! -e "$tmp_dir/active/beta" ] && [ ! -L "$tmp_dir/claude/beta" ] \
+      && pass "$name: partly written new skill is removed" \
+      || fail "$name: beta was left behind"
+
+    rm -f "$tmp_dir/fail"
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$url" \
+      -H "Content-Type: application/json" -d "$body" 2>/dev/null || echo "000")
+    [ "$http_code" = "200" ] \
+      && [ "$(bun -e "$registered" "$lock_file")" = "alpha,beta" ] \
+      && [ "$(cat "$tmp_dir/active/beta/SKILL.md" 2>/dev/null)" = "new beta" ] \
+      && pass "$name: retry installs the new skill" \
+      || fail "$name: retry left HTTP $http_code"
+  else
+    fail "$name: server did not start"
+  fi
+}
+
 test_external_replacement_recovers_after_crash_mid_install() {
   local name=test_external_replacement_recovers_after_crash_mid_install
   echo "Running $name..."
@@ -856,5 +952,6 @@ test_external_update_all_posts_multiple_skills \
 test_external_install_posts_to_skills_add_script \
 test_external_install_posts_bulk_selection_to_one_skills_add_command \
 test_external_install_replaces_archived_skill_after_approval \
+test_external_install_failure_keeps_installed_skill \
 test_external_replacement_recovers_after_crash_mid_install \
 test_external_install_rejects_cross_site_and_non_json_posts

@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -21,6 +22,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveSelectedExternalSkills } from "./external";
+import { loadLock } from "./inventory";
 import {
   commitReplacement,
   installExternalSelection,
@@ -46,7 +49,7 @@ function place(where: "active" | "archive", name: string, body: string): void {
   writeFileSync(dir(where, name, "SKILL.md"), body);
   if (where !== "active") return;
   for (const agent of ["claude-skills", "gemini-skills"])
-    symlinkSync(dir("active", name), dir(agent, name));
+    symlinkSync(join("..", "active", name), dir(agent, name));
 }
 
 function linked(name: string): boolean {
@@ -520,5 +523,257 @@ describe("installExternalSelection", () => {
     });
     expect(lock.external.alpha.source).toBe("old/repo");
     expect(body("active", "beta")).toBeNull();
+  });
+});
+
+describe("installExternalSelection の失敗", () => {
+  const candidates = ["alpha", "beta", "delta", "gamma", "X MCP guide"].map(
+    (name) => ({
+      name,
+      path: `skills/${name}/SKILL.md`,
+    })
+  );
+
+  function stubInstaller(script: string): void {
+    writeFileSync(
+      dir("add-stub"),
+      `#!/bin/bash
+ACTIVE='${dir("active")}'
+CLAUDE='${dir("claude-skills")}'
+CLI_LOCK='${dir("cli-lock.json")}'
+put() { mkdir -p "$ACTIVE/$1" && printf '%s' "$2" > "$ACTIVE/$1/SKILL.md"; }
+${script}
+`
+    );
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+  }
+
+  function importFrom(source: string, names: string[], replace: string[] = []) {
+    return installExternalSelection(
+      source,
+      resolveSelectedExternalSkills(
+        loadLock(),
+        source,
+        new Set(names),
+        candidates,
+        new Set(replace)
+      )
+    );
+  }
+
+  function installedState() {
+    const files = ["active", "archive", "claude-skills", "gemini-skills"]
+      .flatMap((base) =>
+        readdirSync(dir(base), { recursive: true, withFileTypes: true }).map(
+          (entry) => join(entry.parentPath, entry.name)
+        )
+      )
+      .filter((path) => path !== dir("archive", ".replace"))
+      .sort()
+      .map((path) => {
+        const stat = lstatSync(path);
+        if (stat.isSymbolicLink()) return [path, readlinkSync(path)];
+        return [path, stat.isFile() ? readFileSync(path, "utf8") : null];
+      });
+    return {
+      files: Object.fromEntries(files),
+      lock: readJsonFile(dir("skills.lock.json")),
+      cliLock: readJsonFile(dir("cli-lock.json")),
+    };
+  }
+
+  const writeNothing = "exit 1";
+  const overwriteInstalled = `put alpha 'half alpha'
+rm "$ACTIVE/alpha/notes.md"
+touch "$ACTIVE/alpha/extra.md"
+printf '{"version":1,"skills":{"alpha":{"source":"old/repo","skillFolderHash":"new"}}}' > "$CLI_LOCK"
+exit 1`;
+  const writePartOfNew = `put gamma 'half gamma'
+ln -s "$ACTIVE/gamma" "$CLAUDE/gamma"
+printf '{"version":1,"skills":{"alpha":{"source":"old/repo"},"gamma":{"source":"old/repo"}}}' > "$CLI_LOCK"
+exit 1`;
+  const skipNewButSucceed = "exit 0";
+
+  for (const [label, script] of Object.entries({
+    何も書かずに失敗: writeNothing,
+    導入済みを上書きした後に失敗: overwriteInstalled,
+    未導入を一部だけ書いた後に失敗: writePartOfNew,
+    "0 で終わったが未導入が入っていない": skipNewButSucceed,
+  })) {
+    test(`${label}: Active の導入済みは前と同じまま、未導入は残らない`, async () => {
+      place("active", "alpha", "old alpha");
+      writeFileSync(dir("active", "alpha", "notes.md"), "notes");
+      stubInstaller(script);
+      const before = installedState();
+
+      await expect(
+        importFrom("old/repo", ["alpha", "gamma"])
+      ).rejects.toThrow();
+
+      expect(installedState()).toEqual(before);
+      expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+    });
+
+    test(`${label}: Archive と Off の導入済みも前と同じまま`, async () => {
+      place("archive", "alpha", "old alpha");
+      writeFileSync(dir("archive", "alpha", "notes.md"), "notes");
+      stubInstaller(`mkdir -p "$ACTIVE/alpha" && touch "$ACTIVE/alpha/notes.md"
+put beta 'half beta'
+${script}`);
+      const before = installedState();
+
+      await expect(
+        importFrom("old/repo", ["alpha", "beta", "gamma"])
+      ).rejects.toThrow();
+
+      expect(installedState()).toEqual(before);
+    });
+  }
+
+  test("管理に登録していない手元の skill も、同じ取り込み元なら残る", async () => {
+    place("active", "delta", "old delta");
+    writeFileSync(
+      dir("cli-lock.json"),
+      JSON.stringify({ version: 1, skills: { delta: { source: "old/repo" } } })
+    );
+    stubInstaller(writeNothing);
+    const before = installedState();
+
+    await expect(importFrom("old/repo", ["delta", "gamma"])).rejects.toThrow();
+
+    expect(installedState()).toEqual(before);
+  });
+
+  test("Off の導入済みに、取り込みが別の key で足した CLI の登録も残らない", async () => {
+    const lock = JSON.parse(LOCK);
+    lock.external["x-mcp-guide"] = {
+      source: "old/repo",
+      sourceUrl: "x",
+      skillPath: "skills/guide/SKILL.md",
+      installSkill: "X MCP guide",
+    };
+    writeFileSync(dir("skills.lock.json"), JSON.stringify(lock));
+    stubInstaller(`put x-mcp-guide 'half guide'
+printf '{"version":1,"skills":{"alpha":{"source":"old/repo"},"X MCP guide":{"source":"old/repo"}}}' > "$CLI_LOCK"
+exit 1`);
+    const before = installedState();
+
+    await expect(
+      importFrom("old/repo", ["x-mcp-guide", "gamma"])
+    ).rejects.toThrow();
+
+    expect(installedState()).toEqual(before);
+  });
+
+  test("Active と Archive の両方にある導入済みは、両方とも残る", async () => {
+    place("active", "alpha", "active alpha");
+    place("archive", "alpha", "archived alpha");
+    stubInstaller(overwriteInstalled);
+    const before = installedState();
+
+    await expect(importFrom("old/repo", ["alpha", "gamma"])).rejects.toThrow();
+
+    expect(installedState()).toEqual(before);
+  });
+
+  test("Custom と別の取り込み元の置き換えに混ぜても、すべて前と同じまま", async () => {
+    setEnv("MY_SKILLS_CATALOG_DIR", dir("catalog"));
+    mkdirSync(dir("catalog", "skills", "gamma"), { recursive: true });
+    writeFileSync(dir("catalog", "skills", "gamma", "SKILL.md"), "source");
+    const lock = JSON.parse(LOCK);
+    lock.custom.skills.gamma = {
+      repoPath: "skills/gamma",
+      category: "engineering",
+    };
+    lock.external.beta.source = "else/repo";
+    writeFileSync(dir("skills.lock.json"), JSON.stringify(lock));
+    place("active", "alpha", "old alpha");
+    place("active", "beta", "old beta");
+    place("archive", "gamma", "old gamma");
+    stubInstaller(`put alpha 'half alpha'
+put beta 'half beta'
+put gamma 'half gamma'
+put delta 'half delta'
+exit 1`);
+    const before = installedState();
+
+    await expect(
+      importFrom(
+        "old/repo",
+        ["alpha", "beta", "gamma", "delta"],
+        ["beta", "gamma"]
+      )
+    ).rejects.toThrow();
+
+    expect(installedState()).toEqual(before);
+    expect(
+      readFileSync(dir("catalog", "skills", "gamma", "SKILL.md"), "utf8")
+    ).toBe("source");
+  });
+
+  test("途中でサーバーが落ちても、起動時に導入済みを前の状態へ戻す", () => {
+    place("active", "alpha", "old alpha");
+    const before = installedState();
+    setAsideForReplacement([], ["alpha", "beta"]);
+    writeFileSync(dir("active", "alpha", "SKILL.md"), "half alpha");
+    place("active", "beta", "half beta");
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(installedState()).toEqual(before);
+    expect(recoverPendingReplacements()).toBe("");
+    expect(installedState()).toEqual(before);
+  });
+
+  test("写しを取っている途中で落ちていれば、起動時に元の実体へ触らない", () => {
+    place("active", "alpha", "old alpha");
+    const before = installedState();
+    const handle = setAsideForReplacement([], ["alpha"]);
+    renameSync(
+      join(handle.dir, ".kept", "active", "alpha"),
+      join(handle.dir, ".kept", "active", "alpha.tmp")
+    );
+    writeFileSync(
+      join(handle.dir, ".kept", "active", "alpha.tmp", "SKILL.md"),
+      "cut off"
+    );
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(installedState()).toEqual(before);
+  });
+
+  test("置き換えの戻し先が埋まっていても導入済みは戻り、起動時に戻し直さない", () => {
+    place("active", "alpha", "old alpha");
+    place("archive", "beta", "old beta");
+    setAsideForReplacement(["beta"], ["alpha"]);
+    writeFileSync(dir("active", "alpha", "SKILL.md"), "half alpha");
+    place("archive", "beta", "someone else");
+
+    expect(recoverPendingReplacements()).toContain("beta");
+    expect(body("active", "alpha")).toBe("old alpha");
+
+    writeFileSync(dir("active", "alpha", "SKILL.md"), "edited later");
+    recoverPendingReplacements();
+    expect(body("active", "alpha")).toBe("edited later");
+  });
+
+  test("失敗の後に同じ選択でやり直すと、導入済みを残したまま未導入が入る", async () => {
+    place("active", "alpha", "old alpha");
+    stubInstaller(overwriteInstalled);
+    await expect(importFrom("old/repo", ["alpha", "gamma"])).rejects.toThrow();
+
+    stubInstaller("put gamma 'new gamma'");
+    expect(await importFrom("old/repo", ["alpha", "gamma"])).toEqual([0, ""]);
+
+    expect(body("active", "alpha")).toBe("old alpha");
+    expect(body("active", "gamma")).toBe("new gamma");
+    expect([linked("alpha"), linked("gamma")]).toEqual([true, true]);
+    const { external } = readJsonFile(dir("skills.lock.json"));
+    expect(external.alpha).toEqual(JSON.parse(LOCK).external.alpha);
+    expect(external.gamma.source).toBe("old/repo");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
   });
 });
