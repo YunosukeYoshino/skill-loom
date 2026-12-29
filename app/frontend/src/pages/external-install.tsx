@@ -144,7 +144,7 @@ function InstallFailureDetails({
   const ja = settings.locale === "ja";
   return (
     <details className="mt-2">
-      <summary className="inline-flex min-h-10 cursor-pointer items-center">
+      <summary className="w-fit cursor-pointer py-2.5">
         {t("install.failedDetails")}
       </summary>
       <p className="m-0 max-h-60 overflow-auto rounded-[var(--radius-sm)] bg-[var(--surface)] p-2 font-[family-name:var(--font-mono)] text-xs whitespace-pre-wrap break-words">
