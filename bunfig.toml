@@ -1,0 +1,2 @@
+[test]
+preload = ["./app/backend/test-sandbox.ts"]

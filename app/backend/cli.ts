@@ -87,6 +87,7 @@ import {
   planProjectDeckSelection,
   planRestoreAll,
   restorePreviousPreset,
+  sendInstallProgressTo,
 } from "./domain/projection";
 import { trackExternalDeployments } from "./domain/external-deployments";
 import { inspectAndReport } from "./inspectDeployments";
@@ -119,6 +120,7 @@ function padLeft(value: string, width: number): string {
  * list 系は 1 件 1 行の JSON Lines、それ以外は 1 コマンド 1 オブジェクトを出す。
  */
 const jsonMode = Bun.argv.slice(2).includes("--json");
+if (jsonMode) sendInstallProgressTo(process.stderr);
 
 function emitJson(value: unknown): void {
   console.log(JSON.stringify(value));

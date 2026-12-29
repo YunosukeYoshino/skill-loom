@@ -362,6 +362,11 @@ const CLI_OUTPUT_TAIL_CHARS = 500;
 type SkillsCliAttempt = { cmd: string[]; exitCode: number; output: string };
 
 let epipeIgnored = false;
+let progressStream: NodeJS.WriteStream = process.stdout;
+
+export function sendInstallProgressTo(stream: NodeJS.WriteStream): void {
+  progressStream = stream;
+}
 
 /**
  * 端末の pipe が閉じていると write は EPIPE を非同期の 'error' で返す。リスナーが
@@ -397,7 +402,7 @@ function spawnSkillsCli(cmd: string[]): SkillsCliAttempt {
     stdout: "pipe",
     stderr: "pipe",
   });
-  replayToTerminal(process.stdout, result.stdout);
+  replayToTerminal(progressStream, result.stdout);
   replayToTerminal(process.stderr, result.stderr);
   const output = stripVTControlCharacters(
     `${result.stdout.toString()}\n${result.stderr.toString()}`
@@ -620,7 +625,7 @@ export function applyDeck(
   );
 
   for (const cmd of installCommands(standard, lock)) {
-    console.log(`+ ${cmd.join(" ")}`);
+    progressStream.write(`+ ${cmd.join(" ")}\n`);
     runSkillsCli(cmd);
   }
 
