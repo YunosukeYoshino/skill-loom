@@ -894,6 +894,19 @@ start() {
     60_000
   );
 
+  test("Ctrl-C during the install leaves only what was there before", async () => {
+    const f = withInstalledSkills();
+    const before = placement(f);
+    const started = path.join(f.root, "started");
+    installer(f, `place alpha\nstart beta\n: > '${started}'\nexec sleep 20`);
+    const added = startAddAll(f);
+    await untilWritten(started);
+    for (const pid of processGroupOf(added.pid)) process.kill(pid, "SIGINT");
+    expect(await added.exited).toBe(130);
+    expect(placement(f)).toEqual(before);
+    expectRetryInstallsEverything(f);
+  }, 60_000);
+
   test.each([
     ["SIGTERM", 143],
     ["SIGHUP", 129],
