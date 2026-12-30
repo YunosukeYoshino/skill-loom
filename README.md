@@ -41,7 +41,7 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 ./skill-loom --catalog-dir /path/to/catalog plugin export my-deck --out dist/my-deck
 ```
 
-State-changing commands print their targets and require confirmation. Use `--yes` only after reviewing the selected Catalog and target names.
+Most state-changing commands ask for confirmation. Use `--yes` only after reviewing the selected Catalog and target names. `all --apply`, `install-deck`, `link-agents`, `preset save`, `preset delete`, and `plugin export` run without asking.
 
 ## Why should I use it?
 
@@ -63,8 +63,8 @@ Skill Loom distinguishes three pieces of state:
 - Skill Loom currently targets macOS. Cross-platform Trash behavior is intentionally out of scope for this release.
 - It is a local, single-user control plane, not a hosted service. It does not provide authentication, authorization, or multi-user isolation.
 - The Web UI is intended for localhost only. Do not expose it through a public tunnel or internet-facing proxy.
-- It manages Skill files and Projection directories; it does not execute agents or replace their runtime configuration.
-- External Skill installation and updates cross network and trust boundaries. Review upstream sources and diffs before applying them. Skill Loom warns about [SkillSpector findings](docs/security-model.md#external-skill-inspection) after placing the files, but does not block them.
+- It manages Skill files and Projection directories; it does not replace your agents' runtime configuration. It runs an agent only if you send a prompt to Codex while [editing a skill](docs/skill-workspaces.md), which needs a local Codex CLI 0.164.x.
+- External Skill installation and updates cross network and trust boundaries. Review upstream sources and diffs before applying them. Skill Loom warns about [SkillSpector findings](docs/security-model.md#external-skill-inspection) after placing the files, but does not block them. You install SkillSpector separately, and a report with no findings does not prove that a skill is safe.
 - The Catalog has a required file contract. If you want unstructured skill folders without a lock file or Decks, Skill Loom adds more structure than you need.
 
 ## Installation
@@ -102,29 +102,32 @@ Start the local Web UI against the same Catalog:
 ./skill-loom ui
 ```
 
-When serving in static mode, the UI builds the frontend if it is missing, older than its sources, or targets an older API. For hot reload during development, use `./skill-loom ui --dev`.
+Open `http://127.0.0.1:8765`, or choose another port with `--port`. A fresh checkout has no frontend build, so the UI runs on the Vite dev server. To serve a static build instead, run `MY_SKILLS_VITE=0 ./skill-loom ui`. When serving in static mode, the UI builds the frontend if it is missing, older than its sources, or targets an older API. Once a build exists, static mode is the default. For hot reload during development, use `./skill-loom ui --dev`.
 
 Common command families:
 
-| Command family   | Purpose                                                              |
-| ---------------- | -------------------------------------------------------------------- |
-| `status`, `list` | Inspect Inventory, Projection state, and Project Decks               |
-| `skill`          | Move named Skills between Active, Archive, and Off                   |
-| `external`       | List, preview, check, update, and inspect External Skills            |
-| `custom`         | Check and update Custom Skills                                       |
-| `draft`          | List, promote, and install Draft Skills                              |
-| `deck`           | Show, save, merge, and apply Project or Shared Decks                 |
-| `project`        | Register project checkouts and manage committed project Skill copies |
-| `preset`         | Save and reapply named subsets of active global Skills               |
-| `plugin`         | Export a Deck as an installable agent plugin package                 |
-| `ui`             | Open the local web UI                                                |
+| Command family   | Purpose                                                                         |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `status`, `list` | Inspect Inventory, Projection state, and Project Decks                          |
+| `all`            | Preview restoring every tracked Skill, or restore with `--apply`                |
+| `install-deck`   | Install a Project Deck's Skills into the active global Skills                   |
+| `link-agents`    | Link named active Skills into the Claude Code and Antigravity Skill directories |
+| `skill`          | Move named Skills between Active, Archive, and Off                              |
+| `external`       | List, preview, check, update, and inspect External Skills                       |
+| `custom`         | Check and update Custom Skills                                                  |
+| `draft`          | List, promote, and install Draft Skills                                         |
+| `deck`           | Show, save, merge, and apply Project or Shared Decks                            |
+| `project`        | Register project checkouts and manage committed project Skill copies            |
+| `preset`         | Save and reapply named subsets of active global Skills                          |
+| `plugin`         | Export a Deck as an installable agent plugin package                            |
+| `ui`             | Open the local web UI                                                           |
 
-Run `./skill-loom --help` or `./skill-loom COMMAND --help` for exact arguments.
+Run `./skill-loom --help` for the command list and `./skill-loom ui --help` for the server options. Most other families print their usage as a hint when run with only `--json`, for example `./skill-loom external --json`.
 
 <details>
 <summary>Hermes Agent profiles and bulk sync</summary>
 
-To install a skill in Hermes Agent, select it in **Global skills**, expand **Projection targets and more**, and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove that profile's copy. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`. Hermes controls appear only when the home directory already exists.
+To install a skill in Hermes Agent, select it in **Global skills**, expand **Projection targets and more**, and turn on the switch for each profile you want in the right sidebar. Turn a switch off to remove a copy that Skill Loom installed. Other copies are shown as installed but not managed, and their switches are disabled. These switches do not change the skill's Global Projection state or overwrite existing files. The default destination is `~/.hermes/skills`; named profiles use `~/.hermes/profiles/<name>/skills`. Skill Loom also honors a custom `HERMES_HOME`. Hermes controls appear only when the home directory already exists.
 
 Under **Hermes Agent bulk sync**, preview and apply the saved Global Active skills to one profile at a time. Each profile has its own **Exclude from bulk sync** settings, stored in the Catalog's `.hermes-skills.json`. Turning a skill's install switch off also excludes it; turning it on clears the exclusion. Bulk sync skips existing skills and removes excluded copies only when the same installation was recorded by Skill Loom. Copies made before this feature are left alone by bulk sync.
 
