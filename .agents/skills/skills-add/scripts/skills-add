@@ -151,17 +151,22 @@ discard_unsettled() {
     for i in ${PRIOR_LINKS[@]+"${!PRIOR_LINKS[@]}"}; do
         args+=("--prior-link=${PRIOR_LINKS[$i]}" "--prior-link-target=${PRIOR_LINK_TARGETS[$i]}")
     done
+    # bun は子の signal 無視を解く。別の process group に分け、端末の Ctrl-C を trash に届かせない。
+    set -m
     MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" MY_SKILLS_CATALOG_EXPLICIT=1 \
         MY_SKILLS_ACTIVE_DIR="$ACTIVE_DIR" MY_SKILLS_ARCHIVE_DIR="$ARCHIVE_DIR" \
         MY_SKILLS_CLAUDE_SKILLS_DIR="$CLAUDE_DIR" MY_SKILLS_GEMINI_SKILLS_DIR="$GEMINI_DIR" \
-        bun "$DIR/discard-incomplete-skills.ts" "$LOCK_FILE" "${args[@]}" ||
-        echo "Warning: the incomplete install was not fully removed" >&2
+        bun "$DIR/discard-incomplete-skills.ts" "$LOCK_FILE" "${args[@]}" &
+    set +m
+    wait "$!" || echo "Warning: the incomplete install was not fully removed" >&2
 }
 
 finish() {
     local status=$?
+    trap '' INT TERM HUP
     rm -f "$TREE_FILE"
     discard_unsettled
+    trap - INT TERM HUP
     local kept=() name
     for name in ${PLANNED[@]+"${PLANNED[@]}"}; do
         [[ " ${UNSETTLED_FILES[*]-} " == *" $name "* ]] || kept+=("$name")

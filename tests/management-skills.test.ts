@@ -849,6 +849,60 @@ start() {
     expectRetryInstallsEverything(f);
   }, 60_000);
 
+  function startAddAll(f: Fixture) {
+    return Bun.spawn(
+      [
+        "bash",
+        path.join(SKILLS_ADD_DIR, "skills-add"),
+        "Owner/repo",
+        ...ALL_SKILLS,
+        "--no-commit",
+      ],
+      {
+        cwd: REPO_ROOT,
+        env: { ...f.env, MISE_YES: "1" },
+        stdout: "ignore",
+        stderr: "ignore",
+        detached: true,
+      }
+    );
+  }
+
+  function processGroupOf(leader: number): number[] {
+    return Bun.spawnSync(["ps", "-axo", "pid=,pgid="])
+      .stdout.toString()
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/).map(Number))
+      .flatMap(([pid, pgid]) => (pid && pgid === leader ? [pid] : []));
+  }
+
+  async function untilWritten(file: string): Promise<void> {
+    while (!fs.existsSync(file)) await Bun.sleep(20);
+  }
+
+  test.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)(
+    "%s from the terminal during the cleanup does not stop it",
+    async (signal) => {
+      const f = withInstalledSkills();
+      const before = placement(f);
+      installer(f, "place alpha\nstart beta\nexit 7");
+      const cleaning = path.join(f.root, "cleaning");
+      const trashStub = f.env.MY_SKILLS_TRASH_BIN ?? "";
+      const moveToTrash = fs.readFileSync(trashStub, "utf8").split("\n")[1];
+      fs.writeFileSync(
+        trashStub,
+        `#!/bin/sh\ntouch '${cleaning}'\nsleep 1\n${moveToTrash}\n`
+      );
+      const added = startAddAll(f);
+      await untilWritten(cleaning);
+      for (const pid of processGroupOf(added.pid)) process.kill(pid, signal);
+      expect(await added.exited).toBe(7);
+      expect(placement(f)).toEqual(before);
+    },
+    60_000
+  );
+
   test("a registration that fails on the second skill leaves only what was there before", () => {
     const f = withInstalledSkills();
     const before = placement(f);
