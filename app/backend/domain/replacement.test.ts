@@ -125,12 +125,14 @@ describe("setAsideForReplacement", () => {
         state: "active",
         lockEntry: { source: "old/repo", sourceUrl: "x", skillPath: "a" },
         cliLockEntry: { source: "old/repo" },
+        agentLinks: expect.any(Object),
       },
       {
         name: "beta",
         state: "archive",
         lockEntry: { source: "old/repo", sourceUrl: "x", skillPath: "b" },
         cliLockEntry: null,
+        agentLinks: { claude: null, gemini: null },
       },
     ]);
     expect(body("active", "alpha")).toBeNull();

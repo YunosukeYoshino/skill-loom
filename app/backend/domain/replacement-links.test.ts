@@ -1,0 +1,306 @@
+/**
+ * 取り込みの失敗で、利用者が前から張っていたエージェントのリンクを変えないことのテスト。
+ */
+
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolveSelectedExternalSkills } from "./external";
+import { loadLock } from "./inventory";
+import {
+  installExternalSelection,
+  recoverPendingReplacements,
+  setAsideForReplacement,
+} from "./replacement";
+
+const AGENTS = ["claude", "gemini"] as const;
+
+let sandbox: string;
+const touched: string[] = [];
+const at = (...parts: string[]) => join(sandbox, ...parts);
+
+function setEnv(name: string, value: string): void {
+  touched.push(name);
+  process.env[name] = value;
+}
+
+function writeScript(name: string, body: string): string {
+  writeFileSync(at(name), `#!/bin/bash\n${body}\n`);
+  chmodSync(at(name), 0o755);
+  return at(name);
+}
+
+function placeSkill(where: "active" | "archive", name: string): void {
+  mkdirSync(at(where, name), { recursive: true });
+  writeFileSync(at(where, name, "SKILL.md"), `old ${name}`);
+}
+
+function linkByUser(name: string, target = at("mine", name)): void {
+  for (const agent of AGENTS) symlinkSync(target, at(agent, name));
+}
+
+function linksOf(name: string) {
+  return AGENTS.map((agent) => {
+    const link = at(agent, name);
+    const stat = lstatSync(link, { throwIfNoEntry: false });
+    if (!stat) return "none";
+    return stat.isSymbolicLink() ? readlinkSync(link) : "not a link";
+  });
+}
+
+function register(entries: Record<string, object>): void {
+  const lock = {
+    version: 1,
+    custom: { repo: "me/catalog", skills: {} },
+    vendor: {},
+    external: entries,
+  };
+  writeFileSync(at("skills.lock.json"), JSON.stringify(lock));
+}
+
+const fromSource = (source: string, installSkill?: string) => ({
+  source,
+  sourceUrl: "x",
+  skillPath: "SKILL.md",
+  ...(installSkill ? { installSkill } : {}),
+});
+
+function importSkills(names: string[], replace: string[] = []) {
+  return installExternalSelection(
+    "new/repo",
+    resolveSelectedExternalSkills(
+      loadLock(),
+      "new/repo",
+      new Set(names),
+      names.map((name) => ({ name, path: `skills/${name}/SKILL.md` })),
+      new Set(replace)
+    )
+  );
+}
+
+function stubInstaller(body: string): void {
+  setEnv(
+    "MY_SKILLS_ADD_SCRIPT",
+    writeScript(
+      "add-stub",
+      `put() { mkdir -p '${at("active")}'/"$1" && echo half > '${at("active")}'/"$1/SKILL.md"; }
+relink() { for agent in claude gemini; do rm -f '${sandbox}'/"$agent/$1"; ln -s ../active/"$1" '${sandbox}'/"$agent/$1"; done; }
+copy() { for agent in claude gemini; do rm -f '${sandbox}'/"$agent/$1"; mkdir '${sandbox}'/"$agent/$1"; done; }
+${body}`
+    )
+  );
+}
+
+beforeEach(() => {
+  sandbox = mkdtempSync(join(tmpdir(), "my-skills-replacement-links-"));
+  for (const sub of ["active", "archive", ...AGENTS, "mine/alpha", "mine/beta"])
+    mkdirSync(at(sub), { recursive: true });
+  setEnv("MY_SKILLS_ACTIVE_DIR", at("active"));
+  setEnv("MY_SKILLS_ARCHIVE_DIR", at("archive"));
+  setEnv("MY_SKILLS_CLAUDE_SKILLS_DIR", at("claude"));
+  setEnv("MY_SKILLS_GEMINI_SKILLS_DIR", at("gemini"));
+  setEnv("MY_SKILLS_GLOBAL_LOCK_FILE", at("cli-lock.json"));
+  setEnv("MY_SKILLS_LOCK_FILE", at("skills.lock.json"));
+  setEnv("MY_SKILLS_IGNORE_FILE", at("ignore.json"));
+  setEnv(
+    "MY_SKILLS_TRASH_BIN",
+    writeScript("trash-stub", 'exec rm -rf -- "$@"')
+  );
+  setEnv("MY_SKILLS_ADD_BIN", writeScript("no-cli", "exit 1"));
+  register({});
+  writeFileSync(at("cli-lock.json"), '{"version":1,"skills":{}}');
+});
+
+afterEach(() => {
+  for (const name of touched) delete process.env[name];
+  touched.length = 0;
+  rmSync(sandbox, { recursive: true, force: true });
+});
+
+const FAILURES = {
+  "CLI が何もせずに失敗": "exit 1",
+  "CLI がリンクを張り替えた後に失敗":
+    "for n in alpha beta; do put $n; relink $n; done; exit 1",
+  "CLI がリンクを実体の写しに置き換えた後に失敗":
+    "for n in alpha beta; do put $n; copy $n; done; exit 1",
+  "0 で終わったが一部が入っていない": "put alpha; relink alpha; exit 0",
+};
+
+describe("新規の取り込みの失敗", () => {
+  for (const [label, script] of Object.entries(FAILURES)) {
+    test(`${label}: 利用者のリンクは元のリンク先のまま`, async () => {
+      linkByUser("alpha");
+      linkByUser("beta", "../unmounted/beta");
+      stubInstaller(script);
+
+      await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+
+      expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+      expect(linksOf("beta")).toEqual([
+        "../unmounted/beta",
+        "../unmounted/beta",
+      ]);
+      expect(readdirSync(at("active"))).toEqual([]);
+    });
+  }
+
+  test("前からリンクが無ければ、CLI が張ったリンクは残さない", async () => {
+    symlinkSync(at("mine/alpha"), at("claude/alpha"));
+    stubInstaller("put alpha; relink alpha; exit 1");
+
+    await expect(importSkills(["alpha"])).rejects.toThrow();
+
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), "none"]);
+  });
+
+  test("入りかけた実体をゴミ箱へ送れなくても、リンクは戻る", async () => {
+    linkByUser("alpha");
+    linkByUser("beta");
+    stubInstaller(FAILURES["CLI がリンクを張り替えた後に失敗"]);
+    setEnv("MY_SKILLS_TRASH_BIN", writeScript("trash-fails", "exit 1"));
+
+    await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+});
+
+describe("置き換えの失敗", () => {
+  beforeEach(() => {
+    register({
+      alpha: fromSource("old/repo"),
+      beta: fromSource("old/repo"),
+    });
+    placeSkill("active", "alpha");
+    placeSkill("archive", "beta");
+    linkByUser("alpha");
+    linkByUser("beta");
+  });
+
+  function expectUntouched(): void {
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+    expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
+    expect(readFileSync(at("archive/beta/SKILL.md"), "utf8")).toBe("old beta");
+    expect(readdirSync(at("archive/.replace"))).toEqual([]);
+  }
+
+  for (const [label, script] of Object.entries(FAILURES)) {
+    test(`${label}: Active と Archive のリンクは元のリンク先のまま`, async () => {
+      stubInstaller(script);
+
+      await expect(
+        importSkills(["alpha", "beta"], ["alpha", "beta"])
+      ).rejects.toThrow();
+
+      expectUntouched();
+    });
+  }
+
+  test("退避の途中で失敗しても、リンクは元のリンク先のまま", () => {
+    chmodSync(sandbox, 0o555);
+    try {
+      expect(() => setAsideForReplacement(["alpha", "beta"])).toThrow();
+    } finally {
+      chmodSync(sandbox, 0o755);
+    }
+    recoverPendingReplacements();
+
+    expectUntouched();
+  });
+
+  test("導入の途中で落ちても、起動時の復旧でリンクが元のリンク先に戻る", () => {
+    setAsideForReplacement(["alpha", "beta"]);
+    placeSkill("active", "beta");
+    for (const agent of AGENTS) {
+      symlinkSync("../active/alpha", at(agent, "alpha"));
+      rmSync(at(agent, "beta"));
+      symlinkSync("../active/beta", at(agent, "beta"));
+    }
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expectUntouched();
+  });
+
+  test("入りかけた実体をゴミ箱へ送れなくても、リンクは戻る", async () => {
+    stubInstaller(FAILURES["CLI がリンクを張り替えた後に失敗"]);
+    setEnv("MY_SKILLS_TRASH_BIN", writeScript("trash-fails", "exit 1"));
+
+    await expect(
+      importSkills(["alpha", "beta"], ["alpha", "beta"])
+    ).rejects.toThrow();
+
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+
+  test("リンクの記録が無い古い journal は、Active に標準のリンクを張る", () => {
+    const { dir } = setAsideForReplacement(["alpha"]);
+    const path = join(dir, "journal.json");
+    const journal = JSON.parse(readFileSync(path, "utf8"));
+    for (const row of journal.rows) delete row.agentLinks;
+    writeFileSync(path, JSON.stringify(journal));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
+  });
+
+  test("リンクの記録が壊れた journal は復旧せず警告だけ返す", () => {
+    const { dir } = setAsideForReplacement(["alpha"]);
+    const path = join(dir, "journal.json");
+    const journal = JSON.parse(readFileSync(path, "utf8"));
+    journal.rows[0].agentLinks = { claude: 1, gemini: null };
+    writeFileSync(path, JSON.stringify(journal));
+
+    expect(recoverPendingReplacements()).toContain(dir);
+
+    expect(existsSync(join(dir, "alpha", "SKILL.md"))).toBe(true);
+  });
+});
+
+describe("展開名で登録した skill の取り込み", () => {
+  beforeEach(() => {
+    register({ "my-guide": fromSource("new/repo", "guide") });
+    linkByUser("guide", at("mine/alpha"));
+    linkByUser("my-guide", at("mine/beta"));
+  });
+
+  for (const installed of [false, true]) {
+    test(`上流名の skill が${installed ? "ある" : "ない"}とき、失敗しても両方の名前のリンクが元のまま`, async () => {
+      if (installed) placeSkill("active", "guide");
+      writeFileSync(
+        at("cli-lock.json"),
+        '{"version":1,"skills":{"guide":{"source":"new/repo"}}}'
+      );
+      setEnv(
+        "MY_SKILLS_ADD_BIN",
+        writeScript(
+          "cli-stub",
+          `for agent in claude gemini; do rm -f '${sandbox}'/$agent/guide; ln -s ../active/guide '${sandbox}'/$agent/guide; done; exit 1`
+        )
+      );
+
+      await expect(importSkills(["guide"])).rejects.toThrow();
+
+      expect(linksOf("guide")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+      expect(linksOf("my-guide")).toEqual([at("mine/beta"), at("mine/beta")]);
+      expect(existsSync(at("active/guide/SKILL.md"))).toBe(installed);
+    });
+  }
+});

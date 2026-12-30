@@ -21,6 +21,7 @@ import {
   mkdtempSync,
   rmdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   symlinkSync,
   unlinkSync,
@@ -97,9 +98,53 @@ export function trashPath(path: string): void {
   }
 }
 
+const AGENT_SKILL_DIRS = {
+  claude: claudeSkillsDir,
+  gemini: geminiSkillsDir,
+};
+
 /** エージェントが実際に読むディレクトリ。どちらも ACTIVE_DIR への symlink を張る。 */
 function agentSkillDirs(): string[] {
-  return [claudeSkillsDir(), geminiSkillsDir()];
+  return Object.values(AGENT_SKILL_DIRS).map((dir) => dir());
+}
+
+type AgentName = keyof typeof AGENT_SKILL_DIRS;
+
+/** ある名前のリンクが、エージェントごとに指していた先。リンクでなければ null。 */
+export type AgentLinks = Record<AgentName, string | null>;
+
+const AGENT_NAMES = Object.keys(AGENT_SKILL_DIRS) as AgentName[];
+
+export function isAgentLinks(value: unknown): value is AgentLinks {
+  if (!value || typeof value !== "object") return false;
+  const links = value as Record<string, unknown>;
+  return AGENT_NAMES.every(
+    (agent) => links[agent] === null || typeof links[agent] === "string"
+  );
+}
+
+function linkTarget(path: string): string | null {
+  return isSymlink(path) ? readlinkSync(path) : null;
+}
+
+export function readAgentLinks(name: string): AgentLinks {
+  const targetIn = (agent: AgentName) =>
+    linkTarget(join(AGENT_SKILL_DIRS[agent](), name));
+  return { claude: targetIn("claude"), gemini: targetIn("gemini") };
+}
+
+/** 控えたリンクへ戻す。控えたときに無かったリンクは外す。 */
+export function restoreAgentLinks(name: string, links: AgentLinks): void {
+  for (const agent of AGENT_NAMES) {
+    const link = join(AGENT_SKILL_DIRS[agent](), name);
+    const target = links[agent];
+    if (linkTarget(link) === target) continue;
+    if (isSymlink(link)) unlinkSync(link);
+    if (target === null) continue;
+    trashPath(link);
+    mkdirSync(AGENT_SKILL_DIRS[agent](), { recursive: true });
+    symlinkSync(target, link);
+  }
 }
 
 export function linkAgentSkillDirs(name: string): void {
@@ -495,9 +540,18 @@ export function isAliasedExternal(
 
 /**
  * skills CLI は上流名から作ったフォルダへ書く。先にそのフォルダを退避し、
- * 新規 install を展開名へ移してから元のフォルダを戻す。
+ * 新規 install を展開名へ移してから、元のフォルダと上流名のリンクを戻す。
  */
 function withStashedUpstream(installSkill: string, fn: () => void): void {
+  const links = readAgentLinks(installSkill);
+  try {
+    withStashedUpstreamDir(installSkill, fn);
+  } finally {
+    restoreAgentLinks(installSkill, links);
+  }
+}
+
+function withStashedUpstreamDir(installSkill: string, fn: () => void): void {
   const srcDir = join(activeDir(), installSkill);
   if (!exists(srcDir) && !isSymlink(srcDir)) {
     fn();
@@ -515,7 +569,6 @@ function withStashedUpstream(installSkill: string, fn: () => void): void {
       const restored = join(activeDir(), installSkill);
       if (exists(restored) || isSymlink(restored)) trashPath(restored);
       movePath(stashDir, restored);
-      linkAgentSkillDirs(installSkill);
     }
     rmdirSync(stashRoot);
   }
