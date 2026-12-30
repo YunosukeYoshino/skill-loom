@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSelectedExternalSkills } from "./external";
 import { loadLock } from "./inventory";
+import { ProjectionInstallError } from "./projection";
 import {
   installExternalSelection,
   recoverPendingReplacements,
@@ -385,7 +386,7 @@ describe("展開名で登録した skill の取り込み", () => {
 
   for (const [result, exitCode] of [
     ["成功は成功のまま", 0],
-    ["失敗は元のエラーのまま", 7],
+    ["失敗は元のエラーに警告を足す", 7],
   ] as const) {
     test(`上流名のリンクを戻せなくても、${result}`, async () => {
       setEnv(
@@ -400,7 +401,10 @@ exit ${exitCode}`
       );
       failTrashOf(at("claude/guide"));
 
-      const outcome = await importSkills(["guide"]).then(() => "ok", String);
+      const outcome = await importSkills(["guide"]).then(
+        () => "ok",
+        (error: unknown) => error
+      );
 
       if (exitCode === 0) {
         expect(outcome).toBe("ok");
@@ -408,8 +412,9 @@ exit ${exitCode}`
           "new"
         );
       } else {
-        expect(outcome).toContain(at("cli-stub"));
-        expect(outcome).not.toContain("trash failed");
+        expect(outcome).toBeInstanceOf(ProjectionInstallError);
+        expect(String(outcome)).toContain(at("cli-stub"));
+        expect(String(outcome)).toContain(at("claude/guide"));
       }
       expect(linksOf("guide")).toEqual(["not a link", at("mine/alpha")]);
       expect(linksOf("my-guide")).toEqual([at("mine/beta"), at("mine/beta")]);

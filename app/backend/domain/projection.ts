@@ -44,7 +44,7 @@ import {
 } from "./config";
 import { resolveCatalogPath } from "./catalogPaths";
 import { loadDeck } from "./decks";
-import { ValueError } from "./errors";
+import { ValueError, withWarning } from "./errors";
 import { copySkillTree } from "./skill-files";
 import {
   type GlobalLockEntry,
@@ -560,10 +560,11 @@ function withStashedUpstream(installSkill: string, fn: () => void): void {
   const links = readAgentLinks(installSkill);
   try {
     withStashedUpstreamDir(installSkill, fn);
-  } finally {
-    const warning = restoreAgentLinks(installSkill, links);
-    if (warning) console.warn(warning);
+  } catch (error) {
+    throw withWarning(error, restoreAgentLinks(installSkill, links));
   }
+  const warning = restoreAgentLinks(installSkill, links);
+  if (warning) console.warn(warning);
 }
 
 function withStashedUpstreamDir(installSkill: string, fn: () => void): void {

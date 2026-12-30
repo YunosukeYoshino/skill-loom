@@ -31,7 +31,7 @@ import { join } from "node:path";
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { ValueError } from "./errors";
+import { ValueError, withWarning } from "./errors";
 import {
   assertValidExternalSkillName,
   isArgvSafeSkillName,
@@ -325,13 +325,6 @@ export function finishReplacement(handle: ReplacementHandle): string {
     warnings.push(deregisterFromCliLock(new Set(archived)));
   trashPath(handle.dir);
   return warnings.filter(Boolean).join("\n");
-}
-
-function withWarning(error: unknown, warning: string): unknown {
-  if (!warning) return error;
-  return new Error(
-    `${error instanceof Error ? error.message : String(error)} / ${warning}`
-  );
 }
 
 /**
