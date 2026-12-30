@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -13,7 +13,7 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import * as os from "node:os";
 import { join } from "node:path";
 import type { HermesSyncPreview } from "@shared/api-types";
 import { loadLock } from "./domain/inventory";
@@ -23,7 +23,7 @@ import { workbenchMetadata } from "./workbench";
 async function withHermesFixture(
   run: (fixture: ReturnType<typeof buildFixture>) => Promise<void>
 ) {
-  const root = mkdtempSync(join(tmpdir(), "loom-hermes-sync-"));
+  const root = mkdtempSync(join(os.tmpdir(), "loom-hermes-sync-"));
   const settings = {
     HERMES_HOME: join(root, "hermes"),
     MY_SKILLS_CATALOG_DIR: root,
@@ -35,9 +35,13 @@ async function withHermesFixture(
     ([key]) => [key, process.env[key]] as const
   );
   Object.assign(process.env, settings);
+  const home = join(root, "home");
+  mkdirSync(join(home, ".hermes"), { recursive: true });
+  const homedir = spyOn(os, "homedir").mockReturnValue(home);
   try {
     await run(buildFixture(root, settings.HERMES_HOME));
   } finally {
+    homedir.mockRestore();
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -383,9 +387,8 @@ test("Hermes migrates legacy state and isolates matching profiles across real ho
       expect((await exclude("default", "beta")).status).toBe(200);
       const migrated = JSON.parse(readFileSync(stateFile, "utf8"));
       expect(migrated.default).toBeUndefined();
-      const nativeHome = join(homedir(), ".hermes");
       const nativeKey = JSON.stringify([
-        existsSync(nativeHome) ? realpathSync(nativeHome) : nativeHome,
+        realpathSync(join(root, "home/.hermes")),
         "default",
       ]);
       expect(migrated[nativeKey].excluded).toEqual(["alpha"]);

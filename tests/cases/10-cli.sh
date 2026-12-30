@@ -244,13 +244,15 @@ test_no_script_shells_out_to_deleted_python_cli() {
   # bin/my-skills.py は #75 で削除された。残存スクリプトが削除済み CLI を呼び続けると、
   # skills-add の install が終わったあとで exit 2 で落ちる（実例: gh-stack 取り込み）。
   # CLI の入口は ./skill-loom (TypeScript) なので、実行参照が残っていないか固定する。
-  local hits
-  hits=$(rg -n 'bin/my-skills\.py' \
-    .agents/skills/*/scripts/ skills/*/*/scripts/ drafts/skills/*/scripts/ 2>/dev/null || true)
-  if [ -z "$hits" ]; then
+  local hits rc=0
+  hits=$(git grep -n --untracked -F 'bin/my-skills.py' -- \
+    ':(glob).agents/skills/*/scripts/**' \
+    ':(glob)skills/*/*/scripts/**' \
+    ':(glob)drafts/skills/*/scripts/**' 2>&1) || rc=$?
+  if [ "$rc" -eq 1 ]; then
     pass "test_no_script_shells_out_to_deleted_python_cli: no stale bin/my-skills.py refs"
   else
-    fail "test_no_script_shells_out_to_deleted_python_cli: stale refs found"
+    fail "test_no_script_shells_out_to_deleted_python_cli: stale refs found or search failed (exit $rc)"
     echo "$hits"
   fi
 }
