@@ -28,7 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
   activeDir,
@@ -133,18 +133,32 @@ export function readAgentLinks(name: string): AgentLinks {
   return { claude: targetIn("claude"), gemini: targetIn("gemini") };
 }
 
-/** 控えたリンクへ戻す。控えたときに無かったリンクは外す。 */
-export function restoreAgentLinks(name: string, links: AgentLinks): void {
-  for (const agent of AGENT_NAMES) {
+/**
+ * 控えたリンクへ戻す。控えたときに無かったリンクは外す。
+ * 戻せないリンクがあっても残りを続け、戻せなかった分を警告文で返す。
+ */
+export function restoreAgentLinks(name: string, links: AgentLinks): string {
+  return AGENT_NAMES.map((agent) => {
     const link = join(AGENT_SKILL_DIRS[agent](), name);
-    const target = links[agent];
-    if (linkTarget(link) === target) continue;
-    if (isSymlink(link)) unlinkSync(link);
-    if (target === null) continue;
-    trashPath(link);
-    mkdirSync(AGENT_SKILL_DIRS[agent](), { recursive: true });
-    symlinkSync(target, link);
-  }
+    try {
+      restoreLink(link, links[agent]);
+      return "";
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return `エージェントのリンクを元に戻せませんでした（元のリンク先: ${links[agent] ?? "なし"}）: ${link}（${reason}）`;
+    }
+  })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function restoreLink(link: string, target: string | null): void {
+  if (linkTarget(link) === target) return;
+  if (isSymlink(link)) unlinkSync(link);
+  if (target === null) return;
+  trashPath(link);
+  mkdirSync(dirname(link), { recursive: true });
+  symlinkSync(target, link);
 }
 
 export function linkAgentSkillDirs(name: string): void {
@@ -547,7 +561,8 @@ function withStashedUpstream(installSkill: string, fn: () => void): void {
   try {
     withStashedUpstreamDir(installSkill, fn);
   } finally {
-    restoreAgentLinks(installSkill, links);
+    const warning = restoreAgentLinks(installSkill, links);
+    if (warning) console.warn(warning);
   }
 }
 

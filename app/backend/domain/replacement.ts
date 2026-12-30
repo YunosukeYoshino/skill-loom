@@ -226,7 +226,7 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
   try {
     for (const row of pending) warnings.push(restoreFiles(handle, row));
   } finally {
-    for (const row of pending) restoreLinks(row);
+    for (const row of pending) warnings.push(restoreLinks(row));
   }
   for (const row of handle.rows) warnings.push(restoreCatalogDir(handle, row));
   const lock = loadLock();
@@ -277,9 +277,10 @@ function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
   return "";
 }
 
-function restoreLinks({ name, state, agentLinks }: ReplacedRow): void {
-  if (agentLinks) restoreAgentLinks(name, agentLinks);
-  else if (state === "active") linkAgentSkillDirs(name);
+function restoreLinks({ name, state, agentLinks }: ReplacedRow): string {
+  if (agentLinks) return restoreAgentLinks(name, agentLinks);
+  if (state === "active") linkAgentSkillDirs(name);
+  return "";
 }
 
 /** 本体を戻せた行に印を付け、起動時の復旧では原本の戻しだけを続けさせる。 */
@@ -326,6 +327,13 @@ export function finishReplacement(handle: ReplacementHandle): string {
   return warnings.filter(Boolean).join("\n");
 }
 
+function withWarning(error: unknown, warning: string): unknown {
+  if (!warning) return error;
+  return new Error(
+    `${error instanceof Error ? error.message : String(error)} / ${warning}`
+  );
+}
+
 /**
  * 退避 → install → commit → 後始末 を通す。install が投げたら巻き戻してから投げ直す。
  * 後始末の失敗は投げない（新しい skill は入っている）。journal が残り、次回起動時に続きを行う。
@@ -339,11 +347,7 @@ export async function replaceWhileInstalling<T>(
   try {
     installed = await install();
   } catch (error) {
-    const warning = rollbackReplacement(handle);
-    if (!warning) throw error;
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)} / ${warning}`
-    );
+    throw withWarning(error, rollbackReplacement(handle));
   }
   commitReplacement(handle);
   try {
@@ -386,16 +390,18 @@ export async function installExternalSelection(
       await runExternalInstall(source, names, toInstall);
       return registerInstalledExternalSelection(source, names, toInstall)[1];
     } catch (error) {
+      const warnings: string[] = [];
       try {
         const current = loadLock();
         for (const name of added) delete current.external?.[name];
         saveLock(current);
         for (const name of added) discardDeployedSkill(name);
       } finally {
-        for (const [name, links] of linksBefore) restoreAgentLinks(name, links);
+        for (const [name, links] of linksBefore)
+          warnings.push(restoreAgentLinks(name, links));
       }
       deregisterFromCliLock(added);
-      throw error;
+      throw withWarning(error, warnings.filter(Boolean).join("\n"));
     }
   };
   const [unignored, warning] =
