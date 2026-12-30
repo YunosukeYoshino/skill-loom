@@ -180,6 +180,9 @@ finish() {
     exit "$status"
 }
 trap finish EXIT
+# bash は前面のコマンドが終わってから trap を動かす。CLI が書き終えてから片付けが始まる。
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 mkdir -p "$ACTIVE_DIR"
 

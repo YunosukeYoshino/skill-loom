@@ -795,7 +795,7 @@ start() {
     (name) => ["--skill", name]
   );
 
-  function addAll(f: Fixture, timeout?: number) {
+  function addAll(f: Fixture) {
     const result = Bun.spawnSync(
       [
         "bash",
@@ -804,7 +804,7 @@ start() {
         ...ALL_SKILLS,
         "--no-commit",
       ],
-      { cwd: REPO_ROOT, env: { ...f.env, MISE_YES: "1" }, timeout }
+      { cwd: REPO_ROOT, env: { ...f.env, MISE_YES: "1" } }
     );
     return {
       exitCode: result.exitCode,
@@ -839,15 +839,6 @@ start() {
     },
     60_000
   );
-
-  test("an interrupted install leaves only what was there before", () => {
-    const f = withInstalledSkills();
-    const before = placement(f);
-    installer(f, "place alpha\nstart beta\nexec sleep 8");
-    expect(addAll(f, 5_000).exitCode).not.toBe(0);
-    expect(placement(f)).toEqual(before);
-    expectRetryInstallsEverything(f);
-  }, 60_000);
 
   function startAddAll(f: Fixture) {
     return Bun.spawn(
@@ -899,6 +890,35 @@ start() {
       for (const pid of processGroupOf(added.pid)) process.kill(pid, signal);
       expect(await added.exited).toBe(7);
       expect(placement(f)).toEqual(before);
+    },
+    60_000
+  );
+
+  test.each([
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ] as const)(
+    "%s to skills-add alone leaves nothing the CLI writes afterwards",
+    async (signal, exitCode) => {
+      const f = withInstalledSkills();
+      const before = placement(f);
+      const started = path.join(f.root, "started");
+      const finished = path.join(f.root, "finished");
+      installer(
+        f,
+        `place alpha
+touch '${started}'
+sleep 1
+place beta
+touch '${finished}'`
+      );
+      const added = startAddAll(f);
+      await untilWritten(started);
+      added.kill(signal);
+      expect(await added.exited).toBe(exitCode);
+      await untilWritten(finished);
+      expect(placement(f)).toEqual(before);
+      expectRetryInstallsEverything(f);
     },
     60_000
   );
