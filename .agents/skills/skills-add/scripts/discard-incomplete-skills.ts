@@ -6,7 +6,8 @@
  *
  * --unregister は Inventory lock の external からだけ外す。--discard は Active / Archive の実体、
  * agent のリンク、CLI lock の登録を捨てる。--prior-link は導入前からあった agent のリンクで、
- * --discard した名前の分を元のリンク先へ戻す。片付けきれなければ非 0 で終わる。
+ * --discard した名前の分を元のリンク先へ戻す。実体を捨てられなかった名前は、再実行で登録できるよう
+ * CLI lock の登録を残す。片付けきれなければ非 0 で終わる。
  */
 import { symlinkSync } from "node:fs";
 import { basename } from "node:path";
@@ -57,13 +58,17 @@ const priorLinks = values["prior-link"]
   .map((link, i) => ({ link, target: targets[i] ?? "" }))
   .filter(({ link }) => values.discard.includes(basename(link)));
 
+const discarded = new Set<string>();
 const steps = [
   () => unregister(lockPath, values.unregister),
+  ...values.discard.map((name) => () => {
+    discardDeployedSkill(name);
+    discarded.add(name);
+  }),
   () => {
-    const warning = deregisterFromCliLock(new Set(values.discard));
+    const warning = deregisterFromCliLock(discarded);
     if (warning) throw new Error(warning);
   },
-  ...values.discard.map((name) => () => discardDeployedSkill(name)),
   ...priorLinks.map(({ link, target }) => () => {
     trashPath(link);
     symlinkSync(target, link);

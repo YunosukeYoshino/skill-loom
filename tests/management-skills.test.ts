@@ -1028,6 +1028,67 @@ copy_over_link() {
     60_000
   );
 
+  function failTrashFor(f: Fixture, pattern: string): void {
+    const trashStub = f.env.MY_SKILLS_TRASH_BIN ?? "";
+    const [shebang, moveToTrash] = fs
+      .readFileSync(trashStub, "utf8")
+      .split("\n");
+    fs.writeFileSync(
+      trashStub,
+      `${shebang}\ncase "$1" in ${pattern}) exit 1 ;; esac\n${moveToTrash}\n`
+    );
+  }
+
+  function cliRegistrations(f: Fixture): string[] {
+    const file = f.env.MY_SKILLS_GLOBAL_LOCK_FILE ?? "";
+    return Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).skills);
+  }
+
+  test("a retry registers the skills that could not be moved to the trash", () => {
+    const f = withInstalledSkills();
+    installer(f, "place alpha\nplace beta\nexit 7");
+    failTrashFor(f, "*");
+    expect(addAll(f).exitCode).toBe(7);
+    expect(cliRegistrations(f)).toEqual([
+      "registered",
+      "unregistered",
+      "alpha",
+      "beta",
+    ]);
+    installer(f, "exit 9");
+    const retried = addAll(f);
+    expect(retried.exitCode).toBe(0);
+    expect(retried.stdout).toContain(
+      "=== Done: registered unregistered, alpha, beta "
+    );
+  }, 60_000);
+
+  test("one skill that cannot be moved to the trash does not stop the rest of the cleanup", () => {
+    const f = withInstalledSkills();
+    const own = path.join(f.root, "dev/beta");
+    fs.mkdirSync(own, { recursive: true });
+    const link = path.join(f.env.MY_SKILLS_CLAUDE_SKILLS_DIR ?? "", "beta");
+    fs.symlinkSync(own, link);
+    installer(f, `place alpha\nrm '${link}'\nplace beta\nexit 7`);
+    failTrashFor(f, "*/alpha");
+    const failed = addAll(f);
+    expect(failed.exitCode).toBe(7);
+    expect(failed.stderr).toContain(
+      "the incomplete install was not fully removed"
+    );
+    expect(cliRegistrations(f)).toEqual([
+      "registered",
+      "unregistered",
+      "alpha",
+    ]);
+    expect(fs.readdirSync(f.active).sort()).toEqual([
+      "alpha",
+      "registered",
+      "unregistered",
+    ]);
+    expect(fs.readlinkSync(link)).toBe(own);
+  }, 60_000);
+
   test("an unfiltered new install keeps the upstream name", () => {
     const f = fixture();
     expect(f.runUnfiltered().exitCode).toBe(0);
