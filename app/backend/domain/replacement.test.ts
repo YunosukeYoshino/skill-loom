@@ -552,6 +552,29 @@ describe("installExternalSelection", () => {
 
     expect(readJsonFile(dir("ignore.json")).ignore).toEqual(["other"]);
   });
+
+  test("新しい skill だけを取り込んでも ignore から外し、その件数を返す", async () => {
+    writeFileSync(
+      dir("add-stub"),
+      `#!/bin/sh\nmkdir '${dir("active", "gamma")}'\n`
+    );
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+    writeFileSync(
+      dir("ignore.json"),
+      JSON.stringify({ ignore: ["gamma", "other"] })
+    );
+    const candidate = { name: "gamma", path: "gamma/SKILL.md" };
+
+    expect(
+      await installExternalSelection("new/repo", [
+        { candidate, upstreamName: "gamma", deployName: "gamma" },
+      ])
+    ).toEqual([1, ""]);
+
+    expect(readJsonFile(dir("ignore.json")).ignore).toEqual(["other"]);
+  });
 });
 
 describe("installExternalSelection の失敗", () => {
@@ -1226,6 +1249,24 @@ describe("片付けが残った後の復旧", () => {
 
     expect(body("active", "alpha")).toBe("reinstalled\n");
     expect(external().alpha.source).toBe("new/repo");
+  });
+
+  test("成功した取り込みの退避所が消えた後も、ほかの skill が残る古い退避所から古い版へ戻さない", () => {
+    place("active", "alpha", "old alpha");
+    place("active", "beta", "old beta");
+    setAsideForReplacement(["alpha", "beta"]);
+    place("active", "alpha", "half alpha");
+    const succeeded = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "new alpha");
+    commitReplacement(succeeded);
+    expect(finishReplacement(succeeded)).toBe("");
+    expect(existsSync(succeeded.dir)).toBe(false);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(body("active", "beta")).toBe("old beta");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
   });
 
   test("古い退避所を取り消せなくても、成功した取り込みの版と登録を変えない", () => {
