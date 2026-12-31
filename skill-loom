@@ -48,6 +48,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     if [[ "${args[i]}" == "ui" ]]; then
       exec bun "$SCRIPT_DIR/app/backend/index.ts" "${args[@]:0:i}" "${args[@]:i+1}"
     fi
+    if [[ "${args[i]}" == "mcp" ]]; then
+      exec bun "$SCRIPT_DIR/app/backend/mcp/entry.ts" "${args[@]:0:i}" "${args[@]:i+1}"
+    fi
     break
   fi
 done
