@@ -553,27 +553,30 @@ export async function installExternalSelection(
   const unignored = incoming.filter((name) => ignored.has(name)).length;
 
   const install = async () => {
+    let warning = "";
     if (toInstall.length > 0) {
       const names = new Set(toInstall.map((row) => row.deployName));
-      await runExternalInstall(source, names, toInstall);
+      warning = await runExternalInstall(source, names, toInstall);
       registerInstalledExternalSelection(source, names, toInstall);
     }
     retargetExternalEntries(source, off);
-    return unignored;
+    return warning;
   };
   const undoInstall = () => discardAdded(linksBefore);
 
   const keep = [...alreadyInstalled, ...offNames];
-  if (placed.length + keep.length > 0 || isAwaitedByAnyStash([...added]))
-    return replaceWhileInstalling(placed, install, {
+  if (placed.length + keep.length > 0 || isAwaitedByAnyStash([...added])) {
+    const warnings = await replaceWhileInstalling(placed, install, {
       keep,
       added: [...added],
       undoInstall,
     });
+    return [unignored, warnings.filter(Boolean).join("\n")];
+  }
   try {
-    await install();
+    const warning = await install();
     removeIgnoredSkills(new Set(incoming));
-    return [unignored, ""];
+    return [unignored, warning];
   } catch (error) {
     throw withWarning(error, undoInstall());
   }

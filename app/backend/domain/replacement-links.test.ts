@@ -728,6 +728,29 @@ describe("展開名で登録した skill の取り込み", () => {
     });
   }
 
+  test("CLI が上流名の実体を置いてから失敗しても、実体を残さず、やり直せば取り込める", async () => {
+    const cli = (exitCode: number) =>
+      writeScript(
+        "cli-stub",
+        `mkdir -p '${at("active/guide")}'
+printf -- '---\\nname: guide\\n---\\nnew\\n' > '${at("active/guide/SKILL.md")}'
+exit ${exitCode}`
+      );
+    setEnv("MY_SKILLS_ADD_BIN", cli(7));
+    await expect(importSkills(["guide"])).rejects.toThrow(
+      ProjectionInstallError
+    );
+    expect(existsSync(at("active/guide"))).toBe(false);
+
+    cli(0);
+    expect(await importSkills(["guide"])).toEqual([0, ""]);
+
+    expect(readFileSync(at("active/my-guide/SKILL.md"), "utf8")).toContain(
+      "new"
+    );
+    expect(existsSync(at("active/guide"))).toBe(false);
+  });
+
   const IMPORT_GUIDE = `import { installExternalSelection } from ${JSON.stringify(join(import.meta.dir, "replacement.ts"))};
 await installExternalSelection("new/repo", [{
   candidate: { name: "guide", path: "skills/guide/SKILL.md" },
@@ -802,7 +825,7 @@ exit 7`
   });
 
   for (const [result, exitCode] of [
-    ["成功は成功のまま", 0],
+    ["成功は成功のまま警告を返す", 0],
     ["失敗は元のエラーに警告を足す", 7],
   ] as const) {
     test(`上流名のリンクを戻せなくても、${result}`, async () => {
@@ -819,12 +842,12 @@ exit ${exitCode}`
       failTrashOf(at("claude/guide"));
 
       const outcome = await importSkills(["guide"]).then(
-        () => "ok",
+        ([, warning]) => warning,
         (error: unknown) => error
       );
 
       if (exitCode === 0) {
-        expect(outcome).toBe("ok");
+        expect(outcome).toContain(at("claude/guide"));
         expect(readFileSync(at("active/my-guide/SKILL.md"), "utf8")).toContain(
           "new"
         );
