@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// fallow-ignore-file unused-file -- bash launcher が `bun cli.ts` 直実行する entry のため import graph から到達不能に見える
 /**
  * CLI の入口。`./skill-loom` の全サブコマンドを処理する（#75 で Python 版から一本化）。
  *
@@ -11,6 +10,17 @@
  */
 
 import { readSync } from "node:fs";
+import {
+  type CliCommandName,
+  type GroupName,
+  COMMAND_CHOICES,
+  commandUsage,
+  isCliCommand,
+  isSubcommand,
+  requestedHelp,
+  subcommandUsage,
+  USAGE,
+} from "./cliCommands";
 import {
   listProjects,
   importProjectSkill,
@@ -151,8 +161,22 @@ function cliError(error: string, hint: string, ...textLines: string[]): number {
 
 /** catch 節用。text では例外本文、JSON では本文を `error` にして `hint` を次の一手にする。 */
 function failFromError(error: unknown, hint: string): number {
+  if (isMissingCatalog(error)) return failMissingCatalog();
   const message = errorText(error);
   return cliError(message, hint, message);
+}
+
+function isMissingCatalog(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, path } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" && path === lockFile();
+}
+
+function failMissingCatalog(): number {
+  const error = `No Catalog found: ${lockFile()} does not exist`;
+  const hint =
+    "Select a Catalog with --catalog-dir PATH or MY_SKILLS_CATALOG_DIR, or copy examples/catalog to start one";
+  return cliError(error, hint, error, hint);
 }
 
 const HINT_UNRESOLVED =
@@ -353,6 +377,17 @@ function cmdExternalPreview(source: string): number {
   }
 }
 
+function failInvalidSubcommand(
+  group: GroupName,
+  subcommand: string | undefined
+): number {
+  return cliError(
+    "invalid choice",
+    commandUsage(group),
+    `skill-loom ${group}: invalid choice: ${subcommand ?? ""}`
+  );
+}
+
 function runCommand(command: string[]): void {
   const result = Bun.spawnSync(command, {
     // `--json` では子プロセスの stdout がデータ行を汚さないよう stderr へ流す。
@@ -510,6 +545,8 @@ async function inspectingDeployments(
 // fallow-ignore-next-line complexity
 async function cmdExternal(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
+  if (!isSubcommand("external", subcommand))
+    return failInvalidSubcommand("external", subcommand);
   if (subcommand === "list") return cmdExternalList();
   if (subcommand === "check") return await cmdExternalCheck();
   if (subcommand === "preview") {
@@ -525,16 +562,14 @@ async function cmdExternal(argv: string[]): Promise<number> {
       ? await cmdExternalUpdateAll(rest)
       : cmdExternalUpdate(rest);
   if (subcommand === "inspect") return await cmdExternalInspect(rest);
-  return cliError(
-    "invalid choice",
-    "usage: skill-loom external {list,check,preview,update,inspect} ...",
-    `skill-loom external: invalid choice: ${subcommand ?? ""}`
-  );
+  return subcommand satisfies never;
 }
 
 // fallow-ignore-next-line complexity
 function cmdCustom(argv: string[]): number {
   const [subcommand, ...rest] = argv;
+  if (!isSubcommand("custom", subcommand))
+    return failInvalidSubcommand("custom", subcommand);
   if (subcommand === "check") {
     const rows = collectCustomUpdatable(loadLock());
     if (jsonMode) {
@@ -584,16 +619,14 @@ function cmdCustom(argv: string[]): number {
       );
     }
   }
-  return cliError(
-    "invalid choice",
-    "usage: skill-loom custom {check,update} ...",
-    `skill-loom custom: invalid choice: ${subcommand ?? ""}`
-  );
+  return subcommand satisfies never;
 }
 
 // fallow-ignore-next-line complexity
 function cmdDraft(argv: string[]): number {
   const [subcommand, ...rest] = argv;
+  if (!isSubcommand("draft", subcommand))
+    return failInvalidSubcommand("draft", subcommand);
   if (subcommand === "list") {
     const rows = draftRows(loadLock());
     if (rows.length === 0) {
@@ -654,11 +687,7 @@ function cmdDraft(argv: string[]): number {
       return failFromError(error, "check draft names via draft list --json");
     }
   }
-  return cliError(
-    "invalid choice",
-    "usage: skill-loom draft {list,promote,install} ...",
-    `skill-loom draft: invalid choice: ${subcommand ?? ""}`
-  );
+  return subcommand satisfies never;
 }
 
 // fallow-ignore-next-line complexity
@@ -669,6 +698,8 @@ function cmdDeck(argv: string[]): number {
       "missing required argument",
       `skill-loom deck ${subcommand ?? ""}: the following arguments are required: name`
     );
+  if (!isSubcommand("deck", subcommand))
+    return failInvalidSubcommand("deck", subcommand);
   if (subcommand === "show") {
     try {
       const [deck, skills] = loadDeck(deckName, new Set(), true);
@@ -778,11 +809,7 @@ function cmdDeck(argv: string[]): number {
       return failFromError(error, HINT_DECK_PRESET);
     }
   }
-  return cliError(
-    "invalid choice",
-    "usage: skill-loom deck {show,save,apply,merge} name ...",
-    `skill-loom deck: invalid choice: ${subcommand ?? ""}`
-  );
+  return subcommand satisfies never;
 }
 
 /**
@@ -849,6 +876,14 @@ function cmdAll(argv: string[]): number {
  * install 系が内部で呼ぶ `link_agent_skill_dirs_many` を単体で出す、保守用の抜け道。
  */
 function cmdLinkAgents(names: string[]): number {
+  const usage = commandUsage("link-agents");
+  if (names.length === 0)
+    return cliError(
+      "missing required argument",
+      usage,
+      usage,
+      "skill-loom link-agents: error: the following arguments are required: names"
+    );
   linkAgentSkillDirsMany(names);
   if (jsonMode) emitJson({ linked: names });
   return 0;
@@ -908,8 +943,7 @@ function cmdInstallDeck(name: string): number {
  */
 // fallow-ignore-next-line complexity
 function cmdSkill(argv: string[]): number {
-  const usage =
-    "usage: skill-loom skill [-h] [-y] {active,archive,off} names [names ...]";
+  const usage = commandUsage("skill");
   const { yes, names: args } = parseYesArgs(argv);
   const [desired, ...names] = args;
   if (desired === undefined || !TRISTATE_VALUES.has(desired))
@@ -1037,8 +1071,7 @@ function cmdPluginExport(argv: string[]): number {
     else if (!deckName) deckName = arg;
   }
 
-  const usage =
-    "usage: skill-loom plugin export [-h] deck --out DIR [--name NAME] [--version VERSION] [--description TEXT] [--repository OWNER/REPO] [--overwrite]";
+  const usage = subcommandUsage("plugin", "export");
   if (!deckName || !outDir)
     return cliError(
       "missing required argument",
@@ -1084,12 +1117,10 @@ function cmdPluginExport(argv: string[]): number {
 
 function cmdPlugin(argv: string[]): number {
   const [subcommand, ...rest] = argv;
+  if (!isSubcommand("plugin", subcommand))
+    return failInvalidSubcommand("plugin", subcommand);
   if (subcommand === "export") return cmdPluginExport(rest);
-  return cliError(
-    "invalid choice",
-    "usage: skill-loom plugin {export} ...",
-    `skill-loom plugin: invalid choice: ${subcommand ?? ""}`
-  );
+  return subcommand satisfies never;
 }
 
 // ---- preset ----
@@ -1313,6 +1344,8 @@ function parsePresetArgs(argv: string[]): PresetArgs {
 // fallow-ignore-next-line complexity
 function cmdPreset(argv: string[]): number {
   const [subcommand, ...rest] = argv;
+  if (!isSubcommand("preset", subcommand))
+    return failInvalidSubcommand("preset", subcommand);
   const args = parsePresetArgs(rest);
 
   switch (subcommand) {
@@ -1331,12 +1364,6 @@ function cmdPreset(argv: string[]): number {
       return cmdPresetDelete(args);
     case "restore":
       return cmdPresetRestore(args);
-    default:
-      return cliError(
-        "invalid choice",
-        "usage: skill-loom preset {list,save,apply,restore,delete} ...",
-        `skill-loom preset: invalid choice: ${subcommand ?? ""}`
-      );
   }
 }
 
@@ -1348,8 +1375,9 @@ function cmdProject(argv: string[]): number {
   const [action, name, ...args] = names.filter(
     (n) => n !== "--force" && n !== "--dry-run"
   );
-  const usage =
-    "usage: skill-loom project {add NAME PATH [DECK],list,status NAME,sync NAME [--dry-run] [--force],remove NAME,install NAME SKILL,update NAME SKILL [--force],remove NAME SKILL,import NAME SKILL [CATEGORY]} [-y]";
+  if (!isSubcommand("project", action))
+    return cliError("invalid project arguments", commandUsage("project"));
+  const usage = subcommandUsage("project", action);
   try {
     let result: unknown;
     if (action === "list" && !name) result = listProjects();
@@ -1436,126 +1464,72 @@ function cmdProject(argv: string[]): number {
   }
 }
 
-const [command, ...rest] = jsonMode
-  ? Bun.argv.slice(2).filter((arg) => arg !== "--json")
-  : Bun.argv.slice(2);
-
-/** `argparse` が出す usage 行。no-args / unknown command で共通して使う。 */
-const USAGE =
-  "usage: skill-loom [-h] {list,status,all,install-deck,link-agents,ui,preset,external,custom,draft,deck,skill,plugin} ...";
-
-/**
- * `argparse` の `--help`。1 文字まで移行前と合わせるので、画面の端で折れる幅も含めて
- * 固定文字列にしている（`link-agents` の説明が 80 桁で折れるのも再現）。
- */
-const HELP = `usage: skill-loom [-h] {list,status,all,install-deck,link-agents,ui,preset,external,custom,draft,deck,skill,plugin} ...
-
-positional arguments:
-  {list,status,all,install-deck,link-agents,ui,preset,external,custom,draft,deck,skill,plugin}
-    list                List project decks
-    status              Show active/archive state
-    all                 Preview or restore all tracked skills
-    install-deck        Install project deck skills into active global skills
-    link-agents         Symlink ~/.claude/skills and ~/.gemini/config/skills
-                        to ~/.agents/skills
-    ui                  Start a local HTML checklist for active skills
-    preset              Manage local global skill presets
-    external            Manage External Skills
-    custom              Check and update Custom Skills
-    draft               List, promote, or install Draft Skills
-    deck                Show, save, merge, or apply Project Decks
-    project             Register, browse, install, update, remove, or sync project skills
-    skill               Set named skills to active, archive, or off
-    plugin              Export a Deck as an installable plugin package
-
-options:
-  -h, --help            show this help message and exit
-`;
-
-// argparse は `-h/--help` で stdout へ出して 0、サブコマンド無しで stderr へ 2。
-if (command === "-h" || command === "--help") {
-  process.stdout.write(HELP);
-  process.exit(0);
+async function cmdInstallDeckArgs(argv: string[]): Promise<number> {
+  const [name, ...extra] = argv;
+  const usage = commandUsage("install-deck");
+  if (!name || extra.length > 0)
+    return cliError(
+      "missing required argument",
+      usage,
+      usage,
+      "skill-loom install-deck: error: the following arguments are required: name"
+    );
+  return await inspectingDeployments(() => cmdInstallDeck(name));
 }
-if (command === undefined)
-  process.exit(
-    cliError(
+
+const COMMAND_HANDLERS: Record<
+  CliCommandName,
+  (argv: string[]) => number | Promise<number>
+> = {
+  list: cmdList,
+  status: cmdStatus,
+  all: (argv) => inspectingDeployments(() => cmdAll(argv)),
+  "install-deck": cmdInstallDeckArgs,
+  "link-agents": cmdLinkAgents,
+  preset: (argv) => inspectingDeployments(() => cmdPreset(argv)),
+  external: (argv) => inspectingDeployments(() => cmdExternal(argv)),
+  custom: cmdCustom,
+  draft: cmdDraft,
+  deck: (argv) => inspectingDeployments(() => cmdDeck(argv)),
+  project: cmdProject,
+  skill: (argv) => inspectingDeployments(() => cmdSkill(argv)),
+  plugin: cmdPlugin,
+};
+
+async function runHandler(
+  command: CliCommandName,
+  argv: string[]
+): Promise<number> {
+  try {
+    return await COMMAND_HANDLERS[command](argv);
+  } catch (error) {
+    if (isMissingCatalog(error)) return failMissingCatalog();
+    throw error;
+  }
+}
+
+async function main(argv: string[]): Promise<number> {
+  const help = requestedHelp(argv);
+  if (help !== null) {
+    console.log(help);
+    return 0;
+  }
+  const [command, ...rest] = argv;
+  if (command === undefined)
+    return cliError(
       "missing required argument",
       USAGE,
       USAGE,
       "skill-loom: error: the following arguments are required: command"
-    )
-  );
-
-switch (command) {
-  case "project":
-    process.exit(cmdProject(rest));
-    break;
-  case "list":
-    process.exit(cmdList());
-    break;
-  case "status":
-    process.exit(cmdStatus());
-    break;
-  case "all":
-    process.exit(await inspectingDeployments(() => cmdAll(rest)));
-    break;
-  case "install-deck":
-    // argparse が出していた 2 行をそのまま再現する。
-    if (rest.length !== 1 || !rest[0])
-      process.exit(
-        cliError(
-          "missing required argument",
-          "usage: skill-loom install-deck [-h] name",
-          "usage: skill-loom install-deck [-h] name",
-          "skill-loom install-deck: error: the following arguments are required: name"
-        )
-      );
-    const deckName = rest[0];
-    process.exit(await inspectingDeployments(() => cmdInstallDeck(deckName)));
-    break;
-  case "link-agents":
-    // argparse (nargs="+") が出していた 2 行をそのまま再現する。
-    if (rest.length === 0)
-      process.exit(
-        cliError(
-          "missing required argument",
-          "usage: skill-loom link-agents [-h] names [names ...]",
-          "usage: skill-loom link-agents [-h] names [names ...]",
-          "skill-loom link-agents: error: the following arguments are required: names"
-        )
-      );
-    process.exit(cmdLinkAgents(rest));
-    break;
-  case "preset":
-    process.exit(await inspectingDeployments(() => cmdPreset(rest)));
-    break;
-  case "external":
-    process.exit(await inspectingDeployments(() => cmdExternal(rest)));
-    break;
-  case "custom":
-    process.exit(cmdCustom(rest));
-    break;
-  case "draft":
-    process.exit(cmdDraft(rest));
-    break;
-  case "deck":
-    process.exit(await inspectingDeployments(() => cmdDeck(rest)));
-    break;
-  case "skill":
-    process.exit(await inspectingDeployments(() => cmdSkill(rest)));
-    break;
-  case "plugin":
-    process.exit(cmdPlugin(rest));
-    break;
-  default:
-    // argparse の invalid choice。stdout ではなく stderr へ。
-    process.exit(
-      cliError(
-        "invalid choice",
-        USAGE,
-        USAGE,
-        `skill-loom: error: argument command: invalid choice: '${command}' (choose from list,status,all,install-deck,link-agents,ui,preset,external,custom,draft,deck,skill,plugin)`
-      )
     );
+  if (!isCliCommand(command))
+    return cliError(
+      "invalid choice",
+      USAGE,
+      USAGE,
+      `skill-loom: error: argument command: invalid choice: '${command}' (choose from ${COMMAND_CHOICES})`
+    );
+  return await runHandler(command, rest);
 }
+
+process.exit(await main(Bun.argv.slice(2).filter((arg) => arg !== "--json")));

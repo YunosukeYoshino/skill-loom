@@ -17,8 +17,9 @@ import {
 } from "./domain/external-bulk-update";
 import type { Lock } from "./domain/inventory";
 
-export const EXTERNAL_UPDATE_ALL_USAGE =
-  "usage: skill-loom external update --all [--source OWNER/REPO] [--apply [-y]] [--include-risky] [--all-or-nothing] [--json]";
+export const EXTERNAL_UPDATE_ALL_ARGUMENTS =
+  "--all [--source OWNER/REPO] [--apply [-y]] [--include-risky] [--all-or-nothing]";
+export const EXTERNAL_UPDATE_ALL_USAGE = `usage: skill-loom external update ${EXTERNAL_UPDATE_ALL_ARGUMENTS} [--json]`;
 
 export type ExternalUpdateAllArgs = {
   apply: boolean;
