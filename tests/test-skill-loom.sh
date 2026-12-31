@@ -23,8 +23,8 @@ for case_name in "${CASES[@]}"; do
 done
 
 echo ""
-echo "=== skill management script tests ==="
-bun test tests/management-skills.test.ts
+echo "=== skill management script and suite isolation tests ==="
+bun test ./tests/
 
 echo ""
 echo "${TOTAL} tests: ${PASS} passed, ${FAIL} failed"

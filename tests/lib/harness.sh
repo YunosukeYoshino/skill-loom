@@ -22,10 +22,13 @@ UI_PIDS=()
 TMP_DIRS=()
 CASES=()
 
+source tests/lib/isolated-home.sh
+
 # Keep the real ~/.claude, ~/.gemini and skills CLI lock out of reach: Apply now
 # writes to all three, so an unscoped test would delete the developer's symlinks.
 TEST_SANDBOX=$(mktemp -d)
 TMP_DIRS+=("$TEST_SANDBOX")
+isolate_home "$TEST_SANDBOX/home"
 mkdir -p "$TEST_SANDBOX/trash"
 cat > "$TEST_SANDBOX/trash-bin" <<'SH'
 #!/bin/bash
