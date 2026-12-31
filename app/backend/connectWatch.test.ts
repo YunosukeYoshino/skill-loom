@@ -522,4 +522,62 @@ describe("watchNode integration & resilience", () => {
     controller.abort();
     await watchPromise;
   });
+
+  it("recovers on first SSE connect when startup sync failed and cancels streams that ignore Request.signal", async () => {
+    const controller = new AbortController();
+    const triggers: string[] = [];
+    let syncCalls = 0;
+
+    let resolveRecovered!: () => void;
+    const recoveredReady = new Promise<void>((r) => {
+      resolveRecovered = r;
+    });
+
+    const streamIgnoringRequestSignal: FetchLike = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(streamController) {
+            streamController.enqueue(
+              new TextEncoder().encode(
+                `event: heartbeat\ndata: ${JSON.stringify({
+                  type: "heartbeat",
+                  nodeId: "front-pc",
+                  timestamp: "2026-01-01T00:00:00Z",
+                })}\n\n`
+              )
+            );
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }
+      );
+
+    const watchPromise = watchNode({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fallbackIntervalMs: 0,
+      signal: controller.signal,
+      fetchImpl: streamIgnoringRequestSignal,
+      syncFn: async () => {
+        syncCalls += 1;
+        if (syncCalls === 1) throw new Error("hub offline during startup");
+        return fakeSyncResult("rev-recovered");
+      },
+      onEvent: (event) => {
+        if (event.type === "sync-complete") {
+          triggers.push(event.trigger);
+          resolveRecovered();
+        }
+      },
+    });
+
+    await recoveredReady;
+    controller.abort();
+    await watchPromise;
+
+    expect(triggers).toEqual(["reconnect"]);
+  });
 });

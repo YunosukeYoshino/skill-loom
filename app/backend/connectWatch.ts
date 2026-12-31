@@ -219,10 +219,12 @@ function createSyncCoordinator(params: {
 }) {
   let activeRun: Promise<void> | null = null;
   let pendingTrigger: WatchSyncTrigger | null = null;
+  let lastSucceeded = false;
 
   const runOnce = async (trigger: WatchSyncTrigger): Promise<void> => {
     try {
       const result = await params.syncFn(params.syncOptions);
+      lastSucceeded = true;
       params.emit({
         type: "sync-complete",
         nodeId: params.syncOptions.nodeId,
@@ -231,6 +233,7 @@ function createSyncCoordinator(params: {
         timestamp: nowIso(),
       });
     } catch (error) {
+      lastSucceeded = false;
       params.emit({
         type: "sync-error",
         nodeId: params.syncOptions.nodeId,
@@ -267,6 +270,9 @@ function createSyncCoordinator(params: {
       activeRun = run;
       return run;
     },
+    hasSucceeded(): boolean {
+      return lastSucceeded;
+    },
     drain(): Promise<void> {
       return activeRun ?? Promise.resolve();
     },
@@ -293,7 +299,8 @@ function buildSseRequest(
 
 async function readSseBody(
   body: ReadableStream<Uint8Array>,
-  onEvent: (event: NodeSyncEvent) => void
+  onEvent: (event: NodeSyncEvent) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -301,6 +308,16 @@ async function readSseBody(
     const event = parseNodeSyncEvent(frame.data);
     if (event) onEvent(event);
   });
+
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  if (signal?.aborted) {
+    onAbort();
+    reader.releaseLock();
+    return;
+  }
+  signal?.addEventListener("abort", onAbort, { once: true });
 
   try {
     for (;;) {
@@ -312,6 +329,7 @@ async function readSseBody(
     if (tail) parser.push(tail);
     parser.finish();
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     try {
       await reader.cancel();
     } catch {
@@ -362,7 +380,7 @@ async function consumeSseSession(params: {
 
   params.onConnected();
   try {
-    await readSseBody(response.body, params.onSyncEvent);
+    await readSseBody(response.body, params.onSyncEvent, params.signal);
     return { connected: true, reason: "SSE stream closed by server" };
   } catch (error) {
     return { connected: true, reason: errorMessage(error) };
@@ -433,7 +451,7 @@ export async function watchNode(options: WatchNodeOptions): Promise<void> {
             attempt: currentAttempt,
             timestamp: nowIso(),
           });
-          if (currentAttempt > 1) {
+          if (currentAttempt > 1 || !coordinator.hasSucceeded()) {
             void coordinator.requestSync("reconnect");
           }
         },
