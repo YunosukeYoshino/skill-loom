@@ -825,6 +825,96 @@ exit 1`);
     expect(installedState()).toEqual(before);
   });
 
+  test("写しの印が無い古い journal でも、Off の導入済みの入りかけを捨てる", () => {
+    const before = installedState();
+    const handle = setAsideForReplacement([], ["beta"]);
+    const path = join(handle.dir, "journal.json");
+    const { stashTracksRestore: _, ...old } = readJsonFile(path);
+    writeFileSync(path, JSON.stringify(old));
+    rmSync(join(handle.dir, ".kept"), { recursive: true });
+    place("active", "beta", "half beta");
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(installedState()).toEqual(before);
+  });
+
+  test("Off の印を消せなくても、後から有効化した skill を起動時に捨てない", () => {
+    const handle = setAsideForReplacement([], ["beta"]);
+    const marks = join(handle.dir, ".kept", "off");
+    chmodSync(marks, 0o555);
+    failTrashOf("*/.replace/*");
+    const warning = rollbackReplacement(handle);
+    chmodSync(marks, 0o755);
+    failTrashOf("nothing");
+    place("active", "beta", "installed later");
+
+    expect(warning).toContain("EACCES");
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "beta")).toBe("installed later");
+  });
+
+  test.each([
+    ["保存できる", false],
+    ["保存できない", true],
+  ])(
+    "両方の lock を保存できなければ、CLI の登録も起動時に戻す（journal は%s）",
+    (_label, journalBlocked) => {
+      place("active", "alpha", "old alpha");
+      const handle = setAsideForReplacement(["alpha"]);
+      const cliLock = '{"version":1,"skills":{"alpha":{"source":"new/repo"}}}';
+      writeFileSync(dir("cli-lock.json"), cliLock);
+      const blocker = join(handle.dir, "journal.json.tmp");
+      if (journalBlocked) mkdirSync(blocker);
+      chmodSync(sandbox, 0o555);
+      chmodSync(dir("cli-lock.json"), 0o444);
+      rollbackReplacement(handle);
+      chmodSync(sandbox, 0o755);
+      chmodSync(dir("cli-lock.json"), 0o644);
+      rmSync(blocker, { recursive: true, force: true });
+      expect(readFileSync(dir("cli-lock.json"), "utf8")).toBe(cliLock);
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(readJsonFile(dir("cli-lock.json"))).toEqual(JSON.parse(CLI_LOCK));
+      expect(readJsonFile(dir("skills.lock.json"))).toEqual(JSON.parse(LOCK));
+    }
+  );
+
+  test("導入済みの CLI の登録も、両方の lock を保存できなければ起動時に戻す", () => {
+    place("active", "alpha", "old alpha");
+    const handle = setAsideForReplacement([], ["alpha"]);
+    writeFileSync(
+      dir("cli-lock.json"),
+      '{"version":1,"skills":{"alpha":{"source":"old/repo","skillFolderHash":"new"}}}'
+    );
+    chmodSync(sandbox, 0o555);
+    chmodSync(dir("cli-lock.json"), 0o444);
+    rollbackReplacement(handle);
+    chmodSync(sandbox, 0o755);
+    chmodSync(dir("cli-lock.json"), 0o644);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(readJsonFile(dir("cli-lock.json"))).toEqual(JSON.parse(CLI_LOCK));
+  });
+
+  test("commit を保存できず退避所も捨てられなければ、Archive の置き換えは起動時にそのまま元へ戻る", async () => {
+    place("archive", "beta", "old beta");
+    const before = installedState();
+    stubInstaller(`put beta 'new beta'
+for stash in '${dir("archive", ".replace")}'/r-*; do mkdir "$stash/journal.json.tmp"; done`);
+    failTrashOf("*/.replace/*");
+
+    const [, warning] = await importFrom("new/repo", ["beta"], ["beta"]);
+
+    expect(warning).toContain("次回起動時に取り込み前へ巻き戻し");
+    failTrashOf("nothing");
+    expect(recoverPendingReplacements()).toBe("");
+    expect(installedState()).toEqual(before);
+  });
+
   describe("別の取り込み元からの置き換えに失敗し、journal も保存できないとき", () => {
     function unblockJournals(): void {
       for (const stash of readdirSync(dir("archive", ".replace")))

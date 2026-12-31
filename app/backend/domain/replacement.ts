@@ -33,6 +33,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
@@ -87,6 +88,8 @@ type LockRecord = {
   agentLinks?: AgentLinks;
   /** 一度戻そうとしたリンクは利用者のもの。起動時の復旧でも、もう戻さない。 */
   linksAttempted?: true;
+  /** 実体は戻したが Inventory Lock を保存できなかった。 */
+  recordsPending?: true;
 };
 
 /** 置き換える 1 件。`customEntry` は Custom を置き換えるときだけ付く。 */
@@ -101,6 +104,7 @@ type KeptRow = LockRecord & {
   /** 展開名と違う上流名で入れ直す skill の、CLI が書き換える上流名のリンク。 */
   upstream?: { name: string; agentLinks: AgentLinks };
   places: ReplacedState[];
+  filesRestored?: true;
 };
 
 type LockRow = LockRecord & Pick<ReplacedRow, "customEntry">;
@@ -110,12 +114,15 @@ type Journal = {
   phase: "prepared" | "committed";
   rows: ReplacedRow[];
   kept?: KeptRow[];
+  /** 退避した物の有無だけで戻し待ちかどうかが分かる。古い版の journal には無い。 */
+  stashTracksRestore?: boolean;
 };
 
 export type ReplacementHandle = {
   dir: string;
   rows: ReplacedRow[];
   kept: KeptRow[];
+  stashTracksRestore: boolean;
 };
 
 function present(path: string): boolean {
@@ -171,6 +178,7 @@ function writeJournal(
     phase,
     rows: handle.rows,
     kept: handle.kept,
+    stashTracksRestore: handle.stashTracksRestore,
   };
   const path = join(handle.dir, "journal.json");
   writeFileSync(`${path}.tmp`, `${JSON.stringify(journal, null, 2)}\n`);
@@ -274,7 +282,12 @@ export function setAsideForReplacement(
   }));
 
   mkdirSync(replaceRoot(), { recursive: true });
-  const handle = { dir: mkdtempSync(join(replaceRoot(), "r-")), rows, kept };
+  const handle = {
+    dir: mkdtempSync(join(replaceRoot(), "r-")),
+    rows,
+    kept,
+    stashTracksRestore: true,
+  };
   writeJournal(handle, "prepared");
 
   try {
@@ -312,8 +325,8 @@ function awaitsRestore(
   row: ReplacedRow | KeptRow
 ): boolean {
   if ("state" in row) return isStashed(handle, row);
-  // 写しの無い行に印を残さない版の journal。
-  if (row.places.length === 0 && !row.agentLinks) return true;
+  if (row.filesRestored) return false;
+  if (row.places.length === 0 && !handle.stashTracksRestore) return true;
   return [
     ...PLACES.map((place) => keptCopyPath(handle, place, row.name)),
     offMarkPath(handle, row.name),
@@ -345,15 +358,23 @@ export function rollbackReplacement(
     }
   };
 
+  // 古い版は実体、リンク、登録の順に戻すので、実体が戻っていても残りは済んでいない。
+  if (!handle.stashTracksRestore)
+    for (const row of alreadyRestored) {
+      row.recordsPending = true;
+      if (!("places" in row && row.filesRestored))
+        warnings.push(restoreLinksOnce(row, overwrite));
+    }
   for (const row of handle.rows)
     attempt(() => warnings.push(restoreCatalogDir(handle, row)));
   // 実体が戻ると戻し待ちでなくなる。登録を先に戻し、間で落ちても登録が欠けないようにする。
-  const registered = attempt(() =>
-    restoreLockEntries(waiting, alreadyRestored)
-  );
-  warnings.push(warningOf(() => restoreCliLockEntries(waiting)));
-  for (const row of alreadyRestored)
-    if (!row.agentLinks) warnings.push(restoreLinksOnce(row, overwrite));
+  const records: LockRow[] = [...waiting];
+  const registered = attempt(() => {
+    const lock = loadLock();
+    records.push(...alreadyRestored.filter((row) => lacksRecords(lock, row)));
+    restoreLockEntries(lock, records);
+  });
+  warnings.push(warningOf(() => restoreCliLockEntries(records)));
   const left = waiting.filter((row) => {
     if (row.agentLinks) warnings.push(restoreLinksOnce(row, overwrite));
     const moved = attempt(() => warnings.push(restoreFiles(handle, row)));
@@ -362,24 +383,25 @@ export function rollbackReplacement(
     return false;
   });
   if (registered) forgetRestored(handle, left);
+  else
+    for (const row of rows) if (!left.includes(row)) row.recordsPending = true;
   attempt(() => saveOrDiscardStash(handle));
   return warnings.filter(Boolean).join("\n");
 }
 
-function restoreLockEntries(
-  waiting: LockRow[],
-  alreadyRestored: LockRow[]
-): void {
-  const lock = loadLock();
+/** 実体を戻し終えた後に成功した取り込みの登録は、古い登録で上書きしない。 */
+function lacksRecords(lock: Lock, row: LockRow): boolean {
+  if (lock.custom?.skills?.[row.name] !== undefined) return false;
+  const current = lock.external?.[row.name];
+  if (!current) return true;
+  return (
+    row.recordsPending === true && isDeepStrictEqual(current, row.lockEntry)
+  );
+}
+
+function restoreLockEntries(lock: Lock, records: LockRow[]): void {
   const external = (lock.external ??= {});
-  const isRegistered = ({ name }: LockRow) =>
-    name in external || lock.custom?.skills?.[name] !== undefined;
-  // 実体を戻し終えた後に成功した取り込みの登録を、古い登録で上書きしない。
-  const unregistered = alreadyRestored.filter((row) => !isRegistered(row));
-  for (const { name, lockEntry, customEntry } of [
-    ...waiting,
-    ...unregistered,
-  ]) {
+  for (const { name, lockEntry, customEntry } of records) {
     if (lockEntry) external[name] = lockEntry;
     else delete external[name];
     if (customEntry !== undefined) {
@@ -445,8 +467,7 @@ function restoreFiles(
   row: ReplacedRow | KeptRow
 ): string {
   if ("state" in row) return restoreReplaced(handle, row);
-  restoreKept(handle, row);
-  return "";
+  return restoreKept(handle, row);
 }
 
 function restoreReplaced(
@@ -480,10 +501,8 @@ function restoreLinks(
   return "";
 }
 
-function restoreKept(
-  handle: ReplacementHandle,
-  { name, places }: KeptRow
-): void {
+function restoreKept(handle: ReplacementHandle, row: KeptRow): string {
+  const { name, places } = row;
   for (const place of PLACES)
     if (!places.includes(place)) trashPath(join(dirOf(place), name));
   for (const place of places) {
@@ -493,8 +512,9 @@ function restoreKept(
     trashPath(path);
     movePath(copy, path);
   }
+  row.filesRestored = true;
   const mark = offMarkPath(handle, name);
-  if (present(mark)) rmdirSync(mark);
+  return present(mark) ? warningOf(() => rmdirSync(mark)) : "";
 }
 
 /** Custom の原本を Catalog の元の場所へ戻す。戻せなければ警告文を返す。 */
@@ -534,6 +554,19 @@ export function finishReplacement(handle: ReplacementHandle): string {
 }
 
 /**
+ * commit を保存できなくても、退避所が無ければ起動時に巻き戻されない。どちらもできなければ
+ * 新しい skill を動かさずに警告文を返す。Archive へ動かすと、巻き戻しの戻し先が埋まる。
+ */
+function commitOrDiscardStash(handle: ReplacementHandle): string {
+  const unsaved = warningOf(() => commitReplacement(handle));
+  if (!unsaved) return "";
+  const kept = warningOf(() => trashPath(handle.dir));
+  return kept
+    ? `置き換えを確定できませんでした（次回起動時に取り込み前へ巻き戻し）: ${unsaved}\n${kept}`
+    : "";
+}
+
+/**
  * 退避 → install → commit → 後始末 を通す。install が投げたら巻き戻してから投げ直す。
  * 後始末の失敗は投げない（新しい skill は入っている）。journal が残り、次回起動時に続きを行う。
  */
@@ -549,15 +582,14 @@ export async function replaceWhileInstalling<T>(
   } catch (error) {
     throw withWarning(error, rollbackReplacement(handle));
   }
-  // 保存できなくても新しい skill は入っている。退避所を捨てれば、起動時に巻き戻されない。
-  const unsaved = warningOf(() => commitReplacement(handle));
+  const uncommitted = commitOrDiscardStash(handle);
+  if (uncommitted) return [installed, uncommitted];
   try {
     return [installed, finishReplacement(handle)];
   } catch (error) {
-    const next = unsaved ? "取り込み前へ巻き戻し" : "再開";
     return [
       installed,
-      `置き換えの後始末が途中で止まりました（次回起動時に${next}）: ${[errorMessage(error), unsaved].filter(Boolean).join("\n")}`,
+      `置き換えの後始末が途中で止まりました（次回起動時に再開）: ${errorMessage(error)}`,
     ];
   }
 }
@@ -705,7 +737,12 @@ export function recoverPendingReplacements(): string {
       warnings.push(`置き換えの記録を読めませんでした: ${dir}`);
       continue;
     }
-    const handle = { dir, rows: journal.rows, kept: journal.kept ?? [] };
+    const handle = {
+      dir,
+      rows: journal.rows,
+      kept: journal.kept ?? [],
+      stashTracksRestore: journal.stashTracksRestore === true,
+    };
     warnings.push(
       journal.phase === "committed"
         ? finishReplacement(handle)

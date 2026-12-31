@@ -479,6 +479,7 @@ describe("置き換えの失敗", () => {
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     for (const row of journal.rows) delete row.agentLinks;
+    delete journal.stashTracksRestore;
     writeFileSync(path, JSON.stringify(journal));
     renameSync(at("active"), at("active-away"));
     expect(recoverPendingReplacements()).toContain("次回起動時に再開");
@@ -490,11 +491,26 @@ describe("置き換えの失敗", () => {
     expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
   });
 
+  test("実体を戻した直後に落ちた古い版の journal でも、記録したリンクを戻す", () => {
+    const { dir } = setAsideForReplacement(["alpha"]);
+    const path = join(dir, "journal.json");
+    const { stashTracksRestore: _, ...old } = JSON.parse(
+      readFileSync(path, "utf8")
+    );
+    writeFileSync(path, JSON.stringify(old));
+    renameSync(join(dir, "alpha"), at("active/alpha"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+  });
+
   test("リンクの記録が無い古い journal は、Active に標準のリンクを張る", () => {
     const { dir } = setAsideForReplacement(["alpha"]);
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     for (const row of journal.rows) delete row.agentLinks;
+    delete journal.stashTracksRestore;
     writeFileSync(path, JSON.stringify(journal));
 
     expect(recoverPendingReplacements()).toBe("");
@@ -633,6 +649,7 @@ exec rm -rf -- "$@"`
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     journal.kept.forEach(edit);
+    delete journal.stashTracksRestore;
     writeFileSync(path, JSON.stringify(journal));
     return dir;
   }
@@ -645,6 +662,27 @@ exec rm -rf -- "$@"`
 
     expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
     expect(linksOf("beta")).toEqual(["none", "none"]);
+  });
+
+  test("古い journal で戻し終えた導入済みは、CLI の登録だけを戻し、張り直したリンクを変えない", () => {
+    writeFileSync(
+      at("cli-lock.json"),
+      '{"version":1,"skills":{"alpha":{"source":"new/repo"}}}'
+    );
+    const dir = editKept((row) => Object.assign(row, { filesRestored: true }));
+    rmSync(join(dir, ".kept"), { recursive: true });
+    writeFileSync(
+      at("cli-lock.json"),
+      '{"version":1,"skills":{"alpha":{"source":"new/repo","skillFolderHash":"new"}}}'
+    );
+    relinkByUser("alpha", "../active/alpha");
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
+    expect(
+      JSON.parse(readFileSync(at("cli-lock.json"), "utf8")).skills.alpha
+    ).toEqual({ source: "new/repo" });
   });
 
   test("リンクの記録が壊れた journal は復旧せず警告だけ返す", () => {
