@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -189,5 +190,105 @@ describe("skill-manifest", () => {
         resolveExposedBlob(newGuide.sha256, { allowlist }).data
       )
     ).toContain("Step 2: Updated content.");
+  });
+
+  it("refuses to expose skills whose canonical source path lies under drafts/", () => {
+    writeFileSync(
+      join(root, "skills.lock.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          custom: {
+            repo: "example/catalog",
+            skills: {
+              alpha: { repoPath: "skills/core/alpha", category: "core" },
+              "secret-draft": {
+                repoPath: "drafts/skills/core/secret-draft",
+                category: "core",
+              },
+            },
+          },
+          external: {},
+          vendor: {},
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      join(root, "project-decks/draft-leak.json"),
+      JSON.stringify({
+        name: "draft-leak",
+        description: "Misconfigured deck referencing draft",
+        skills: ["secret-draft"],
+      })
+    );
+
+    expect(() => buildDeckManifest("draft-leak")).toThrow(ValueError);
+    const draftSha = createHash("sha256")
+      .update("---\nname: secret-draft\ndescription: Unpromoted draft\n---\n")
+      .digest("hex");
+    expect(() => resolveExposedBlob(draftSha)).toThrow(NotFoundError);
+  });
+
+  it("throws NotFoundError instead of silently omitting skills with missing source directories", () => {
+    rmSync(join(root, "skills/core/beta"), { recursive: true, force: true });
+    expect(() => buildDeckManifest("private-only")).toThrow(NotFoundError);
+  });
+
+  it("isolates oversized skills in unrelated decks when resolving blobs from healthy decks", () => {
+    const oversizedDir = join(root, "skills/core/aaa-oversized");
+    mkdirSync(oversizedDir, { recursive: true });
+    writeFileSync(
+      join(oversizedDir, "SKILL.md"),
+      "---\nname: aaa-oversized\ndescription: Too many files\n---\n"
+    );
+    for (let i = 0; i < 512; i += 1) {
+      writeFileSync(join(oversizedDir, `f-${i}.txt`), `file ${i}\n`);
+    }
+
+    writeFileSync(
+      join(root, "skills.lock.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          custom: {
+            repo: "example/catalog",
+            skills: {
+              "aaa-oversized": {
+                repoPath: "skills/core/aaa-oversized",
+                category: "core",
+              },
+              alpha: { repoPath: "skills/core/alpha", category: "core" },
+              beta: { repoPath: "skills/core/beta", category: "core" },
+            },
+          },
+          external: {},
+          vendor: {},
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      join(root, "project-decks/broken-deck.json"),
+      JSON.stringify({
+        name: "broken-deck",
+        description: "Deck with oversized skill",
+        skills: ["aaa-oversized"],
+      })
+    );
+
+    const uniqueContent = "# Fresh uncached alpha guide\n";
+    writeFileSync(
+      join(root, "skills/core/alpha/references/guide.md"),
+      uniqueContent
+    );
+    const expectedSha = createHash("sha256")
+      .update(uniqueContent)
+      .digest("hex");
+
+    const resolved = resolveExposedBlob(expectedSha);
+    expect(new TextDecoder().decode(resolved.data)).toBe(uniqueContent);
   });
 });

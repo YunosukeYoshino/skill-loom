@@ -110,6 +110,26 @@ function resolveSafeSkillDir(targetDir: string, skillName: string): string {
   return candidate;
 }
 
+function toManagedMap(
+  raw?: Record<string, { treeHash: string }>
+): Record<string, { treeHash: string }> {
+  const result = Object.create(null) as Record<string, { treeHash: string }>;
+  if (!raw) return result;
+  for (const [name, entry] of Object.entries(raw)) {
+    if (isPlainObject(entry) && typeof entry.treeHash === "string") {
+      result[name] = { treeHash: entry.treeHash };
+    }
+  }
+  return result;
+}
+
+function getManagedEntry(
+  managed: Record<string, { treeHash: string }>,
+  name: string
+): { treeHash: string } | undefined {
+  return Object.hasOwn(managed, name) ? managed[name] : undefined;
+}
+
 function readLocalState(targetDir: string): NodeLocalState | undefined {
   const statePath = join(targetDir, NODE_STATE_FILENAME);
   if (!existsSync(statePath)) return undefined;
@@ -120,7 +140,10 @@ function readLocalState(targetDir: string): NodeLocalState | undefined {
   if (!isNodeLocalState(parsed)) {
     throw new ValueError(`Invalid node state schema: ${statePath}`);
   }
-  return parsed;
+  return {
+    ...parsed,
+    managed: toManagedMap(parsed.managed),
+  };
 }
 
 function safeCurrentTreeHash(skillDir: string): string | null {
@@ -144,7 +167,7 @@ function classifyDesiredSkill(
     buckets.toInstall.push(skill.name);
     return;
   }
-  const managedEntry = managed[skill.name];
+  const managedEntry = getManagedEntry(managed, skill.name);
   if (!managedEntry) return;
 
   const actualHash = safeCurrentTreeHash(skillDir);
@@ -178,10 +201,10 @@ function classifyDroppedManagedSkill(
 
 function planNodeSync(
   desired: NodeDesiredResponse,
-  targetDir: string
+  targetDir: string,
+  state?: NodeLocalState
 ): NodeSyncPlan {
-  const state = readLocalState(targetDir);
-  const managed = state?.managed ?? {};
+  const managed = toManagedMap(state?.managed);
   const buckets: MutablePlanBuckets = {
     toInstall: [],
     toUpdate: [],
@@ -388,23 +411,134 @@ async function stageAndVerifySkills(
   }
 }
 
-function removeManagedSkills(targetDir: string, deleteList: string[]): void {
-  for (const name of deleteList) {
-    const targetSkillDir = resolveSafeSkillDir(targetDir, name);
-    if (!pathExistsNoFollow(targetSkillDir)) continue;
-    const stat = lstatSync(targetSkillDir);
-    if (stat.isSymbolicLink()) {
-      throw new ValueError(
-        `Refusing to remove symlink skill target: ${targetSkillDir}`
-      );
-    }
-    if (!stat.isDirectory()) {
-      throw new ValueError(
-        `Refusing to remove non-directory skill target: ${targetSkillDir}`
-      );
-    }
-    trashPath(targetSkillDir);
+function removeSingleSkillDir(targetDir: string, name: string): void {
+  const targetSkillDir = resolveSafeSkillDir(targetDir, name);
+  if (!pathExistsNoFollow(targetSkillDir)) return;
+  const stat = lstatSync(targetSkillDir);
+  if (stat.isSymbolicLink()) {
+    throw new ValueError(
+      `Refusing to remove symlink skill target: ${targetSkillDir}`
+    );
   }
+  if (!stat.isDirectory()) {
+    throw new ValueError(
+      `Refusing to remove non-directory skill target: ${targetSkillDir}`
+    );
+  }
+  trashPath(targetSkillDir);
+}
+
+function persistLocalState(
+  targetDir: string,
+  nodeId: string,
+  revision: string,
+  managed: Record<string, { treeHash: string }>
+): void {
+  writeSkillJson(join(targetDir, NODE_STATE_FILENAME), {
+    schemaVersion: 1,
+    nodeId,
+    revision,
+    managed,
+  } satisfies NodeLocalState);
+}
+
+function canSafelyWriteSkill(
+  finalSkillDir: string,
+  managedEntry: { treeHash: string } | undefined,
+  force: boolean
+): boolean {
+  if (!managedEntry) return !pathExistsNoFollow(finalSkillDir);
+  if (force) return true;
+  return safeCurrentTreeHash(finalSkillDir) === managedEntry.treeHash;
+}
+
+function canSafelyRemoveSkill(
+  targetSkillDir: string,
+  managedEntry: { treeHash: string } | undefined,
+  force: boolean
+): boolean {
+  if (!pathExistsNoFollow(targetSkillDir) || force) return true;
+  if (!managedEntry) return false;
+  return safeCurrentTreeHash(targetSkillDir) === managedEntry.treeHash;
+}
+
+function applyStagedWrites(params: {
+  stagingRoot: string;
+  targetDir: string;
+  nodeId: string;
+  prevRevision: string;
+  skillsToWrite: SkillManifestEntry[];
+  currentManaged: Record<string, { treeHash: string }>;
+  force: boolean;
+  toctouDrifted: Set<string>;
+}): string[] {
+  const appliedWrites: string[] = [];
+  for (const skill of params.skillsToWrite) {
+    const finalSkillDir = resolveSafeSkillDir(params.targetDir, skill.name);
+    const managedEntry = getManagedEntry(params.currentManaged, skill.name);
+    if (!canSafelyWriteSkill(finalSkillDir, managedEntry, params.force)) {
+      params.toctouDrifted.add(skill.name);
+      continue;
+    }
+    replaceSkillDirAtomically(
+      join(params.stagingRoot, skill.name),
+      finalSkillDir,
+      join(params.stagingRoot, `__backup_${skill.name}`)
+    );
+    params.currentManaged[skill.name] = { treeHash: skill.treeHash };
+    persistLocalState(
+      params.targetDir,
+      params.nodeId,
+      params.prevRevision,
+      params.currentManaged
+    );
+    appliedWrites.push(skill.name);
+  }
+  return appliedWrites;
+}
+
+function applyManagedRemovals(params: {
+  targetDir: string;
+  nodeId: string;
+  prevRevision: string;
+  deleteList: string[];
+  currentManaged: Record<string, { treeHash: string }>;
+  force: boolean;
+  toctouDrifted: Set<string>;
+}): string[] {
+  const appliedDeletes: string[] = [];
+  for (const name of params.deleteList) {
+    const targetSkillDir = resolveSafeSkillDir(params.targetDir, name);
+    const managedEntry = getManagedEntry(params.currentManaged, name);
+    if (!canSafelyRemoveSkill(targetSkillDir, managedEntry, params.force)) {
+      params.toctouDrifted.add(name);
+      continue;
+    }
+    removeSingleSkillDir(params.targetDir, name);
+    delete params.currentManaged[name];
+    persistLocalState(
+      params.targetDir,
+      params.nodeId,
+      params.prevRevision,
+      params.currentManaged
+    );
+    appliedDeletes.push(name);
+  }
+  return appliedDeletes;
+}
+
+function mergeToctouPlan(
+  plan: NodeSyncPlan,
+  toctouDrifted: ReadonlySet<string>
+): NodeSyncPlan {
+  if (toctouDrifted.size === 0) return plan;
+  return {
+    ...plan,
+    toInstall: plan.toInstall.filter((name) => !toctouDrifted.has(name)),
+    toUpdate: plan.toUpdate.filter((name) => !toctouDrifted.has(name)),
+    toRemove: plan.toRemove.filter((name) => !toctouDrifted.has(name)),
+    drifted: sortLex([...new Set([...plan.drifted, ...toctouDrifted])]),
+  };
 }
 
 async function sendSyncReport(
@@ -450,16 +584,23 @@ export async function applyNodeSync(
     );
   }
 
-  const plan = planNodeSync(desired, options.targetDir);
+  const prevState = readLocalState(options.targetDir);
+  const plan = planNodeSync(desired, options.targetDir, prevState);
   if (options.dryRun) {
     return { plan, applied: false, reportSent: false };
   }
 
+  const force = options.force === true;
   const { skillsToWrite, deleteList, remainingDrifted } = partitionSyncActions(
     plan,
     desired,
-    options.force === true
+    force
   );
+  const currentManaged = toManagedMap(prevState?.managed);
+  const prevRevision = prevState?.revision ?? "";
+  const toctouDrifted = new Set<string>();
+  let appliedWrites: string[] = [];
+  let appliedDeletes: string[] = [];
 
   mkdirSync(options.targetDir, { recursive: true });
   const stagingRoot = mkdtempSync(
@@ -473,34 +614,40 @@ export async function applyNodeSync(
       baseUrl,
       options.token
     );
-    for (const skill of skillsToWrite) {
-      replaceSkillDirAtomically(
-        join(stagingRoot, skill.name),
-        resolveSafeSkillDir(options.targetDir, skill.name),
-        join(stagingRoot, `__backup_${skill.name}`)
-      );
-    }
-    removeManagedSkills(options.targetDir, deleteList);
+    appliedWrites = applyStagedWrites({
+      stagingRoot,
+      targetDir: options.targetDir,
+      nodeId: options.nodeId,
+      prevRevision,
+      skillsToWrite,
+      currentManaged,
+      force,
+      toctouDrifted,
+    });
+    appliedDeletes = applyManagedRemovals({
+      targetDir: options.targetDir,
+      nodeId: options.nodeId,
+      prevRevision,
+      deleteList,
+      currentManaged,
+      force,
+      toctouDrifted,
+    });
   } finally {
     rmSync(stagingRoot, { recursive: true, force: true });
   }
 
-  const prevState = readLocalState(options.targetDir);
-  const nextManaged: Record<string, { treeHash: string }> = {
-    ...(prevState?.managed ?? {}),
-  };
-  for (const skill of skillsToWrite) {
-    nextManaged[skill.name] = { treeHash: skill.treeHash };
-  }
-  for (const name of deleteList) {
-    delete nextManaged[name];
-  }
-  writeSkillJson(join(options.targetDir, NODE_STATE_FILENAME), {
-    schemaVersion: 1,
-    nodeId: options.nodeId,
-    revision: desired.revision,
-    managed: nextManaged,
-  } satisfies NodeLocalState);
+  persistLocalState(
+    options.targetDir,
+    options.nodeId,
+    desired.revision,
+    currentManaged
+  );
+
+  const effectivePlan = mergeToctouPlan(plan, toctouDrifted);
+  const effectiveDrifted = sortLex([
+    ...new Set([...remainingDrifted, ...toctouDrifted]),
+  ]);
 
   const reportSent = await sendSyncReport(
     fetchFn,
@@ -508,18 +655,15 @@ export async function applyNodeSync(
     options.nodeId,
     {
       observedRevision: desired.revision,
-      driftSkills: remainingDrifted,
-      appliedSkills: sortLex([
-        ...plan.unchanged,
-        ...skillsToWrite.map((skill) => skill.name),
-      ]),
+      driftSkills: effectiveDrifted,
+      appliedSkills: sortLex([...plan.unchanged, ...appliedWrites]),
     },
     options.token
   );
 
   return {
-    plan,
-    applied: skillsToWrite.length > 0 || deleteList.length > 0,
+    plan: effectivePlan,
+    applied: appliedWrites.length > 0 || appliedDeletes.length > 0,
     reportSent,
   };
 }

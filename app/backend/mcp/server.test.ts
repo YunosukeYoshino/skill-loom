@@ -260,6 +260,9 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
         if (token === "oauth-wrong-scope") {
           return { valid: true, scopes: ["profile"] };
         }
+        if (token === "oauth-missing-scopes") {
+          return { valid: true };
+        }
         if (token === "oauth-wrong-aud") {
           return {
             valid: expectedResource === "https://other.example.com",
@@ -290,6 +293,11 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       headers: { Authorization: "Bearer oauth-wrong-scope" },
     });
     expect(wrongScope.status).toBe(401);
+
+    const missingScopes = await app.request("http://localhost:4041/v1/decks", {
+      headers: { Authorization: "Bearer oauth-missing-scopes" },
+    });
+    expect(missingScopes.status).toBe(401);
 
     const wrongAud = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: "Bearer oauth-wrong-aud" },
@@ -936,6 +944,10 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(fileRes.status).toBe(200);
     expect(fileRes.headers.get("content-type")).toBe("text/markdown");
+    expect(fileRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(fileRes.headers.get("content-disposition")).toBe("attachment");
+    expect(fileRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(fileRes.headers.get("content-security-policy")).toBe("sandbox");
     expect(await fileRes.text()).toContain("Step 1: Verify manifest.");
 
     const fileTraversal = await app.request(
@@ -953,9 +965,10 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       { headers: authHeaders }
     );
     expect(blobRes.status).toBe(200);
-    expect(blobRes.headers.get("cache-control")).toBe(
-      "private, max-age=31536000, immutable"
-    );
+    expect(blobRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(blobRes.headers.get("content-disposition")).toBe("attachment");
+    expect(blobRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(blobRes.headers.get("content-security-policy")).toBe("sandbox");
     expect(await blobRes.text()).toContain("Step 1: Verify manifest.");
 
     const badBlob = await app.request(
@@ -1017,5 +1030,220 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(banner).toContain("exposedDecks=2");
     expect(banner).toContain("static-bearer");
     expect(banner).not.toContain("super-secret-value-never-log");
+  });
+
+  it("formats RFC 9728 resource_metadata URL with path insertion and serves wildcard metadata routes", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      publicResourceUrl: "https://example.com/mcp",
+      authorizationServers: AUTH_SERVERS,
+      bearerToken: STATIC_TOKEN,
+    });
+
+    const unauth = await app.request("http://localhost:4041/v1/decks");
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("www-authenticate")).toContain(
+      'resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp"'
+    );
+
+    const wildcardMeta = await app.request(
+      "http://localhost:4041/.well-known/oauth-protected-resource/custom/mcp"
+    );
+    expect(wildcardMeta.status).toBe(200);
+    expect(await wildcardMeta.json()).toEqual({
+      resource: "https://example.com/mcp",
+      authorization_servers: AUTH_SERVERS,
+      scopes_supported: ["skills:read"],
+      bearer_methods_supported: ["header"],
+    });
+  });
+
+  it("disambiguates nested deck names (team vs team/alpha) across skills/list, skills/get, and resources/read", async () => {
+    mkdirSync(join(root, "shared-decks/team"), { recursive: true });
+    writeFileSync(
+      join(root, "shared-decks/team.json"),
+      JSON.stringify({
+        name: "team",
+        description: "Team deck",
+        skills: ["alpha"],
+      })
+    );
+    writeFileSync(
+      join(root, "shared-decks/team/alpha.json"),
+      JSON.stringify({
+        name: "team/alpha",
+        description: "Nested team alpha deck",
+        skills: ["gamma"],
+      })
+    );
+
+    const app = createMcpApp({
+      allowedDecks: ["team", "team/alpha"],
+      bearerToken: STATIC_TOKEN,
+    });
+
+    const listRes = await rpc(app, "skills/list", {}, { token: STATIC_TOKEN });
+    const listedSkills = listRes.body.result!.skills as Array<{ uri: string }>;
+    expect(listedSkills.map((s) => s.uri)).toEqual([
+      "skill://team/alpha/SKILL.md",
+      "skill://team/alpha/gamma/SKILL.md",
+    ]);
+
+    const getAlpha = await rpc(
+      app,
+      "skills/get",
+      { uri: "skill://team/alpha/SKILL.md" },
+      { token: STATIC_TOKEN }
+    );
+    expect(getAlpha.body.error).toBeUndefined();
+    const alphaResult = getAlpha.body.result as {
+      name: string;
+      content: string;
+    };
+    expect(alphaResult.name).toBe("alpha");
+    expect(alphaResult.content).toContain("# Alpha");
+
+    const getGamma = await rpc(
+      app,
+      "skills/get",
+      { uri: "skill://team/alpha/gamma/SKILL.md" },
+      { token: STATIC_TOKEN }
+    );
+    expect(getGamma.body.error).toBeUndefined();
+    const gammaResult = getGamma.body.result as {
+      name: string;
+      content: string;
+    };
+    expect(gammaResult.name).toBe("gamma");
+    expect(gammaResult.content).toContain("# Gamma");
+
+    const readAlphaGuide = await rpc(
+      app,
+      "resources/read",
+      { uri: "skill://team/alpha/references/guide.md" },
+      { token: STATIC_TOKEN }
+    );
+    expect(readAlphaGuide.body.error).toBeUndefined();
+    const alphaContents = readAlphaGuide.body.result!.contents as Array<{
+      text: string;
+    }>;
+    expect(alphaContents[0]!.text).toContain("Step 1: Verify manifest.");
+
+    const readGammaSkill = await rpc(
+      app,
+      "resources/read",
+      { uri: "skill://team/alpha/gamma/SKILL.md" },
+      { token: STATIC_TOKEN }
+    );
+    expect(readGammaSkill.body.error).toBeUndefined();
+    const gammaContents = readGammaSkill.body.result!.contents as Array<{
+      text: string;
+    }>;
+    expect(gammaContents[0]!.text).toContain("# Gamma");
+  });
+
+  it("reads manifest-listed files over 600 KiB via resources/read, read_skill_file, and REST /v1/skills/:name/files/*", async () => {
+    const largeText = "A".repeat(620 * 1024);
+    writeFileSync(
+      join(root, "skills/core/alpha/references/large.txt"),
+      largeText
+    );
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
+    const readRpc = await rpc(
+      app,
+      "resources/read",
+      { uri: "skill://remote-public/alpha/references/large.txt" },
+      { token: STATIC_TOKEN }
+    );
+    expect(readRpc.body.error).toBeUndefined();
+    const contents = readRpc.body.result?.contents as Array<{ text?: string }>;
+    expect(contents[0]?.text?.length).toBe(largeText.length);
+
+    const readTool = await rpc(
+      app,
+      "tools/call",
+      {
+        name: "read_skill_file",
+        arguments: {
+          skill_name: "alpha",
+          file_path: "references/large.txt",
+        },
+      },
+      { token: STATIC_TOKEN }
+    );
+    expect(readTool.body.result?.isError).toBeUndefined();
+    const toolStructured = readTool.body.result?.structuredContent as {
+      text?: string;
+    };
+    expect(toolStructured.text?.length).toBe(largeText.length);
+
+    const restRes = await app.request(
+      "http://localhost:4041/v1/skills/alpha/files/references/large.txt",
+      { headers: { Authorization: `Bearer ${STATIC_TOKEN}` } }
+    );
+    expect(restRes.status).toBe(200);
+    expect((await restRes.text()).length).toBe(largeText.length);
+  });
+
+  it("neutralizes active HTML and SVG responses on REST file and blob endpoints", async () => {
+    writeFileSync(
+      join(root, "skills/core/alpha/references/xss.html"),
+      "<script>alert(1)</script>"
+    );
+    writeFileSync(
+      join(root, "skills/core/alpha/references/vector.svg"),
+      "<svg onload='alert(1)'></svg>"
+    );
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+    const authHeaders = { Authorization: `Bearer ${STATIC_TOKEN}` };
+
+    const manifestRes = await app.request(
+      "http://localhost:4041/v1/decks/remote-public/manifest",
+      { headers: authHeaders }
+    );
+    const manifest = (await manifestRes.json()) as {
+      skills: Array<{
+        name: string;
+        files: Array<{ path: string; sha256: string }>;
+      }>;
+    };
+    const alpha = manifest.skills.find((s) => s.name === "alpha")!;
+
+    for (const relPath of ["references/xss.html", "references/vector.svg"]) {
+      const fileEntry = alpha.files.find((f) => f.path === relPath)!;
+
+      const fileRes = await app.request(
+        `http://localhost:4041/v1/skills/alpha/files/${relPath}`,
+        { headers: authHeaders }
+      );
+      expect(fileRes.status).toBe(200);
+      expect(fileRes.headers.get("content-type")).toBe(
+        "application/octet-stream"
+      );
+      expect(fileRes.headers.get("content-disposition")).toBe("attachment");
+      expect(fileRes.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(fileRes.headers.get("content-security-policy")).toBe("sandbox");
+      expect(fileRes.headers.get("cache-control")).toBe("private, no-store");
+
+      const blobRes = await app.request(
+        `http://localhost:4041/v1/blobs/${fileEntry.sha256}`,
+        { headers: authHeaders }
+      );
+      expect(blobRes.status).toBe(200);
+      expect(blobRes.headers.get("content-type")).toBe(
+        "application/octet-stream"
+      );
+      expect(blobRes.headers.get("content-disposition")).toBe("attachment");
+      expect(blobRes.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(blobRes.headers.get("content-security-policy")).toBe("sandbox");
+      expect(blobRes.headers.get("cache-control")).toBe("private, no-store");
+    }
   });
 });

@@ -157,9 +157,10 @@ describe("nodeRoutes", () => {
     expect(blobRes.status).toBe(200);
     expect(blobRes.headers.get("Content-Type")).toBe("text/markdown");
     expect(blobRes.headers.get("ETag")).toBe(`"${guideFile.sha256}"`);
-    expect(blobRes.headers.get("Cache-Control")).toBe(
-      "private, max-age=31536000, immutable"
-    );
+    expect(blobRes.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(blobRes.headers.get("Content-Disposition")).toBe("attachment");
+    expect(blobRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(blobRes.headers.get("Content-Security-Policy")).toBe("sandbox");
     expect(await blobRes.text()).toContain("Hello world");
 
     const badBlobRes = await app.request("/blobs/not-a-sha256");
@@ -317,5 +318,42 @@ describe("nodeRoutes", () => {
       },
     });
     expect(envOk.status).toBe(200);
+  });
+
+  it("neutralizes active HTML and SVG blobs with sandbox and attachment headers", async () => {
+    writeFileSync(
+      join(root, "skills/core/alpha/references/page.html"),
+      "<script>alert(1)</script>"
+    );
+    writeFileSync(
+      join(root, "skills/core/alpha/references/icon.svg"),
+      "<svg onload='alert(1)'></svg>"
+    );
+    const app = createNodeRoutes();
+    await app.request("/nodes/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "xss-check",
+        name: "XSS Check",
+        kind: "local-machine",
+        deck: "workstation",
+      }),
+    });
+    const desiredRes = await app.request("/nodes/xss-check/desired");
+    const desired = (await desiredRes.json()) as NodeDesiredResponse;
+
+    for (const fileName of ["references/page.html", "references/icon.svg"]) {
+      const file = desired.manifest.skills[0]!.files.find(
+        (f) => f.path === fileName
+      )!;
+      const res = await app.request(`/blobs/${file.sha256}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
+      expect(res.headers.get("Content-Disposition")).toBe("attachment");
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    }
   });
 });

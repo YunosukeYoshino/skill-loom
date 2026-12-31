@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 
 function localHost(host: string): boolean {
@@ -75,10 +76,58 @@ export function requestOriginError(request: Request): string | undefined {
   return originHeaderError(request.headers.get("origin"), url);
 }
 
+function safeTokenEqual(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = createHash("sha256").update(provided).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b) && provided.length === expected.length;
+}
+
+function trimmedEnv(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+function hasValidBearerToken(request: Request, expectedToken: string): boolean {
+  const header = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  return match !== null && safeTokenEqual(match[1] ?? "", expectedToken);
+}
+
+function tailscaleAuthError(
+  request: Request
+): { status: 401 | 403; message: string } | undefined {
+  const url = new URL(request.url);
+  if (!allowedTailscaleHost(url.hostname)) return undefined;
+
+  const allowedUser = trimmedEnv("MY_SKILLS_HUB_TAILSCALE_USER");
+  const expectedToken = trimmedEnv("MY_SKILLS_HUB_TOKEN");
+  if (!allowedUser && !expectedToken) {
+    return {
+      status: 403,
+      message:
+        "Tailnet access requires MY_SKILLS_HUB_TAILSCALE_USER or MY_SKILLS_HUB_TOKEN",
+    };
+  }
+  if (
+    allowedUser &&
+    request.headers.get("tailscale-user-login") !== allowedUser
+  ) {
+    return { status: 403, message: "Forbidden: Tailscale user mismatch" };
+  }
+  if (expectedToken && !hasValidBearerToken(request, expectedToken)) {
+    return { status: 401, message: "Unauthorized" };
+  }
+  return undefined;
+}
+
 /** cross-site と、プリフライトを経ない JSON 以外の状態変更を拒む。 */
 export const localRequestGuard: MiddlewareHandler = async (c, next) => {
   const originError = requestOriginError(c.req.raw);
   if (originError) return c.json({ message: originError }, 403);
+  const authError = tailscaleAuthError(c.req.raw);
+  if (authError)
+    return c.json({ message: authError.message }, authError.status);
   if (
     c.req.method !== "GET" &&
     c.req.method !== "HEAD" &&

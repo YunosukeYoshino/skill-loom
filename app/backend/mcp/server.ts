@@ -34,6 +34,12 @@ type McpProtocolVersion = (typeof SUPPORTED_MCP_PROTOCOL_VERSIONS)[number];
 const LATEST_PROTOCOL_VERSION: McpProtocolVersion = "2026-07-28";
 const DEFAULT_TTL_MS = 300_000;
 const REQUIRED_SCOPE = "skills:read";
+const BLOB_CACHE_CONTROL = "private, no-store";
+const ACTIVE_BROWSER_MIME_TYPES = new Set([
+  "text/html",
+  "image/svg+xml",
+  "application/xhtml+xml",
+]);
 
 const RESULT_TYPE_METHODS = new Set([
   "tools/list",
@@ -160,9 +166,41 @@ function isOriginAllowed(
   return false;
 }
 
+function protectedResourceMetadataUrl(resourceUrl: string): string {
+  const parsed = new URL(resourceUrl);
+  const path = parsed.pathname.replace(/\/+$/, "");
+  return path
+    ? `${parsed.origin}/.well-known/oauth-protected-resource${path}`
+    : `${parsed.origin}/.well-known/oauth-protected-resource`;
+}
+
 function wwwAuthenticateHeader(resourceUrl: string): string {
-  const metadataUrl = `${resourceUrl}/.well-known/oauth-protected-resource`;
+  const metadataUrl = protectedResourceMetadataUrl(resourceUrl);
   return `Bearer realm="skill-loom", resource_metadata="${metadataUrl}", scope="${REQUIRED_SCOPE}"`;
+}
+
+function safeDownloadContentType(mimeType: string): string {
+  return ACTIVE_BROWSER_MIME_TYPES.has(mimeType.toLowerCase())
+    ? "application/octet-stream"
+    : mimeType;
+}
+
+function buildDownloadHeaders(
+  mimeType: string,
+  size: number,
+  sha256: string,
+  extra?: Record<string, string>
+): Record<string, string> {
+  return {
+    "Content-Type": safeDownloadContentType(mimeType),
+    "Content-Length": String(size),
+    ETag: `"${sha256}"`,
+    "Cache-Control": BLOB_CACHE_CONTROL,
+    "Content-Disposition": "attachment",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+    ...extra,
+  };
 }
 
 function etagMatches(
@@ -247,9 +285,7 @@ async function verifyOAuthToken(
 ): Promise<boolean> {
   try {
     const verified = await verifyToken(token, resourceUrl);
-    const hasScope =
-      verified.scopes === undefined || verified.scopes.includes(REQUIRED_SCOPE);
-    return verified.valid && hasScope;
+    return verified.valid && verified.scopes?.includes(REQUIRED_SCOPE) === true;
   } catch {
     return false;
   }
@@ -698,10 +734,7 @@ function registerMetadataRoutes(app: Hono, config: ResolvedMcpConfig): void {
     });
   };
   app.get("/.well-known/oauth-protected-resource", protectedResourceHandler);
-  app.get(
-    "/.well-known/oauth-protected-resource/mcp",
-    protectedResourceHandler
-  );
+  app.get("/.well-known/oauth-protected-resource/*", protectedResourceHandler);
   app.get("/health", (c) => c.json({ ok: true, mode: "read-only" }));
 }
 
@@ -795,12 +828,9 @@ function registerRestRoutes(app: Hono, config: ResolvedMcpConfig): void {
       });
       return new Response(new Uint8Array(data), {
         status: 200,
-        headers: {
-          "Content-Type": file.mimeType,
-          "Content-Length": String(file.size),
-          ETag: `"${file.sha256}"`,
+        headers: buildDownloadHeaders(file.mimeType, file.size, file.sha256, {
           "X-Content-SHA256": file.sha256,
-        },
+        }),
       });
     } catch (error) {
       return handleDomainRestError(c, error);
@@ -814,21 +844,15 @@ function registerRestRoutes(app: Hono, config: ResolvedMcpConfig): void {
         includeCore,
       });
       const etag = `"${blob.sha256}"`;
-      const cacheControl = "private, max-age=31536000, immutable";
       if (etagMatches(c.req.header("if-none-match"), blob.sha256)) {
         return new Response(null, {
           status: 304,
-          headers: { ETag: etag, "Cache-Control": cacheControl },
+          headers: { ETag: etag, "Cache-Control": BLOB_CACHE_CONTROL },
         });
       }
       return new Response(new Uint8Array(blob.data), {
         status: 200,
-        headers: {
-          "Content-Type": blob.mimeType,
-          "Content-Length": String(blob.size),
-          ETag: etag,
-          "Cache-Control": cacheControl,
-        },
+        headers: buildDownloadHeaders(blob.mimeType, blob.size, blob.sha256),
       });
     } catch (error) {
       return handleDomainRestError(c, error);

@@ -144,10 +144,14 @@ test("POST with encoded line terminator still runs localRequestGuard", async () 
   expect(calls()).toBe(0);
 });
 
-test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", async () => {
-  const previous = process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts with auth", async () => {
+  const prevHosts = process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+  const prevUser = process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+  const prevToken = process.env.MY_SKILLS_HUB_TOKEN;
   process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS =
     "skill-loom.tail1234.ts.net,ignored.example.com";
+  process.env.MY_SKILLS_HUB_TAILSCALE_USER = "alice@example.com";
+  delete process.env.MY_SKILLS_HUB_TOKEN;
   try {
     const { app, calls } = guarded();
     const ok = await install(
@@ -156,6 +160,7 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
         "content-type": "application/json",
         "sec-fetch-site": "same-origin",
         origin: "https://skill-loom.tail1234.ts.net",
+        "tailscale-user-login": "alice@example.com",
       },
       "skill-loom.tail1234.ts.net"
     );
@@ -163,14 +168,20 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
 
     const wrongHost = await install(
       app,
-      { "content-type": "application/json" },
+      {
+        "content-type": "application/json",
+        "tailscale-user-login": "alice@example.com",
+      },
       "other.tail1234.ts.net"
     );
     expect(wrongHost.status).toBe(403);
 
     const nonTsHost = await install(
       app,
-      { "content-type": "application/json" },
+      {
+        "content-type": "application/json",
+        "tailscale-user-login": "alice@example.com",
+      },
       "ignored.example.com"
     );
     expect(nonTsHost.status).toBe(403);
@@ -180,6 +191,7 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
       {
         "content-type": "application/json",
         origin: "https://evil.example",
+        "tailscale-user-login": "alice@example.com",
       },
       "skill-loom.tail1234.ts.net"
     );
@@ -191,6 +203,7 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
         "content-type": "application/json",
         "sec-fetch-site": "same-origin",
         origin: "https://skill-loom.tail1234.ts.net:9999",
+        "tailscale-user-login": "alice@example.com",
       },
       "skill-loom.tail1234.ts.net"
     );
@@ -202,6 +215,7 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
         "content-type": "application/json",
         "sec-fetch-site": "same-origin",
         origin: "https://skill-loom.tail1234.ts.net:443",
+        "tailscale-user-login": "alice@example.com",
       },
       "skill-loom.tail1234.ts.net"
     );
@@ -209,8 +223,106 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
 
     expect(calls()).toBe(2);
   } finally {
-    if (previous === undefined)
+    if (prevHosts === undefined)
       delete process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
-    else process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS = previous;
+    else process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS = prevHosts;
+    if (prevUser === undefined) delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+    else process.env.MY_SKILLS_HUB_TAILSCALE_USER = prevUser;
+    if (prevToken === undefined) delete process.env.MY_SKILLS_HUB_TOKEN;
+    else process.env.MY_SKILLS_HUB_TOKEN = prevToken;
+  }
+});
+
+test("Tailnet host fails closed without auth env vars and enforces Tailscale user and Bearer token across all /api/*", async () => {
+  const prevHosts = process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+  const prevUser = process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+  const prevToken = process.env.MY_SKILLS_HUB_TOKEN;
+  const host = "skill-loom.tail1234.ts.net";
+  process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS = host;
+  delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+  delete process.env.MY_SKILLS_HUB_TOKEN;
+
+  try {
+    const { app } = guarded();
+    const noAuthGet = await app.request(`http://${host}:8765/api/global`);
+    expect(noAuthGet.status).toBe(403);
+    const noAuthPost = await install(
+      app,
+      { "content-type": "application/json" },
+      host
+    );
+    expect(noAuthPost.status).toBe(403);
+
+    process.env.MY_SKILLS_HUB_TAILSCALE_USER = "alice@example.com";
+    expect((await app.request(`http://${host}:8765/api/global`)).status).toBe(
+      403
+    );
+    expect(
+      (
+        await app.request(`http://${host}:8765/api/global`, {
+          headers: { "tailscale-user-login": "bob@example.com" },
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(`http://${host}:8765/api/global`, {
+          headers: { "tailscale-user-login": "alice@example.com" },
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await install(
+          app,
+          {
+            "content-type": "application/json",
+            "tailscale-user-login": "alice@example.com",
+          },
+          host
+        )
+      ).status
+    ).toBe(200);
+
+    delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+    process.env.MY_SKILLS_HUB_TOKEN = "hub-secret-token";
+    expect((await app.request(`http://${host}:8765/api/global`)).status).toBe(
+      401
+    );
+    expect(
+      (
+        await install(
+          app,
+          {
+            "content-type": "application/json",
+            authorization: "Bearer wrong-token",
+          },
+          host
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await install(
+          app,
+          {
+            "content-type": "application/json",
+            authorization: "Bearer hub-secret-token",
+          },
+          host
+        )
+      ).status
+    ).toBe(200);
+
+    const localGet = await app.request("http://localhost:8765/api/global");
+    expect(localGet.status).toBe(200);
+  } finally {
+    if (prevHosts === undefined)
+      delete process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+    else process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS = prevHosts;
+    if (prevUser === undefined) delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+    else process.env.MY_SKILLS_HUB_TAILSCALE_USER = prevUser;
+    if (prevToken === undefined) delete process.env.MY_SKILLS_HUB_TOKEN;
+    else process.env.MY_SKILLS_HUB_TOKEN = prevToken;
   }
 });

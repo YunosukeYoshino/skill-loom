@@ -138,4 +138,94 @@ describe("connectCli", () => {
       expect(nonJson200.error).toContain("plain text ok");
     }
   });
+
+  it("rejects value-taking flags when value is missing or starts with a dash", () => {
+    const cases: Array<{ args: string[]; flag: string }> = [
+      {
+        args: [
+          "sync",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--target",
+          "--dry-run",
+        ],
+        flag: "--target",
+      },
+      {
+        args: ["sync", "--hub", "--node", "front-pc"],
+        flag: "--hub",
+      },
+      {
+        args: [
+          "sync",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--node",
+          "--force",
+        ],
+        flag: "--node",
+      },
+      {
+        args: [
+          "register",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--name",
+          "--deck",
+          "core",
+        ],
+        flag: "--name",
+      },
+      {
+        args: [
+          "register",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--name",
+          "PC",
+          "--deck",
+          "--kind",
+        ],
+        flag: "--deck",
+      },
+      {
+        args: [
+          "register",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--name",
+          "PC",
+          "--deck",
+          "core",
+          "--kind",
+          "--dry-run",
+        ],
+        flag: "--kind",
+      },
+      {
+        args: [
+          "sync",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--node",
+          "front-pc",
+          "--token",
+          "--force",
+        ],
+        flag: "--token",
+      },
+      {
+        args: ["sync", "--hub", "https://hub.example.ts.net", "--token"],
+        flag: "--token",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const parsed = parseConnectArgs(testCase.args, "/tmp/skills", {});
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.error).toContain(`Missing value for ${testCase.flag}`);
+      }
+    }
+  });
 });

@@ -79,34 +79,83 @@ function extractSkillUriSegments(uri: string): string[] {
   return segments;
 }
 
-function matchAllowlistedDeck(
+type ParsedSkillUri = { deck: string; name: string; subPath: string };
+type UriResolutionMode = "skill" | "file" | "directory";
+
+function collectUriCandidates(
   segments: readonly string[],
-  allowlist: ReadonlySet<string>,
-  uri: string
-): { deck: string; name: string; subPath: string } | undefined {
-  const normalizedBody = segments.join("/");
+  allowlist: ReadonlySet<string>
+): ParsedSkillUri[] {
+  const candidates: ParsedSkillUri[] = [];
   const sortedDecks = [...allowlist].sort((a, b) => b.length - a.length);
-  for (const candidateDeck of sortedDecks) {
-    const prefix = `${candidateDeck}/`;
-    if (!normalizedBody.startsWith(prefix)) continue;
-    const [name, ...rest] = normalizedBody.slice(prefix.length).split("/");
-    if (!name) {
-      throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
-    }
-    return { deck: candidateDeck, name, subPath: rest.join("/") };
+  for (const deck of sortedDecks) {
+    const deckSegs = deck.split("/");
+    if (segments.length <= deckSegs.length) continue;
+    if (!deckSegs.every((seg, idx) => segments[idx] === seg)) continue;
+    candidates.push({
+      deck,
+      name: segments[deckSegs.length]!,
+      subPath: segments.slice(deckSegs.length + 1).join("/"),
+    });
   }
-  return undefined;
+  return candidates;
 }
 
-function parseSkillUri(
+function findSkillEntryInDeck(
+  deck: string,
+  name: string,
+  allowlist: ReadonlySet<string>,
+  includeCore: boolean
+): SkillManifestEntry | undefined {
+  try {
+    return listExposedSkills({ allowlist, deck, includeCore }).find(
+      (item) => item.entry.name === name
+    )?.entry;
+  } catch {
+    return undefined;
+  }
+}
+
+function matchesCandidateMode(
+  entry: SkillManifestEntry,
+  subPath: string,
+  mode: UriResolutionMode
+): boolean {
+  if (mode === "skill") return subPath === "" || subPath === "SKILL.md";
+  if (mode === "file") {
+    return subPath !== "" && entry.files.some((f) => f.path === subPath);
+  }
+  return (
+    subPath === "" || entry.files.some((f) => f.path.startsWith(`${subPath}/`))
+  );
+}
+
+function resolveSkillUri(
   uri: string,
-  allowlist: ReadonlySet<string>
-): { deck: string; name: string; subPath: string } {
+  mode: UriResolutionMode,
+  allowlist: ReadonlySet<string>,
+  includeCore: boolean
+): ParsedSkillUri {
   const segments = extractSkillUriSegments(uri);
-  const matched = matchAllowlistedDeck(segments, allowlist, uri);
-  if (matched) return matched;
-  const [deck, name, ...rest] = segments as [string, string, ...string[]];
-  return { deck, name, subPath: rest.join("/") };
+  const candidates = collectUriCandidates(segments, allowlist);
+  if (candidates.length === 0) {
+    const [deck, name, ...rest] = segments as [string, string, ...string[]];
+    return { deck, name, subPath: rest.join("/") };
+  }
+
+  let firstExistingSkill: ParsedSkillUri | undefined;
+  for (const candidate of candidates) {
+    const entry = findSkillEntryInDeck(
+      candidate.deck,
+      candidate.name,
+      allowlist,
+      includeCore
+    );
+    if (!entry) continue;
+    if (!firstExistingSkill) firstExistingSkill = candidate;
+    if (matchesCandidateMode(entry, candidate.subPath, mode)) return candidate;
+  }
+  return firstExistingSkill ?? candidates[0]!;
 }
 
 function formatSep2640Resources(deck: string, entry: SkillManifestEntry) {
@@ -221,7 +270,12 @@ export function dispatchSep2640Method(
 
     case "skills/get": {
       const uri = requireStringParam(params, "uri");
-      const { deck, name, subPath } = parseSkillUri(uri, allowlist);
+      const { deck, name, subPath } = resolveSkillUri(
+        uri,
+        "skill",
+        allowlist,
+        includeCore
+      );
       if (subPath !== "" && subPath !== "SKILL.md") {
         throw new JsonRpcError(
           -32602,
@@ -250,7 +304,12 @@ export function dispatchSep2640Method(
 
     case "resources/read": {
       const uri = requireStringParam(params, "uri");
-      const { deck, name, subPath } = parseSkillUri(uri, allowlist);
+      const { deck, name, subPath } = resolveSkillUri(
+        uri,
+        "file",
+        allowlist,
+        includeCore
+      );
       if (!subPath) {
         throw new JsonRpcError(
           -32602,
@@ -282,7 +341,12 @@ export function dispatchSep2640Method(
 
     case "resources/directory/read": {
       const uri = requireStringParam(params, "uri");
-      const { deck, name, subPath } = parseSkillUri(uri, allowlist);
+      const { deck, name, subPath } = resolveSkillUri(
+        uri,
+        "directory",
+        allowlist,
+        includeCore
+      );
       return {
         handled: true,
         result: runInvalidParams(() => {

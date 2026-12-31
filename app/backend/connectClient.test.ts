@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -436,5 +437,216 @@ describe("connectClient", () => {
 
     expect(existsSync(join(targetDir, "alpha"))).toBe(false);
     expect(existsSync(join(targetDir, NODE_STATE_FILENAME))).toBe(false);
+  });
+
+  it("protects unmanaged directories named after Object.prototype keys like constructor even with force", async () => {
+    mkdirSync(join(catalogRoot, "skills/core/constructor"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(catalogRoot, "skills/core/constructor/SKILL.md"),
+      "---\nname: constructor\ndescription: Remote constructor skill\n---\n# Remote Constructor\n"
+    );
+    writeFileSync(
+      join(catalogRoot, "skills.lock.json"),
+      JSON.stringify(
+        {
+          version: 1,
+          custom: {
+            repo: "example/catalog",
+            skills: {
+              alpha: { repoPath: "skills/core/alpha", category: "core" },
+              beta: { repoPath: "skills/core/beta", category: "core" },
+              constructor: {
+                repoPath: "skills/core/constructor",
+                category: "core",
+              },
+            },
+          },
+          external: {},
+          vendor: {},
+        },
+        null,
+        2
+      )
+    );
+    writeFileSync(
+      join(catalogRoot, "project-decks/laptop.json"),
+      JSON.stringify({
+        name: "laptop",
+        description: "Laptop skills",
+        skills: ["alpha", "constructor"],
+      })
+    );
+
+    mkdirSync(join(targetDir, "constructor"), { recursive: true });
+    writeFileSync(
+      join(targetDir, "constructor/SKILL.md"),
+      "# Unmanaged Local Constructor\n"
+    );
+
+    const app = createHubApp();
+    const res = await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      force: true,
+      fetchImpl: app.fetch,
+    });
+
+    expect(res.plan.toInstall).toEqual(["alpha"]);
+    expect(res.plan.drifted).toEqual([]);
+    expect(
+      readFileSync(join(targetDir, "constructor/SKILL.md"), "utf-8")
+    ).toContain("# Unmanaged Local Constructor");
+  });
+
+  it("aborts overwriting a managed skill modified during blob fetch on non-force sync and reports it as drifted", async () => {
+    const app = createHubApp();
+    await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fetchImpl: app.fetch,
+    });
+
+    writeFileSync(
+      join(catalogRoot, "skills/core/alpha/SKILL.md"),
+      "---\nname: alpha\ndescription: Alpha skill\n---\n\n# Alpha v2\n"
+    );
+    writeFileSync(
+      join(catalogRoot, "skills/core/beta/SKILL.md"),
+      "---\nname: beta\ndescription: Beta skill\n---\n\n# Beta v2\n"
+    );
+
+    let mutatedDuringFetch = false;
+    const racingFetch: FetchLike = async (req: Request) => {
+      if (
+        !mutatedDuringFetch &&
+        new URL(req.url).pathname.startsWith("/api/blobs/")
+      ) {
+        mutatedDuringFetch = true;
+        writeFileSync(
+          join(targetDir, "alpha/SKILL.md"),
+          "---\nname: alpha\ndescription: Alpha skill\n---\n\n# Edited Mid-Fetch\n"
+        );
+      }
+      return app.fetch(req);
+    };
+
+    const res = await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      force: false,
+      fetchImpl: racingFetch,
+    });
+
+    expect(res.plan.drifted).toEqual(["alpha"]);
+    expect(res.plan.toUpdate).toEqual(["beta"]);
+    expect(readFileSync(join(targetDir, "alpha/SKILL.md"), "utf-8")).toContain(
+      "# Edited Mid-Fetch"
+    );
+    expect(readFileSync(join(targetDir, "beta/SKILL.md"), "utf-8")).toContain(
+      "# Beta v2"
+    );
+    const node = getNode("front-pc");
+    expect(node.driftSkills).toEqual(["alpha"]);
+    expect(node.appliedSkills).toEqual(["beta"]);
+  });
+
+  it("protects an unmanaged directory created mid-fetch during initial install", async () => {
+    const app = createHubApp();
+    let createdMidFetch = false;
+    const racingFetch: FetchLike = async (req: Request) => {
+      if (
+        !createdMidFetch &&
+        new URL(req.url).pathname.startsWith("/api/blobs/")
+      ) {
+        createdMidFetch = true;
+        mkdirSync(join(targetDir, "alpha"), { recursive: true });
+        writeFileSync(
+          join(targetDir, "alpha/SKILL.md"),
+          "# Local Unmanaged Mid-Fetch\n"
+        );
+      }
+      return app.fetch(req);
+    };
+
+    const res = await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      force: true,
+      fetchImpl: racingFetch,
+    });
+
+    expect(res.plan.drifted).toEqual(["alpha"]);
+    expect(res.plan.toInstall).toEqual(["beta"]);
+    expect(readFileSync(join(targetDir, "alpha/SKILL.md"), "utf-8")).toContain(
+      "# Local Unmanaged Mid-Fetch"
+    );
+    expect(readFileSync(join(targetDir, "beta/SKILL.md"), "utf-8")).toContain(
+      "# Beta v1"
+    );
+  });
+
+  it("persists managed state incrementally so a first applied skill stays managed if a later skill fails on symlink rejection", async () => {
+    const app = createHubApp();
+    writeFileSync(
+      join(catalogRoot, "project-decks/laptop.json"),
+      JSON.stringify({
+        name: "laptop",
+        description: "Laptop skills",
+        skills: ["beta"],
+      })
+    );
+    await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fetchImpl: app.fetch,
+    });
+
+    const decoyDir = join(trashRoot, "decoy-beta");
+    mkdirSync(decoyDir, { recursive: true });
+    rmSync(join(targetDir, "beta"), { recursive: true, force: true });
+    symlinkSync(decoyDir, join(targetDir, "beta"));
+
+    writeFileSync(
+      join(catalogRoot, "project-decks/laptop.json"),
+      JSON.stringify({
+        name: "laptop",
+        description: "Laptop skills",
+        skills: ["alpha", "beta"],
+      })
+    );
+
+    await expect(
+      applyNodeSync({
+        hubUrl: HUB_URL,
+        nodeId: "front-pc",
+        targetDir,
+        force: true,
+        fetchImpl: app.fetch,
+      })
+    ).rejects.toThrow(ValueError);
+
+    expect(existsSync(join(targetDir, "alpha/SKILL.md"))).toBe(true);
+    const persisted = JSON.parse(
+      readFileSync(join(targetDir, NODE_STATE_FILENAME), "utf-8")
+    ) as { managed: Record<string, { treeHash: string }> };
+    expect(Object.hasOwn(persisted.managed, "alpha")).toBe(true);
+
+    rmSync(join(targetDir, "beta"), { force: true });
+    const recovered = await applyNodeSync({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fetchImpl: app.fetch,
+    });
+    expect(recovered.plan.unchanged).toEqual(["alpha"]);
+    expect(recovered.plan.toUpdate).toEqual([]);
+    expect(recovered.plan.drifted).toEqual(["beta"]);
   });
 });

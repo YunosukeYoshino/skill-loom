@@ -69,7 +69,7 @@ function extractFlagValues(args: readonly string[]):
     }
     if (VALUE_FLAGS.has(arg)) {
       const next = args[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         return { ok: false, error: `Missing value for ${arg}` };
       }
       values[arg as ValueFlag] = next;

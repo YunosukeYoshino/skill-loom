@@ -26,6 +26,18 @@ export type NodeRoutesOptions = {
   includeCore?: boolean;
 };
 
+const ACTIVE_BROWSER_MIME_TYPES = new Set([
+  "text/html",
+  "image/svg+xml",
+  "application/xhtml+xml",
+]);
+
+function safeBlobContentType(mimeType: string): string {
+  return ACTIVE_BROWSER_MIME_TYPES.has(mimeType.toLowerCase())
+    ? "application/octet-stream"
+    : mimeType;
+}
+
 function safeTokenEqual(provided: string, expected: string): boolean {
   const a = Buffer.from(provided, "utf-8");
   const b = Buffer.from(expected, "utf-8");
@@ -261,9 +273,12 @@ export function createNodeRoutes(options?: NodeRoutesOptions) {
     return new Response(new Uint8Array(blob.data), {
       status: 200,
       headers: {
-        "Content-Type": blob.mimeType,
+        "Content-Type": safeBlobContentType(blob.mimeType),
         ETag: `"${blob.sha256}"`,
-        "Cache-Control": "private, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": "attachment",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
       },
     });
   });

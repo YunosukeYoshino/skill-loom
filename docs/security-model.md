@@ -27,7 +27,7 @@ Run `skill-loom external inspect NAME...` to inspect installed skills again. Pro
 
 The UI is intended for localhost use by default and has no authentication layer when bound locally. Keep the default local bind and do not place it behind a public tunnel or internet-facing proxy.
 
-When operating a single resident PC as a private Tailnet Hub via `tailscale serve`, opt-in host allowlisting (`MY_SKILLS_HUB_TAILSCALE_HOSTS`, exact `*.ts.net` hostnames only) may be paired with `MY_SKILLS_HUB_TAILSCALE_USER` (`Tailscale-User-Login`) and/or `MY_SKILLS_HUB_TOKEN` (Bearer) on `/api/nodes/*` and `/api/blobs/:sha256`. Front PCs pull content-addressed blobs and verify SHA-256 digests before updating local projections; unmanaged skill directories and drifted managed skills are preserved unless explicitly forced.
+When operating a single resident PC as a private Tailnet Hub via `tailscale serve`, opt-in host allowlisting (`MY_SKILLS_HUB_TAILSCALE_HOSTS`, exact `*.ts.net` hostnames only) requires `MY_SKILLS_HUB_TAILSCALE_USER` (`Tailscale-User-Login`) and/or `MY_SKILLS_HUB_TOKEN` (Bearer). Requests to Tailnet hosts fail closed with HTTP 403 if neither is configured, and configured authentication is enforced across all `/api/*` endpoints (including UI state-mutating APIs as well as `/api/nodes/*` and `/api/blobs/:sha256`), while localhost requests remain unauthenticated for local UI use. Front PCs pull content-addressed blobs and verify SHA-256 digests before updating local projections; unmanaged skill directories and drifted managed skills are preserved unless explicitly forced.
 
 ## Read-Only Remote MCP and REST Server (Plane 2)
 

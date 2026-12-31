@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
 import type {
   DeckKind,
   DeckManifest,
@@ -8,7 +8,8 @@ import type {
   SkillManifestEntry,
   SkillManifestFile,
 } from "../../shared/remote-types";
-import { decksDir } from "./config";
+import { canonicalPath } from "./catalogPaths";
+import { catalogRoot, decksDir } from "./config";
 import { hasProjectDeck, listProjectDecks, loadDeck, type Deck } from "./decks";
 import { NotFoundError, ValueError } from "./errors";
 import {
@@ -27,7 +28,6 @@ import {
 
 const SEP_2640_MAX_FILES_PER_SKILL = 512;
 const SEP_2640_MAX_BYTES_PER_SKILL = 16 * 1024 * 1024;
-const DEFAULT_MAX_FILE_READ_BYTES = 512 * 1024;
 const MAX_CACHE_ENTRIES = 4096;
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
@@ -245,15 +245,35 @@ function parseSkillFrontmatter(
   return result;
 }
 
+function isPathWithin(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return (
+    rel === "" ||
+    (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel))
+  );
+}
+
+function resolvePublicSkillDir(lock: Lock, name: string): string | undefined {
+  const dir = skillSourceDir(lock, name);
+  if (!dir || !existsSync(dir)) return undefined;
+  const draftsRoot = canonicalPath(join(catalogRoot(), "drafts"));
+  if (isPathWithin(draftsRoot, canonicalPath(dir))) {
+    throw new ValueError(`Refusing to expose skill under drafts/: ${name}`);
+  }
+  return dir;
+}
+
 function buildSkillEntry(
   lock: Lock,
   name: string,
   maxFiles: number,
   maxBytes: number
-): SkillManifestEntry | undefined {
+): SkillManifestEntry {
   assertSkillName(name);
-  const dir = skillSourceDir(lock, name);
-  if (!dir || !existsSync(dir)) return undefined;
+  const dir = resolvePublicSkillDir(lock, name);
+  if (!dir) {
+    throw new NotFoundError(`Skill source directory not found: ${name}`);
+  }
 
   const rawFiles = listSkillFiles(dir);
   const files: SkillManifestFile[] = [];
@@ -274,11 +294,6 @@ function buildSkillEntry(
       );
     }
     const mimeType = mimeTypeForPath(raw.path, raw.binary);
-    setBoundedCache(blobHintCache, sha256, {
-      skillName: name,
-      relPath: raw.path,
-      mimeType,
-    });
     files.push({
       path: raw.path,
       size,
@@ -286,6 +301,14 @@ function buildSkillEntry(
       mode,
       binary: raw.binary,
       mimeType,
+    });
+  }
+
+  for (const file of files) {
+    setBoundedCache(blobHintCache, file.sha256, {
+      skillName: name,
+      relPath: file.path,
+      mimeType: file.mimeType,
     });
   }
 
@@ -379,8 +402,7 @@ export function buildDeckManifest(
 
   const entries: SkillManifestEntry[] = [];
   for (const skillName of sortNames(nameSet)) {
-    const entry = buildSkillEntry(lock, skillName, maxFiles, maxBytes);
-    if (entry) entries.push(entry);
+    entries.push(buildSkillEntry(lock, skillName, maxFiles, maxBytes));
   }
 
   const revisionHash = createHash("sha256");
@@ -447,8 +469,16 @@ function collectExposedSkillNames(options: {
   const decks = listAvailableDecks(options.allowlist);
   const names = new Set<string>();
   for (const deck of decks) {
-    const [, skills] = loadDeck(deck.name, new Set(), deck.kind === "project");
-    for (const name of skills) names.add(name);
+    try {
+      const [, skills] = loadDeck(
+        deck.name,
+        new Set(),
+        deck.kind === "project"
+      );
+      for (const name of skills) names.add(name);
+    } catch {
+      continue;
+    }
   }
   if (options.includeCore && decks.length > 0) {
     try {
@@ -488,14 +518,42 @@ function tryResolveBlobFromHint(
 ): BlobResolution | undefined {
   const hint = blobHintCache.get(sha256);
   if (!hint || !allowedSkills.has(hint.skillName)) return undefined;
-  const dir = skillSourceDir(lock, hint.skillName);
-  if (!dir || !existsSync(dir)) {
+  let dir: string | undefined;
+  try {
+    dir = resolvePublicSkillDir(lock, hint.skillName);
+  } catch {
+    blobHintCache.delete(sha256);
+    return undefined;
+  }
+  if (!dir) {
     blobHintCache.delete(sha256);
     return undefined;
   }
   const resolved = readVerifiedBlobAt(dir, hint.relPath, hint.mimeType, sha256);
   if (!resolved) blobHintCache.delete(sha256);
   return resolved;
+}
+
+function findBlobInSkill(
+  lock: Lock,
+  skillName: string,
+  sha256: string
+): BlobResolution | undefined {
+  try {
+    const entry = buildSkillEntry(
+      lock,
+      skillName,
+      SEP_2640_MAX_FILES_PER_SKILL,
+      SEP_2640_MAX_BYTES_PER_SKILL
+    );
+    const file = entry.files.find((f) => f.sha256 === sha256);
+    if (!file) return undefined;
+    const dir = resolvePublicSkillDir(lock, skillName);
+    if (!dir) return undefined;
+    return readVerifiedBlobAt(dir, file.path, file.mimeType, sha256);
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveExposedSkillDir(
@@ -517,7 +575,7 @@ function resolveExposedSkillDir(
     throw new NotFoundError(`Skill not found in exposed decks: ${skillName}`);
   }
   const lock = loadLock();
-  const dir = skillSourceDir(lock, skillName);
+  const dir = resolvePublicSkillDir(lock, skillName);
   if (!dir) throw new NotFoundError(`Skill directory not found: ${skillName}`);
   return { deck: found.deck, entry: found.entry, dir };
 }
@@ -560,7 +618,7 @@ export function readExposedSkillFile(
       `File not found in skill ${skillName}: ${filePath}`
     );
   }
-  const limit = options.maxBytes ?? DEFAULT_MAX_FILE_READ_BYTES;
+  const limit = options.maxBytes ?? SEP_2640_MAX_BYTES_PER_SKILL;
   if (manifestFile.size > limit) {
     throw new ValueError(
       `File exceeds read limit (${manifestFile.size} > ${limit} bytes): ${filePath}`
@@ -589,22 +647,8 @@ export function resolveExposedBlob(
   if (fromHint) return fromHint;
 
   for (const skillName of sortNames(allowedSkills)) {
-    assertSkillName(skillName);
-    const dir = skillSourceDir(lock, skillName);
-    if (!dir || !existsSync(dir)) continue;
-    for (const raw of listSkillFiles(dir)) {
-      const fullPath = skillFilePath(dir, raw.path);
-      const { sha256: fileSha } = readCachedFileDigest(fullPath);
-      const mimeType = mimeTypeForPath(raw.path, raw.binary);
-      setBoundedCache(blobHintCache, fileSha, {
-        skillName,
-        relPath: raw.path,
-        mimeType,
-      });
-      if (fileSha !== sha256) continue;
-      const resolved = readVerifiedBlobAt(dir, raw.path, mimeType, sha256);
-      if (resolved) return resolved;
-    }
+    const resolved = findBlobInSkill(lock, skillName, sha256);
+    if (resolved) return resolved;
   }
 
   throw new NotFoundError(`Blob not found: ${sha256}`);
