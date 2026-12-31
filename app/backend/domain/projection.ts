@@ -22,13 +22,14 @@ import {
   rmdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
   activeDir,
@@ -133,14 +134,25 @@ export function readAgentLinks(name: string): AgentLinks {
   return { claude: targetIn("claude"), gemini: targetIn("gemini") };
 }
 
+/** `app-links` は、アプリが張る Active へのリンク以外を利用者のものとみなして残す。 */
+export type LinkOverwrite = "anything" | "app-links";
+
 /**
  * 控えたリンクへ戻す。控えたときに無かったリンクは外す。
  * 戻せないリンクがあっても残りを続け、戻せなかった分を警告文で返す。
  */
-export function restoreAgentLinks(name: string, links: AgentLinks): string {
+export function restoreAgentLinks(
+  name: string,
+  links: AgentLinks,
+  overwrite: LinkOverwrite = "anything"
+): string {
   return AGENT_NAMES.map((agent) => {
     const link = join(AGENT_SKILL_DIRS[agent](), name);
     try {
+      if (overwrite === "app-links" && belongsToUser(link, name)) {
+        if (isSymlink(link) || links[agent] === null) return "";
+        throw new Error("リンクの場所に実体があります");
+      }
       restoreLink(link, links[agent]);
       return "";
     } catch (error) {
@@ -150,6 +162,22 @@ export function restoreAgentLinks(name: string, links: AgentLinks): string {
   })
     .filter(Boolean)
     .join("\n");
+}
+
+function belongsToUser(link: string, name: string): boolean {
+  return isSymlink(link) ? !pointsAtActive(link, name) : exists(link);
+}
+
+/** リンクの親や Active 自体が symlink でも、同じ場所を指すと分かるようにする。 */
+function pointsAtActive(link: string, name: string): boolean {
+  const target = readlinkSync(link);
+  const real = (dir: string) => (exists(dir) ? realpathSync(dir) : dir);
+  const places = [activeDir(), real(activeDir())].map((dir) =>
+    resolve(dir, name)
+  );
+  return [dirname(link), real(dirname(link))].some((parent) =>
+    places.includes(resolve(parent, target))
+  );
 }
 
 function restoreLink(link: string, target: string | null): void {

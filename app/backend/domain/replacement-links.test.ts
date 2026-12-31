@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -105,12 +106,13 @@ ${body}`
   );
 }
 
-function failTrashOf(path: string): void {
+function failTrashOf(...paths: string[]): void {
+  const failures = paths.map((path) => `[ "$1" = '${path}' ] && exit 1`);
   setEnv(
     "MY_SKILLS_TRASH_BIN",
     writeScript(
       "trash-fails-once",
-      `[ "$1" = '${path}' ] && exit 1\nexec rm -rf -- "$@"`
+      [...failures, 'exec rm -rf -- "$@"'].join("\n")
     )
   );
 }
@@ -127,6 +129,38 @@ const cliRegistered = () =>
 
 const COPY_ALPHA_RELINK_BETA =
   "put alpha; copy alpha; put beta; relink beta; exit 7";
+
+const RELINK_BOTH_THEN_FAIL =
+  "for n in alpha beta; do put $n; relink $n; done; exit 7";
+
+function letTrashWork(): void {
+  setEnv(
+    "MY_SKILLS_TRASH_BIN",
+    writeScript("trash-works", 'exec rm -rf -- "$@"')
+  );
+}
+
+function relinkByUser(name: string, target: string): void {
+  for (const agent of AGENTS) {
+    rmSync(at(agent, name), { recursive: true, force: true });
+    symlinkSync(target, at(agent, name));
+  }
+}
+
+function putFolderByUser(name: string): void {
+  for (const agent of AGENTS) {
+    rmSync(at(agent, name), { recursive: true, force: true });
+    mkdirSync(at(agent, name));
+    writeFileSync(at(agent, name, "SKILL.md"), "made by user");
+  }
+}
+
+function expectUserFolder(name: string): void {
+  for (const agent of AGENTS)
+    expect(readFileSync(at(agent, name, "SKILL.md"), "utf8")).toBe(
+      "made by user"
+    );
+}
 
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), "my-skills-replacement-links-"));
@@ -329,6 +363,65 @@ describe("置き換えの失敗", () => {
     expect(loadLock()).toEqual(lockBefore);
   });
 
+  for (const [stuck, restored] of [
+    ["beta", "alpha"],
+    ["alpha", "beta"],
+  ] as const) {
+    test(`${stuck} の片付けが止まった後に利用者が変えたリンクとフォルダを、起動時の復旧は変えない`, async () => {
+      stubInstaller(RELINK_BOTH_THEN_FAIL);
+      failTrashOf(at("active", stuck));
+      await expect(
+        importSkills(["alpha", "beta"], ["alpha", "beta"])
+      ).rejects.toThrow();
+      relinkByUser(stuck, join("../active", stuck));
+      putFolderByUser(restored);
+      letTrashWork();
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      const standard = join("../active", stuck);
+      expect(linksOf(stuck)).toEqual([standard, standard]);
+      expectUserFolder(restored);
+      expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe(
+        "old alpha"
+      );
+      expect(readFileSync(at("archive/beta/SKILL.md"), "utf8")).toBe(
+        "old beta"
+      );
+      expect(readdirSync(at("archive/.replace"))).toEqual([]);
+    });
+  }
+
+  test("片付けが止まった後に利用者が有効化した skill を、起動時の復旧は捨てない", async () => {
+    renameSync(at("active/alpha"), at("archive/alpha"));
+    renameSync(at("archive/beta"), at("active/beta"));
+    stubInstaller(RELINK_BOTH_THEN_FAIL);
+    failTrashOf(at("active/beta"));
+    await expect(
+      importSkills(["alpha", "beta"], ["alpha", "beta"])
+    ).rejects.toThrow();
+    renameSync(at("archive/alpha"), at("active/alpha"));
+    letTrashWork();
+
+    recoverPendingReplacements();
+
+    expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
+  });
+
+  test("導入の途中で落ちた後に利用者が変えたリンクとフォルダを、起動時の復旧は変えない", () => {
+    setAsideForReplacement(["alpha", "beta"]);
+    putFolderByUser("alpha");
+    relinkByUser("beta", at("mine/alpha"));
+
+    const warning = recoverPendingReplacements();
+
+    expect(warning).toContain(at("claude/alpha"));
+    expect(warning).toContain(at("mine/alpha"));
+    expectUserFolder("alpha");
+    expect(linksOf("beta")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
+  });
+
   test("リンクの記録が無い古い journal は、Active に標準のリンクを張る", () => {
     const { dir } = setAsideForReplacement(["alpha"]);
     const path = join(dir, "journal.json");
@@ -449,6 +542,19 @@ exec rm -rf -- "$@"`
     expect(linksOf("alpha")).toEqual([at("mine/beta"), at("mine/alpha")]);
     expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
     expect(existsSync(at("active/beta"))).toBe(false);
+  });
+
+  test("本体を戻せなかった行でも、利用者が張り直したリンクを起動時の復旧は変えない", async () => {
+    stubInstaller(RELINK_BOTH_THEN_FAIL);
+    failTrashOf(at("active/beta"));
+    await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+    relinkByUser("beta", "../active/beta");
+    letTrashWork();
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("beta")).toEqual(["../active/beta", "../active/beta"]);
+    expect(readFileSync(at("archive/beta/SKILL.md"), "utf8")).toBe("old beta");
   });
 
   function editKept(edit: (row: { agentLinks?: unknown }) => void): string {

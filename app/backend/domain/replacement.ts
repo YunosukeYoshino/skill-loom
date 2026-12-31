@@ -56,6 +56,7 @@ import {
 } from "./inventory";
 import {
   type AgentLinks,
+  type LinkOverwrite,
   archiveInstalledSkills,
   cliInstallDirName,
   deregisterFromCliLock,
@@ -82,6 +83,9 @@ type LockRecord = {
   cliLockAliases?: Record<string, GlobalLockEntry>;
   /** 退避前のエージェントのリンク。この記録を持たない版の journal には無い。 */
   agentLinks?: AgentLinks;
+  /** 一度戻そうとしたリンクは利用者のもの。起動時の復旧でも、もう戻さない。 */
+  linksAttempted?: true;
+  filesRestored?: true;
 };
 
 /** 置き換える 1 件。`customEntry` は Custom を置き換えるときだけ付く。 */
@@ -94,7 +98,6 @@ type ReplacedRow = LockRecord & {
 
 type KeptRow = LockRecord & {
   places: ReplacedState[];
-  filesRestored?: true;
 };
 
 type Journal = {
@@ -283,40 +286,36 @@ export function commitReplacement(handle: ReplacementHandle): void {
  * commit 前の失敗。新しく入りかけた分を捨て、退避した実体と lock のエントリを戻す。
  * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。
  */
-export function rollbackReplacement(handle: ReplacementHandle): string {
+export function rollbackReplacement(
+  handle: ReplacementHandle,
+  overwrite: LinkOverwrite = "anything"
+): string {
   // 戻し済みの行をもう一度戻すと、その後に利用者が有効化した skill を捨ててしまう。
   const pending = handle.rows.filter((row) => !row.restored);
-  const pendingKept = handle.kept.filter((row) => !row.filesRestored);
   const warnings: string[] = [];
-  try {
-    for (const row of pending) warnings.push(restoreFiles(handle, row));
-    for (const row of pendingKept) {
-      restoreKept(handle, row);
-      warnings.push(restoreLinks(row, row.places.includes("active")));
-      row.filesRestored = true;
-      writeJournal(handle, "prepared");
+  const failures: unknown[] = [];
+  const attempt = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      failures.push(error);
     }
-  } finally {
-    for (const row of pending)
-      warnings.push(restoreLinks(row, row.state === "active"));
-    for (const row of pendingKept.filter((kept) => !kept.filesRestored))
-      warnings.push(restoreLinks(row, row.places.includes("active")));
+  };
+  for (const row of [...pending, ...handle.kept]) {
+    if (row.filesRestored) continue;
+    attempt(() => {
+      warnings.push(restoreFiles(handle, row));
+      if (!present(join(handle.dir, row.name))) row.filesRestored = true;
+    });
+    if (!row.linksAttempted)
+      attempt(() => warnings.push(restoreLinks(row, overwrite)));
+    row.linksAttempted = true;
+    attempt(() => writeJournal(handle, "prepared"));
   }
+  if (failures.length > 0) throw failures[0];
   for (const row of handle.rows) warnings.push(restoreCatalogDir(handle, row));
   const records: LockRecord[] = [...pending, ...handle.kept];
-  const lock = loadLock();
-  const external = (lock.external ??= {});
-  for (const { name, lockEntry } of records) {
-    if (lockEntry) external[name] = lockEntry;
-    else delete external[name];
-  }
-  for (const { name, customEntry } of pending) {
-    if (customEntry !== undefined) {
-      const custom = (lock.custom ??= {});
-      (custom.skills ??= {})[name] = customEntry;
-    }
-  }
-  saveLock(lock);
+  restoreLockEntries(records, pending);
   warnings.push(
     setCliLockEntries({
       ...cliEntriesToDrop(records),
@@ -339,6 +338,25 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
   return warnings.filter(Boolean).join("\n");
 }
 
+function restoreLockEntries(
+  records: LockRecord[],
+  pending: ReplacedRow[]
+): void {
+  const lock = loadLock();
+  const external = (lock.external ??= {});
+  for (const { name, lockEntry } of records) {
+    if (lockEntry) external[name] = lockEntry;
+    else delete external[name];
+  }
+  for (const { name, customEntry } of pending) {
+    if (customEntry !== undefined) {
+      const custom = (lock.custom ??= {});
+      (custom.skills ??= {})[name] = customEntry;
+    }
+  }
+  saveLock(lock);
+}
+
 function cliEntriesToDrop(records: LockRecord[]): Record<string, null> {
   const names = new Set(records.map((row) => row.name));
   return Object.fromEntries(
@@ -348,28 +366,38 @@ function cliEntriesToDrop(records: LockRecord[]): Record<string, null> {
   );
 }
 
-/** 1 件ぶんの実体を置き換え前へ戻す。戻せなければ警告文を返す。 */
-function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
-  const { name, state } = row;
+function restoreFiles(
+  handle: ReplacementHandle,
+  row: ReplacedRow | KeptRow
+): string {
+  if ("state" in row) return restoreReplaced(handle, row);
+  restoreKept(handle, row);
+  return "";
+}
+
+function restoreReplaced(
+  handle: ReplacementHandle,
+  { name, state }: ReplacedRow
+): string {
   const stashed = join(handle.dir, name);
-  // 退避前に止まった Active の既存は、まだ activeDir に居る。それは捨てない。
-  if (state !== "active" || present(stashed)) {
-    unlinkAgentSkillDirs(name);
-    trashPath(join(activeDir(), name));
-  }
-  const base = dirOf(state);
+  // 退避前に止まったか、もう戻してある。いま在る実体は捨てない。
   if (!present(stashed)) return "";
-  if (present(join(base, name)))
+  trashPath(join(activeDir(), name));
+  const target = join(dirOf(state), name);
+  if (present(target))
     return `置き換え前の ${name} を戻せませんでした（戻し先が使用中）: ${stashed}`;
-  movePath(stashed, join(base, name));
+  movePath(stashed, target);
   return "";
 }
 
 function restoreLinks(
-  { name, agentLinks }: LockRecord,
-  active: boolean
+  row: ReplacedRow | KeptRow,
+  overwrite: LinkOverwrite
 ): string {
-  if (agentLinks) return restoreAgentLinks(name, agentLinks);
+  const { name, agentLinks } = row;
+  if (agentLinks) return restoreAgentLinks(name, agentLinks, overwrite);
+  const active =
+    "state" in row ? row.state === "active" : row.places.includes("active");
   if (active) linkAgentSkillDirs(name);
   else unlinkAgentSkillDirs(name);
   return "";
@@ -590,7 +618,7 @@ export function recoverPendingReplacements(): string {
     warnings.push(
       journal.phase === "committed"
         ? finishReplacement(handle)
-        : rollbackReplacement(handle)
+        : rollbackReplacement(handle, "app-links")
     );
   }
   return warnings.filter(Boolean).join("\n");
