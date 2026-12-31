@@ -4,7 +4,9 @@ import { expect } from "e2e";
 import { describe, sandbox, test } from "./fixtures.ts";
 import {
   bulkOff,
+  cellWidths,
   changeState,
+  focusedRowPixels,
   openRestoreAll,
   pendingChanges,
   previewRestorePrevious,
@@ -193,5 +195,46 @@ describe("global projection", () => {
       .getByRole("radio", "Archive")
       .focus();
     expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
+  });
+
+  const accent = "19,95,206,255";
+  const white = "255,255,255,255";
+  const unbrokenRoundedRing = {
+    corners: [white, white, white, white],
+    cornerArcs: [accent, accent, accent, accent],
+    edges: { top: [accent], bottom: [accent], left: [accent], right: [accent] },
+  };
+
+  test("draws an unbroken rounded focus ring on an unselected row", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await stateRadio(screen, "beta", "Active").press("Tab");
+    await screen.getByRole("button", "delta", { pressed: false }).waitFor();
+
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+  });
+
+  test("draws an unbroken rounded focus ring on the selected row", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await screen.getByRole("button", "delta").press("Enter");
+    await screen.getByRole("button", "delta", { pressed: true }).waitFor();
+
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+  });
+
+  test("keeps the cells in place when a row takes focus", async ({
+    browser,
+    screen,
+  }) => {
+    const unfocused = await cellWidths(browser, "delta");
+    await stateRadio(screen, "beta", "Active").press("Tab");
+
+    await expect(screen.getByRole("button", "delta")).toBeFocused();
+    expect(await cellWidths(browser, "delta")).toEqual(unfocused);
   });
 });

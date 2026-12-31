@@ -53,29 +53,79 @@ export async function previewRestorePrevious(screen: Screen) {
   return screen.getByRole("dialog", "Apply last active configuration");
 }
 
-export async function selectedRowPixels(app: App, browser: Browser) {
-  const png = readFileSync(await app.screenshot("selected-row"), "base64");
-  return browser.evaluate(async (data: string) => {
-    const row = document.querySelector('tr[data-selected="true"]');
-    if (!row) throw new Error("no selected row");
-    const image = await createImageBitmap(
-      new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))])
+async function rowPixels(app: App, browser: Browser, row: string) {
+  const png = readFileSync(await app.screenshot("row"), "base64");
+  return browser.evaluate(
+    async ({ png, row }) => {
+      const element = document.querySelector(row);
+      if (!element) throw new Error(`no row matches ${row}`);
+      const image = await createImageBitmap(
+        new Blob([Uint8Array.from(atob(png), (char) => char.charCodeAt(0))])
+      );
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("no 2d canvas");
+      context.drawImage(image, 0, 0);
+      const color = (x: number, y: number) =>
+        context.getImageData(Math.round(x), Math.round(y), 1, 1).data.join(",");
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      const cornersAt = (inset: number) => [
+        color(left + inset, top + inset),
+        color(left + inset, bottom - 1 - inset),
+        color(right - 1 - inset, top + inset),
+        color(right - 1 - inset, bottom - 1 - inset),
+      ];
+      const colorsAlong = (
+        from: number,
+        to: number,
+        at: (position: number) => string
+      ) => {
+        const radius = 10;
+        const colors = new Set<string>();
+        for (let p = from + radius; p < to - radius; p++) colors.add(at(p));
+        return [...colors];
+      };
+      return {
+        corners: cornersAt(1),
+        cornerArcs: cornersAt(3),
+        leftEdge: color(left + 1, (top + bottom) / 2),
+        edges: {
+          top: colorsAlong(left, right, (x) => color(x, top + 1)),
+          bottom: colorsAlong(left, right, (x) => color(x, bottom - 2)),
+          left: colorsAlong(top, bottom, (y) => color(left + 1, y)),
+          right: colorsAlong(top, bottom, (y) => color(right - 2, y)),
+        },
+      };
+    },
+    { png, row }
+  );
+}
+
+export function cellWidths(browser: Browser, skill: string) {
+  return browser.evaluate((name: string) => {
+    const select = [...document.querySelectorAll(".skill-select")].find(
+      (button) => button.textContent === name
     );
-    const canvas = new OffscreenCanvas(image.width, image.height);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("no 2d canvas");
-    context.drawImage(image, 0, 0);
-    const color = (x: number, y: number) =>
-      context.getImageData(Math.round(x), Math.round(y), 1, 1).data.join(",");
-    const { left, right, top, bottom } = row.getBoundingClientRect();
-    return {
-      corners: [
-        color(left + 1, top + 1),
-        color(left + 1, bottom - 2),
-        color(right - 2, top + 1),
-        color(right - 2, bottom - 2),
-      ],
-      leftEdge: color(left + 1, (top + bottom) / 2),
-    };
-  }, png);
+    const cells = select?.closest("tr")?.cells;
+    if (!cells) throw new Error(`no row for ${name}`);
+    return [...cells].map((cell) => cell.getBoundingClientRect().width);
+  }, skill);
+}
+
+export async function selectedRowPixels(app: App, browser: Browser) {
+  const { corners, leftEdge } = await rowPixels(
+    app,
+    browser,
+    'tr[data-selected="true"]'
+  );
+  return { corners, leftEdge };
+}
+
+export async function focusedRowPixels(app: App, browser: Browser) {
+  const { corners, cornerArcs, edges } = await rowPixels(
+    app,
+    browser,
+    "tr:focus-within"
+  );
+  return { corners, cornerArcs, edges };
 }
