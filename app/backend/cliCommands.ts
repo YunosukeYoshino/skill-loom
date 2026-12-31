@@ -154,12 +154,12 @@ const COMMANDS = {
       list: { summary: "List registered projects", usage: [""] },
       status: { summary: "Show the skills in a project", usage: ["name"] },
       sync: {
-        summary: "Sync a project with its deck",
+        summary: "Make the skills in a project match its deck",
         usage: ["name [--dry-run] [--force] [-y]"],
         options: [
           DRY_RUN,
           ["--force", "Overwrite local changes in the project"],
-          YES,
+          ["-y, --yes", "Skip the confirmation, even if skills are removed"],
         ],
       },
       install: {

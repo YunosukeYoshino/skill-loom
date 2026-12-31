@@ -1636,7 +1636,7 @@ function SelectableSkills({
           {filtered.map((row) => (
             <div
               key={row.name}
-              className="refined-row flex gap-3 px-3 py-2.5"
+              className="refined-row flex gap-3 px-3 py-2.5 first:rounded-t-[calc(var(--radius-lg)-1px)] last:rounded-b-[calc(var(--radius-lg)-1px)]"
               data-selected={selected.includes(row.name)}
             >
               <label className="flex min-h-10 min-w-10 cursor-pointer justify-center pt-1">
