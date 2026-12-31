@@ -12,12 +12,16 @@
  * 退避所は archive 直下の `.replace/<id>/`。同じ FS 上なので rename で済み、
  * dot で始まるので Projection からは見えない。
  *
+ * 同じ source から導入済みの skill を一緒に選んだときは、置き換えではないので元の場所に
+ * 置いたまま、写しだけを退避所の `.kept/` に取る。失敗したら写しから戻し、成功なら捨てる。
+ *
  * Archive 中の Custom を置き換えるときは、Catalog 側の原本も `.catalog/` へ退避して
  * Inventory Lock の custom から外す。後始末で退避所ごとゴミ箱へ送り、原本の削除は
  * 取り込みの commit に含める。巻き戻しでは原本と custom のエントリを戻す。
  */
 
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -62,31 +66,43 @@ import {
   unlinkAgentSkillDirs,
 } from "./projection";
 
-type ReplacedState = "active" | "archive";
+const PLACES = ["active", "archive"] as const;
 
-/**
- * 置き換える 1 件ぶんの、元に戻すための記録。lock のエントリは無ければ null。
- * `customEntry` は Custom を置き換えるときだけ付く。
- */
-type ReplacedRow = {
+type ReplacedState = (typeof PLACES)[number];
+
+type LockRecord = {
   name: string;
-  state: ReplacedState;
   lockEntry: ExternalSkillMeta | null;
   cliLockEntry: GlobalLockEntry | null;
   /** 同じフォルダを指す、名前の違う CLI lock の key（上流名 `X MCP guide` など）。 */
   cliLockAliases?: Record<string, GlobalLockEntry>;
+};
+
+/** 置き換える 1 件。`customEntry` は Custom を置き換えるときだけ付く。 */
+type ReplacedRow = LockRecord & {
+  state: ReplacedState;
   customEntry?: CustomSkillMeta | string;
   /** 本体と lock は戻し済み。Catalog の原本だけが戻し待ちの行に立つ。 */
   restored?: true;
+};
+
+type KeptRow = LockRecord & {
+  places: ReplacedState[];
+  filesRestored?: true;
 };
 
 type Journal = {
   version: 1;
   phase: "prepared" | "committed";
   rows: ReplacedRow[];
+  kept?: KeptRow[];
 };
 
-export type ReplacementHandle = { dir: string; rows: ReplacedRow[] };
+export type ReplacementHandle = {
+  dir: string;
+  rows: ReplacedRow[];
+  kept: KeptRow[];
+};
 
 function present(path: string): boolean {
   try {
@@ -124,14 +140,44 @@ function stashedCatalogDir(handle: ReplacementHandle, name: string): string {
   return join(handle.dir, ".catalog", name);
 }
 
+function keptCopyPath(
+  handle: ReplacementHandle,
+  place: ReplacedState,
+  name: string
+): string {
+  return join(handle.dir, ".kept", place, name);
+}
+
 function writeJournal(
   handle: ReplacementHandle,
   phase: Journal["phase"]
 ): void {
-  const journal: Journal = { version: 1, phase, rows: handle.rows };
+  const journal: Journal = {
+    version: 1,
+    phase,
+    rows: handle.rows,
+    kept: handle.kept,
+  };
   const path = join(handle.dir, "journal.json");
   writeFileSync(`${path}.tmp`, `${JSON.stringify(journal, null, 2)}\n`);
   renameSync(`${path}.tmp`, path);
+}
+
+function lockRecordOf(
+  lock: Lock,
+  cliLock: Record<string, GlobalLockEntry>,
+  name: string
+): LockRecord {
+  const record: LockRecord = {
+    name,
+    lockEntry: lock.external?.[name] ?? null,
+    cliLockEntry: cliLock[name] ?? null,
+  };
+  const aliases = Object.entries(cliLock).filter(
+    ([key]) => key !== name && cliInstallDirName(key) === name
+  );
+  if (aliases.length > 0) record.cliLockAliases = Object.fromEntries(aliases);
+  return record;
 }
 
 function replacedRowOf(
@@ -140,15 +186,9 @@ function replacedRowOf(
   name: string
 ): ReplacedRow {
   const row: ReplacedRow = {
-    name,
+    ...lockRecordOf(lock, cliLock, name),
     state: stateOf(name),
-    lockEntry: lock.external?.[name] ?? null,
-    cliLockEntry: cliLock[name] ?? null,
   };
-  const aliases = Object.entries(cliLock).filter(
-    ([key]) => key !== name && cliInstallDirName(key) === name
-  );
-  if (aliases.length > 0) row.cliLockAliases = Object.fromEntries(aliases);
   const customEntry = lock.custom?.skills?.[name];
   if (customEntry === undefined) return row;
   // 有効なまま使っている Custom の原本を、取り込みの副作用で消さない。
@@ -171,18 +211,42 @@ function setAsideCatalogSource(
   if (lock.custom?.skills) delete lock.custom.skills[name];
 }
 
-/** 既存の実体を退避所へ移し、Inventory Lock から外す。何か動かす前に journal を書く。 */
-export function setAsideForReplacement(names: string[]): ReplacementHandle {
-  for (const name of names) assertValidExternalSkillName(name);
+function copyKept(handle: ReplacementHandle, { name, places }: KeptRow): void {
+  for (const place of places) {
+    const copy = keptCopyPath(handle, place, name);
+    mkdirSync(join(handle.dir, ".kept", place), { recursive: true });
+    cpSync(join(dirOf(place), name), `${copy}.tmp`, {
+      recursive: true,
+      verbatimSymlinks: true,
+      preserveTimestamps: true,
+    });
+    renameSync(`${copy}.tmp`, copy);
+  }
+}
+
+/**
+ * 既存の実体を退避所へ移し、Inventory Lock から外す。`keep` は置き換えない導入済みの分で、
+ * 元の場所に残して写しだけを取る。何か動かす前に journal を書く。
+ */
+export function setAsideForReplacement(
+  names: string[],
+  keep: string[] = []
+): ReplacementHandle {
+  for (const name of [...names, ...keep]) assertValidExternalSkillName(name);
   const lock = loadLock();
   const cliLock = loadGlobalLock();
   const rows = names.map((name) => replacedRowOf(lock, cliLock, name));
+  const kept: KeptRow[] = keep.map((name) => ({
+    ...lockRecordOf(lock, cliLock, name),
+    places: PLACES.filter((place) => present(join(dirOf(place), name))),
+  }));
 
   mkdirSync(replaceRoot(), { recursive: true });
-  const handle = { dir: mkdtempSync(join(replaceRoot(), "r-")), rows };
+  const handle = { dir: mkdtempSync(join(replaceRoot(), "r-")), rows, kept };
   writeJournal(handle, "prepared");
 
   try {
+    for (const row of kept) copyKept(handle, row);
     for (const { name, state } of rows) {
       if (state === "active") unlinkAgentSkillDirs(name);
       movePath(join(dirOf(state), name), join(handle.dir, name));
@@ -219,11 +283,20 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
     ...pending.map((row) => restoreFiles(handle, row)),
     ...handle.rows.map((row) => restoreCatalogDir(handle, row)),
   ];
+  for (const row of handle.kept) {
+    if (row.filesRestored) continue;
+    restoreKept(handle, row);
+    row.filesRestored = true;
+    writeJournal(handle, "prepared");
+  }
+  const records: LockRecord[] = [...pending, ...handle.kept];
   const lock = loadLock();
   const external = (lock.external ??= {});
-  for (const { name, lockEntry, customEntry } of pending) {
+  for (const { name, lockEntry } of records) {
     if (lockEntry) external[name] = lockEntry;
     else delete external[name];
+  }
+  for (const { name, customEntry } of pending) {
     if (customEntry !== undefined) {
       const custom = (lock.custom ??= {});
       (custom.skills ??= {})[name] = customEntry;
@@ -231,23 +304,34 @@ export function rollbackReplacement(handle: ReplacementHandle): string {
   }
   saveLock(lock);
   warnings.push(
-    setCliLockEntries(
-      Object.fromEntries(
-        pending.flatMap((row) => [
-          [row.name, row.cliLockEntry],
-          ...Object.entries(row.cliLockAliases ?? {}),
-        ])
-      )
-    )
+    setCliLockEntries({
+      ...cliEntriesToDrop(records),
+      ...Object.assign(
+        {},
+        ...records.map((row) => ({
+          [row.name]: row.cliLockEntry,
+          ...row.cliLockAliases,
+        }))
+      ),
+    })
   );
   const leftover = handle.rows.some(
     (row) =>
       present(join(handle.dir, row.name)) ||
       present(stashedCatalogDir(handle, row.name))
   );
+  markRestored(handle);
   if (!leftover) trashPath(handle.dir);
-  else markRestored(handle);
   return warnings.filter(Boolean).join("\n");
+}
+
+function cliEntriesToDrop(records: LockRecord[]): Record<string, null> {
+  const names = new Set(records.map((row) => row.name));
+  return Object.fromEntries(
+    Object.keys(loadGlobalLock())
+      .filter((key) => names.has(cliInstallDirName(key)))
+      .map((key) => [key, null])
+  );
 }
 
 /** 1 件ぶんの実体を置き換え前へ戻す。戻せなければ警告文を返す。 */
@@ -273,11 +357,29 @@ function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
   return "";
 }
 
+function restoreKept(
+  handle: ReplacementHandle,
+  { name, places }: KeptRow
+): void {
+  for (const place of PLACES) {
+    const path = join(dirOf(place), name);
+    const copy = keptCopyPath(handle, place, name);
+    if (!places.includes(place)) trashPath(path);
+    else if (present(copy)) {
+      trashPath(path);
+      movePath(copy, path);
+    }
+  }
+  if (places.includes("active")) linkAgentSkillDirs(name);
+  else unlinkAgentSkillDirs(name);
+}
+
 /** 本体を戻せた行に印を付け、起動時の復旧では原本の戻しだけを続けさせる。 */
 function markRestored(handle: ReplacementHandle): void {
   handle.rows = handle.rows.map((row) =>
     present(join(handle.dir, row.name)) ? row : { ...row, restored: true }
   );
+  handle.kept = [];
   writeJournal(handle, "prepared");
 }
 
@@ -323,9 +425,10 @@ export function finishReplacement(handle: ReplacementHandle): string {
  */
 export async function replaceWhileInstalling<T>(
   names: string[],
-  install: () => Promise<T>
+  install: () => Promise<T>,
+  keep: string[] = []
 ): Promise<[T, string]> {
-  const handle = setAsideForReplacement(names);
+  const handle = setAsideForReplacement(names, keep);
   let installed: T;
   try {
     installed = await install();
@@ -362,10 +465,17 @@ export async function installExternalSelection(
   const placed = toInstall
     .filter((row) => row.conflict)
     .map((row) => row.deployName);
+  const registered = loadLock().external ?? {};
+  const withoutConflict = toInstall
+    .filter((row) => !row.conflict)
+    .map((row) => row.deployName);
+  const alreadyInstalled = withoutConflict.filter(
+    (name) => name in registered || isPlaced(name)
+  );
   // 置き換え以外で新たに入る分。install の途中失敗は巻き戻しの対象外なので、
   // 入りかけた実体・lock・CLI 登録をここで落とす。
   const added = new Set(
-    toInstall.filter((row) => !row.conflict).map((row) => row.deployName)
+    withoutConflict.filter((name) => !alreadyInstalled.includes(name))
   );
   const install = async () => {
     if (toInstall.length === 0) return 0;
@@ -383,9 +493,9 @@ export async function installExternalSelection(
     }
   };
   const [unignored, warning] =
-    placed.length === 0
+    placed.length + alreadyInstalled.length === 0
       ? [await install(), ""]
-      : await replaceWhileInstalling(placed, install);
+      : await replaceWhileInstalling(placed, install, alreadyInstalled);
   retargetExternalEntries(source, off);
   // 取り込んだ source の管理対象になるので、ignore に残したままにすると見えなくなる。
   if (off.length > 0)
@@ -404,6 +514,17 @@ function isValidJournalRow(row: unknown): row is ReplacedRow {
   );
 }
 
+function isValidKeptRow(row: unknown): row is KeptRow {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const { name, places } = row as Record<string, unknown>;
+  return (
+    typeof name === "string" &&
+    isArgvSafeSkillName(name) &&
+    Array.isArray(places) &&
+    places.every((place) => PLACES.includes(place))
+  );
+}
+
 function isJournalCustomEntry(value: unknown): boolean {
   if (value === undefined || typeof value === "string") return true;
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -417,7 +538,8 @@ function readJournal(dir: string): Journal | null {
     return journal.version === 1 &&
       (journal.phase === "prepared" || journal.phase === "committed") &&
       Array.isArray(journal.rows) &&
-      journal.rows.every(isValidJournalRow)
+      journal.rows.every(isValidJournalRow) &&
+      (journal.kept ?? []).every(isValidKeptRow)
       ? journal
       : null;
   } catch {
@@ -437,7 +559,7 @@ export function recoverPendingReplacements(): string {
       warnings.push(`置き換えの記録を読めませんでした: ${dir}`);
       continue;
     }
-    const handle = { dir, rows: journal.rows };
+    const handle = { dir, rows: journal.rows, kept: journal.kept ?? [] };
     warnings.push(
       journal.phase === "committed"
         ? finishReplacement(handle)
