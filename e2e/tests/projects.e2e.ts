@@ -244,8 +244,13 @@ describe("project deck sync", () => {
   test("syncs without asking when nothing is removed", async ({ screen }) => {
     await screen.getByRole("button", "Sync deck").tap();
 
-    await expect.poll(() => hasSkill("alpha")).toBe(true);
+    await expect(
+      screen
+        .getByRole("table", "Project skills")
+        .getByText(".agents/skills/alpha")
+    ).toBeVisible();
     await expect(screen.getByRole("dialog")).not.toBeVisible();
+    expect(hasSkill("alpha")).toBe(true);
     expect(manifestSkills()).toEqual(["alpha"]);
   });
 
