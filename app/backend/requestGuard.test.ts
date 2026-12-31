@@ -143,3 +143,52 @@ test("POST with encoded line terminator still runs localRequestGuard", async () 
   expect(response.status).toBe(403);
   expect(calls()).toBe(0);
 });
+
+test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", async () => {
+  const previous = process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+  process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS =
+    "skill-loom.tail1234.ts.net,ignored.example.com";
+  try {
+    const { app, calls } = guarded();
+    const ok = await install(
+      app,
+      {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        origin: "https://skill-loom.tail1234.ts.net",
+      },
+      "skill-loom.tail1234.ts.net"
+    );
+    expect(ok.status).toBe(200);
+
+    const wrongHost = await install(
+      app,
+      { "content-type": "application/json" },
+      "other.tail1234.ts.net"
+    );
+    expect(wrongHost.status).toBe(403);
+
+    const nonTsHost = await install(
+      app,
+      { "content-type": "application/json" },
+      "ignored.example.com"
+    );
+    expect(nonTsHost.status).toBe(403);
+
+    const wrongOrigin = await install(
+      app,
+      {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+      "skill-loom.tail1234.ts.net"
+    );
+    expect(wrongOrigin.status).toBe(403);
+
+    expect(calls()).toBe(1);
+  } finally {
+    if (previous === undefined)
+      delete process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+    else process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS = previous;
+  }
+});

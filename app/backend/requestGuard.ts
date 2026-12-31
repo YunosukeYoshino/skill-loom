@@ -9,6 +9,22 @@ function localHost(host: string): boolean {
   );
 }
 
+function allowedTailscaleHost(host: string): boolean {
+  const configured = process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;
+  if (!configured) return false;
+  const normalized = host.toLowerCase();
+  if (!normalized.endsWith(".ts.net")) return false;
+  const allowlist = configured
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.endsWith(".ts.net"));
+  return allowlist.includes(normalized);
+}
+
+function allowedHost(host: string): boolean {
+  return localHost(host) || allowedTailscaleHost(host);
+}
+
 function originHeaderError(
   origin: string | null,
   url: URL
@@ -18,6 +34,11 @@ function originHeaderError(
     const parsed = new URL(origin);
     if (parsed.origin === url.origin) return undefined;
     if (url.protocol === "http:" && parsed.protocol === "https:") {
+      if (
+        allowedTailscaleHost(url.hostname) &&
+        parsed.hostname === url.hostname
+      )
+        return undefined;
       url.protocol = "https:";
       if (
         parsed.origin === url.origin &&
@@ -31,10 +52,10 @@ function originHeaderError(
   }
 }
 
-/** Host・Sec-Fetch-Site・Origin が同じローカル UI から来たものかを確かめる。 */
+/** Host・Sec-Fetch-Site・Origin が同じローカル UI（または明示許可 Tailscale Serve）から来たものかを確かめる。 */
 export function requestOriginError(request: Request): string | undefined {
   const url = new URL(request.url);
-  if (!localHost(url.hostname))
+  if (!allowedHost(url.hostname))
     return "Only local Skill Loom requests are accepted";
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none")

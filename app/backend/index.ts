@@ -18,6 +18,7 @@ import type { ApiMessage, ApiNotice } from "../shared/api-types";
 import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { createHermesRoutes } from "./hermesRoutes";
+import { createNodeRoutes } from "./nodeRoutes";
 import { isFrontendBuildFresh } from "./frontendBuild";
 import { inspectDeployments } from "./inspectDeployments";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
@@ -462,6 +463,7 @@ app.use("/api/*", localRequestGuard);
 app.route("/api/skill", createSkillRoutes());
 app.route("/api/projects", createProjectRoutes());
 app.route("/api/hermes", createHermesRoutes());
+app.route("/api", createNodeRoutes());
 
 // ---- 移植済みルート ----
 
