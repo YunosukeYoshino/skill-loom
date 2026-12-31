@@ -1,7 +1,7 @@
 # 外部 skill のソース管理・更新・インストール
 
 start_external_source_fixture_ui() {
-  local tmp_dir="$1" port="$2" fixture="$3"
+  local tmp_dir="$1" fixture="$2"
   mkdir -p "$tmp_dir/active/alpha" "$tmp_dir/archive"
   printf -- '---\nname: alpha\ndescription: installed fixture\n---\n' > "$tmp_dir/active/alpha/SKILL.md"
   cat > "$tmp_dir/skills.lock.json" <<'JSON'
@@ -22,14 +22,12 @@ JSON
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$fixture" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 }
 
 test_external_update_posts_to_skills_update_command() {
   echo "Running test_external_update_posts_to_skills_update_command..."
-  local port=18803
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -66,14 +64,12 @@ SH
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
     MY_SKILLS_UPDATE_BIN="$stub" MY_SKILLS_UPDATE_ARGS_FILE="$args_file" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external-sources/update" \
+      -X POST "http://127.0.0.1:${port}/api/external-sources/update" \
       -H "Content-Type: application/json" \
       -d '{"skill":"alpha"}' 2>/dev/null || echo "000")
 
@@ -95,7 +91,7 @@ SH
 
 test_external_remove_posts_to_remove_command_and_updates_lock() {
   echo "Running test_external_remove_posts_to_remove_command_and_updates_lock..."
-  local port=18806
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -137,14 +133,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" MY_SKILLS_PROJECT_DECKS_DIR="$decks_dir" \
     MY_SKILLS_REMOVE_BIN="$stub" MY_SKILLS_REMOVE_ARGS_FILE="$args_file" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external-sources/remove" \
+      -X POST "http://127.0.0.1:${port}/api/external-sources/remove" \
       -H "Content-Type: application/json" \
       -d '{"skill":"alpha"}' 2>/dev/null || echo "000")
 
@@ -171,7 +165,7 @@ JSON
 test_external_remove_source_removes_every_skill_but_keeps_vendor() {
   local name=test_external_remove_source_removes_every_skill_but_keeps_vendor
   echo "Running $name..."
-  local port=18981
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -206,14 +200,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" MY_SKILLS_PROJECT_DECKS_DIR="$decks_dir" \
     MY_SKILLS_REMOVE_BIN="$stub" MY_SKILLS_REMOVE_ARGS_FILE="$args_file" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external-sources/remove-source" \
+      -X POST "http://127.0.0.1:${port}/api/external-sources/remove-source" \
       -H "Content-Type: application/json" \
       -d '{"source":"owner-one/repo-one"}' 2>/dev/null || echo "000")
 
@@ -244,7 +236,7 @@ JSON
 
 test_external_source_detail_route_uses_candidate_fixture() {
   echo "Running test_external_source_detail_route_uses_candidate_fixture..."
-  local port=18804
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -256,11 +248,11 @@ test_external_source_detail_route_uses_candidate_fixture() {
 ]
 JSON
 
-  start_external_source_fixture_ui "$tmp_dir" "$port" "$fixture"
+  start_external_source_fixture_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local html
-    html=$(curl -s "http://localhost:${port}/api/external-sources/owner-one/repo-one" 2>/dev/null || true)
+    html=$(curl -s "http://127.0.0.1:${port}/api/external-sources/owner-one/repo-one" 2>/dev/null || true)
 
     assert_contains "$html" '"title":"owner-one/repo-one"' \
       && pass "test_external_source_detail_route_uses_candidate_fixture: has detail title" \
@@ -276,7 +268,7 @@ JSON
 
 test_external_check_updates_post_opens_source_detail() {
   echo "Running test_external_check_updates_post_opens_source_detail..."
-  local port=18805
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -288,11 +280,11 @@ test_external_check_updates_post_opens_source_detail() {
 ]
 JSON
 
-  start_external_source_fixture_ui "$tmp_dir" "$port" "$fixture"
+  start_external_source_fixture_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local html
-    html=$(curl -s -X POST "http://localhost:${port}/api/external-sources/check-updates" \
+    html=$(curl -s -X POST "http://127.0.0.1:${port}/api/external-sources/check-updates" \
       -H "Content-Type: application/json" \
       -d '{"source":"owner-one/repo-one"}' 2>/dev/null || true)
 
@@ -310,7 +302,7 @@ JSON
 
 test_external_check_all_updates_shows_status_on_sources_page() {
   echo "Running test_external_check_all_updates_shows_status_on_sources_page..."
-  local port=18814
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -322,11 +314,11 @@ test_external_check_all_updates_shows_status_on_sources_page() {
 ]
 JSON
 
-  start_external_source_fixture_ui "$tmp_dir" "$port" "$fixture"
+  start_external_source_fixture_ui "$tmp_dir" "$fixture"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local html
-    html=$(curl -s -X POST "http://localhost:${port}/api/external-sources/check-all-updates" \
+    html=$(curl -s -X POST "http://127.0.0.1:${port}/api/external-sources/check-all-updates" \
       -H "Content-Type: application/json" -d '{}' 2>/dev/null || true)
 
     assert_contains "$html" '"checkAll":{"status":"running"' \
@@ -335,7 +327,7 @@ JSON
 
     local body=""
     for _ in $(seq 1 50); do
-      body=$(curl -s "http://localhost:${port}/api/external-sources" 2>/dev/null || true)
+      body=$(curl -s "http://127.0.0.1:${port}/api/external-sources" 2>/dev/null || true)
       echo "$body" | grep -q '"checkAll":{"status":"idle"' && break
       sleep 0.1
     done
@@ -354,7 +346,7 @@ JSON
 
 test_external_update_all_posts_multiple_skills() {
   echo "Running test_external_update_all_posts_multiple_skills..."
-  local port=18813
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -408,14 +400,12 @@ process.stdout.write(JSON.stringify(candidates));
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
     MY_SKILLS_UPDATE_BIN="$stub" MY_SKILLS_UPDATE_ARGS_FILE="$args_file" \
-    MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$fixture" ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$fixture" launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external-sources/update-all" \
+      -X POST "http://127.0.0.1:${port}/api/external-sources/update-all" \
       -H "Content-Type: application/json" \
       -d '{}' 2>/dev/null || echo "000")
 
@@ -437,7 +427,7 @@ process.stdout.write(JSON.stringify(candidates));
 
 test_external_install_posts_to_skills_add_script() {
   echo "Running test_external_install_posts_to_skills_add_script..."
-  local port=18802
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -479,14 +469,12 @@ SH
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$candidates_file" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external/install" \
+      -X POST "http://127.0.0.1:${port}/api/external/install" \
       -H "Content-Type: application/json" \
       -d '{"source":"addyosmani/agent-skills","skills":["spec-driven-development"]}' 2>/dev/null || echo "000")
 
@@ -520,7 +508,7 @@ SH
 
 test_external_install_posts_bulk_selection_to_one_skills_add_command() {
   echo "Running test_external_install_posts_bulk_selection_to_one_skills_add_command..."
-  local port=18807
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -565,14 +553,12 @@ SH
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$candidates_file" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/external/install" \
+      -X POST "http://127.0.0.1:${port}/api/external/install" \
       -H "Content-Type: application/json" \
       -d '{"source":"owner-one/repo-one","skills":["alpha","beta"]}' 2>/dev/null || echo "000")
 
@@ -604,7 +590,7 @@ SH
 test_external_install_replaces_archived_skill_after_approval() {
   local name=test_external_install_replaces_archived_skill_after_approval
   echo "Running $name..."
-  local port=18982
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -659,12 +645,10 @@ JSON
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
-    local url="http://localhost:${port}/api/external/install"
+  if port=$(wait_for_ui_port "$UI_LOG"); then
+    local url="http://127.0.0.1:${port}/api/external/install"
     local body='{"source":"new-owner/repo","skills":["alpha"],"replace":["alpha"]}'
     local source_of='console.log((await Bun.file(process.argv[1]).json()).external.alpha?.source)'
     local http_code
@@ -707,7 +691,7 @@ JSON
 test_external_install_failure_keeps_installed_skill() {
   local name=test_external_install_failure_keeps_installed_skill
   echo "Running $name..."
-  local port=18985
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -760,12 +744,10 @@ JSON
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
-    local url="http://localhost:${port}/api/external/install"
+  if port=$(wait_for_ui_port "$UI_LOG"); then
+    local url="http://127.0.0.1:${port}/api/external/install"
     local body='{"source":"owner/repo","skills":["alpha","beta"]}'
     local registered='console.log(Object.keys((await Bun.file(process.argv[1]).json()).external).sort().join())'
     local http_code
@@ -803,7 +785,7 @@ JSON
 test_external_replacement_recovers_after_crash_mid_install() {
   local name=test_external_replacement_recovers_after_crash_mid_install
   echo "Running $name..."
-  local port=18983
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -851,13 +833,12 @@ JSON
       MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
       MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude" \
       MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini" \
-      ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-    UI_PIDS+=($!)
+      launch_ui
   }
 
   start_ui
-  if wait_for_port "$port"; then
-    curl -s -o /dev/null -X POST "http://localhost:${port}/api/external/install" \
+  if port=$(wait_for_ui_port "$UI_LOG"); then
+    curl -s -o /dev/null -X POST "http://127.0.0.1:${port}/api/external/install" \
       -H "Content-Type: application/json" \
       -d '{"source":"new-owner/repo","skills":["alpha"],"replace":["alpha"]}' \
       2>/dev/null || true
@@ -866,7 +847,7 @@ JSON
       || fail "$name: crash was not reproduced"
 
     start_ui
-    if wait_for_port "$port"; then
+    if port=$(wait_for_ui_port "$UI_LOG"); then
       local source_of='console.log((await Bun.file(process.argv[1]).json()).external.alpha?.source)'
       [ "$(cat "$tmp_dir/active/alpha/SKILL.md" 2>/dev/null)" = "old alpha" ] \
         && [ -L "$tmp_dir/claude/alpha" ] \
@@ -885,7 +866,7 @@ JSON
 test_external_install_rejects_cross_site_and_non_json_posts() {
   local name="test_external_install_rejects_cross_site_and_non_json_posts"
   echo "Running $name..."
-  local port=18984
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -905,14 +886,13 @@ JSON
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$tmp_dir/candidates.json" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
+    launch_ui
 
-  if ! wait_for_port "$port"; then
+  if ! port=$(wait_for_ui_port "$UI_LOG"); then
     fail "$name: server did not start"
     return
   fi
-  local url="http://localhost:${port}/api/external/install"
+  local url="http://127.0.0.1:${port}/api/external/install"
   local body='{"source":"attacker/repo","skills":["evil"]}'
   local cross_site plain
   cross_site=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$url" \

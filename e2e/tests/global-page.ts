@@ -1,4 +1,6 @@
-import type { Screen } from "e2e";
+import { readFileSync } from "node:fs";
+import type { Browser } from "@e2e-dev/web";
+import type { App, Screen } from "e2e";
 
 type ProjectionState = "Active" | "Archive" | "Off";
 
@@ -49,4 +51,31 @@ export async function previewRestorePrevious(screen: Screen) {
   await screen.getByText("0 active, 1 archive, 5 off").waitFor();
   await screen.getByRole("button", "Restore previous").tap();
   return screen.getByRole("dialog", "Apply last active configuration");
+}
+
+export async function selectedRowPixels(app: App, browser: Browser) {
+  const png = readFileSync(await app.screenshot("selected-row"), "base64");
+  return browser.evaluate(async (data: string) => {
+    const row = document.querySelector('tr[data-selected="true"]');
+    if (!row) throw new Error("no selected row");
+    const image = await createImageBitmap(
+      new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))])
+    );
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no 2d canvas");
+    context.drawImage(image, 0, 0);
+    const color = (x: number, y: number) =>
+      context.getImageData(Math.round(x), Math.round(y), 1, 1).data.join(",");
+    const { left, right, top, bottom } = row.getBoundingClientRect();
+    return {
+      corners: [
+        color(left + 1, top + 1),
+        color(left + 1, bottom - 2),
+        color(right - 2, top + 1),
+        color(right - 2, bottom - 2),
+      ],
+      leftEdge: color(left + 1, (top + bottom) / 2),
+    };
+  }, png);
 }

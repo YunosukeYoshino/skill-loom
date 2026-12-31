@@ -15,6 +15,50 @@ test_skill_loom_is_the_primary_launcher() {
     || fail "test_skill_loom_is_the_primary_launcher: output was $out"
 }
 
+test_launcher_forwards_arguments_unchanged() {
+  echo "Running test_launcher_forwards_arguments_unchanged..."
+  local tmp_dir bash_version
+  tmp_dir=$(mktemp -d)
+  TMP_DIRS+=("$tmp_dir")
+  bash_version=$(/bin/bash -c 'echo "$BASH_VERSION"')
+  mkdir "$tmp_dir/bin"
+  cat > "$tmp_dir/bin/bun" <<'SH'
+#!/bin/bash
+printf '%s' "catalog=${MY_SKILLS_CATALOG_DIR:-} ${1##*/}"
+shift
+for arg in "$@"; do printf '[%s]' "$arg"; done
+exit 7
+SH
+  chmod +x "$tmp_dir/bin/bun"
+
+  expect_forwarded() {
+    local label="$1" expected="$2" out rc
+    shift 2
+    out=$(unset MY_SKILLS_CATALOG_DIR; PATH="$tmp_dir/bin:$PATH" /bin/bash ./skill-loom "$@" 2>&1) && rc=0 || rc=$?
+    [ "$rc" -eq 7 ] && [ "$out" = "$expected" ] \
+      && pass "test_launcher_forwards_arguments_unchanged: $label (bash $bash_version)" \
+      || fail "test_launcher_forwards_arguments_unchanged: $label (bash $bash_version)" "rc=$rc output=$out"
+  }
+
+  expect_forwarded "no arguments" "catalog= cli.ts"
+  expect_forwarded "only --catalog-dir" "catalog=/a b cli.ts" --catalog-dir "/a b"
+  expect_forwarded "one empty argument" "catalog= cli.ts[]" ""
+  expect_forwarded "spaces, empty and several arguments" "catalog= cli.ts[deck][][b  c][*][d]" deck "" "b  c" "*" d
+  expect_forwarded "ui alone" "catalog= index.ts" ui
+  expect_forwarded "ui between options" "catalog=/a b index.ts[--json][--host][][--port][1]" \
+    --json --catalog-dir="/a b" ui --host "" --port 1
+}
+
+test_no_arguments_prints_usage() {
+  echo "Running test_no_arguments_prints_usage..."
+  local out rc
+  out=$(/bin/bash ./skill-loom 2>&1) && rc=0 || rc=$?
+
+  [ "$rc" -eq 2 ] && assert_contains "$out" "usage: skill-loom" \
+    && pass "test_no_arguments_prints_usage: usage and exit code 2" \
+    || fail "test_no_arguments_prints_usage: rc=$rc output=$out"
+}
+
 test_list() {
   echo "Running test_list..."
   local out
@@ -222,18 +266,25 @@ test_install_deck_help() {
 
 test_ui_starts_specific_port() {
   echo "Running test_ui_starts_specific_port..."
-  local port=18799
-  MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+  local port
+  MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
-    http_code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${port}/" 2>/dev/null || echo "000")
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${port}/" 2>/dev/null || echo "000")
 
     [ "$http_code" = "200" ] \
       && pass "test_ui_starts_specific_port: HTTP 200 on port $port" \
       || fail "test_ui_starts_specific_port: got HTTP $http_code"
+
+    MY_SKILLS_CATALOG_DIR="$REPO_ROOT/examples/catalog" launch_ui --port "$port"
+    for _ in {1..120}; do
+      grep -q "Is port $port in use" "$UI_LOG" && break
+      sleep 0.1
+    done
+    assert_contains "$(cat "$UI_LOG")" "Is port $port in use" \
+      && pass "test_ui_starts_specific_port: --port asks for exactly port $port" \
+      || fail "test_ui_starts_specific_port: --port $port was not honored" "$(cat "$UI_LOG")"
   else
     fail "test_ui_starts_specific_port: server did not start"
   fi
@@ -259,6 +310,8 @@ test_no_script_shells_out_to_deleted_python_cli() {
 
 register_cases \
   test_skill_loom_is_the_primary_launcher \
+  test_launcher_forwards_arguments_unchanged \
+  test_no_arguments_prints_usage \
   test_list \
   test_status \
   test_cli_catalog_dir_overrides_lock_file_override \

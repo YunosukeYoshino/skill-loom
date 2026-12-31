@@ -2,7 +2,7 @@
 
 test_global_apply_posts_tristate_changes() {
   echo "Running test_global_apply_posts_tristate_changes..."
-  local port=18812
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -29,14 +29,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"alpha":"archive","beta":"off"}}' 2>/dev/null || echo "000")
 
@@ -58,7 +56,7 @@ JSON
 
 test_global_apply_restore_archived_skill() {
   echo "Running test_global_apply_restore_archived_skill..."
-  local port=18808
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -84,14 +82,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"beta":"active"}}' 2>/dev/null || echo "000")
 
@@ -113,7 +109,7 @@ JSON
 
 test_global_apply_remove_active_skill() {
   echo "Running test_global_apply_remove_active_skill..."
-  local port=18809
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -139,14 +135,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"alpha":"off"}}' 2>/dev/null || echo "000")
 
@@ -164,7 +158,7 @@ JSON
 
 test_global_apply_single_off_leaves_other_active_skills() {
   echo "Running test_global_apply_single_off_leaves_other_active_skills..."
-  local port=18810
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -197,14 +191,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"codex":"off"}}' 2>/dev/null || echo "000")
 
@@ -238,7 +230,7 @@ JSON
 
 test_global_apply_empty_submission_returns_400() {
   echo "Running test_global_apply_empty_submission_returns_400..."
-  local port=18811
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -263,14 +255,12 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{}' 2>/dev/null || echo "000")
 
@@ -288,14 +278,14 @@ JSON
 
 test_global_apply_off_deregisters_from_cli_lock() {
   echo "Running test_global_apply_off_deregisters_from_cli_lock..."
-  local port=18815
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"off"}}')
 
@@ -328,14 +318,14 @@ test_global_apply_off_deregisters_from_cli_lock() {
 
 test_global_apply_off_unlinks_agent_skill_dirs() {
   echo "Running test_global_apply_off_unlinks_agent_skill_dirs..."
-  local port=18816
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"off"}}')
 
@@ -359,14 +349,14 @@ test_global_apply_off_unlinks_agent_skill_dirs() {
 
 test_global_apply_archive_deregisters_and_unlinks() {
   echo "Running test_global_apply_archive_deregisters_and_unlinks..."
-  local port=18817
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"archive"}}')
 
@@ -394,7 +384,7 @@ test_global_apply_archive_deregisters_and_unlinks() {
 
 test_global_apply_off_keeps_real_agent_directory() {
   echo "Running test_global_apply_off_keeps_real_agent_directory..."
-  local port=18818
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -402,9 +392,9 @@ test_global_apply_off_keeps_real_agent_directory() {
   rm "$tmp_dir/claude-skills/alpha"
   mkdir "$tmp_dir/claude-skills/alpha"
   echo "bundled" > "$tmp_dir/claude-skills/alpha/SKILL.md"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"off"}}')
 
@@ -422,15 +412,15 @@ test_global_apply_off_keeps_real_agent_directory() {
 
 test_global_apply_survives_broken_cli_lock() {
   echo "Running test_global_apply_survives_broken_cli_lock..."
-  local port=18819
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
   echo '{ this is not json' > "$tmp_dir/.skill-lock.json"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"off"}}')
 
@@ -452,15 +442,15 @@ test_global_apply_survives_broken_cli_lock() {
 
 test_global_apply_without_cli_lock_file() {
   echo "Running test_global_apply_without_cli_lock_file..."
-  local port=18820
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_projection_fixture "$tmp_dir"
   rm "$tmp_dir/.skill-lock.json"
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"alpha":"off"}}')
 
@@ -478,7 +468,7 @@ test_global_apply_without_cli_lock_file() {
 
 test_global_apply_restore_repairs_broken_symlink() {
   echo "Running test_global_apply_restore_repairs_broken_symlink..."
-  local port=18821
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -489,9 +479,9 @@ test_global_apply_restore_repairs_broken_symlink() {
     rm "$tmp_dir/$agent_dir/beta"
     ln -s "$tmp_dir/active/beta-stale" "$tmp_dir/$agent_dir/beta"
   done
-  start_projection_ui "$tmp_dir" "$port"
+  start_projection_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(post_apply "$tmp_dir" "$port" '{"states":{"beta":"active"}}')
 
@@ -511,7 +501,7 @@ test_global_apply_restore_repairs_broken_symlink() {
 
 test_ui_api_apply_returns_json() {
   echo "Running test_ui_api_apply_returns_json..."
-  local port=18881
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -537,13 +527,11 @@ JSON
 
   MY_SKILLS_LOCK_FILE="$lock_file" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$archive_dir" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local json
-    json=$(curl -s -X POST "http://localhost:${port}/api/apply" \
+    json=$(curl -s -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"alpha":"archive"}}' 2>/dev/null || true)
 
@@ -565,7 +553,7 @@ JSON
 
 test_global_apply_returns_409_while_another_write_runs() {
   echo "Running test_global_apply_returns_409_while_another_write_runs..."
-  local port=18822
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -599,14 +587,12 @@ SH
     MY_SKILLS_GLOBAL_LOCK_FILE="$tmp_dir/.skill-lock.json" \
     MY_SKILLS_EXTERNAL_CANDIDATES_FILE="$tmp_dir/candidates.json" \
     MY_SKILLS_ACTIVE_DIR="$active_dir" MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     # install は外部コマンドを待つ間ロックを握り続ける。同期で待つと Bun ごと
     # 止まって 409 すら返せなくなるので、その退行もここで捕まる。
-    curl -s -o /dev/null -X POST "http://localhost:${port}/api/external/install" \
+    curl -s -o /dev/null -X POST "http://127.0.0.1:${port}/api/external/install" \
       -H "Content-Type: application/json" \
       -d '{"source":"owner-one/repo-one","skills":["alpha"]}' 2>/dev/null &
     local install_pid=$!
@@ -614,7 +600,7 @@ SH
 
     local http_code
     http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-      -X POST "http://localhost:${port}/api/apply" \
+      -X POST "http://127.0.0.1:${port}/api/apply" \
       -H "Content-Type: application/json" \
       -d '{"states":{"mine":"active"}}' 2>/dev/null || echo "000")
 

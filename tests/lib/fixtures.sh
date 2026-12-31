@@ -44,21 +44,19 @@ JSON
 }
 
 start_projection_ui() {
-  local tmp_dir="$1" port="$2"
+  local tmp_dir="$1"
   MY_SKILLS_LOCK_FILE="$tmp_dir/skills.lock.json" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
     MY_SKILLS_GLOBAL_LOCK_FILE="$tmp_dir/.skill-lock.json" \
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude-skills" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini-skills" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 }
 
 post_apply() {
   local tmp_dir="$1" port="$2" body="$3"
   curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-    -X POST "http://localhost:${port}/api/apply" \
+    -X POST "http://127.0.0.1:${port}/api/apply" \
     -H "Content-Type: application/json" \
     -d "$body" 2>/dev/null || echo "000"
 }

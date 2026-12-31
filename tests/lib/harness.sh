@@ -22,10 +22,13 @@ UI_PIDS=()
 TMP_DIRS=()
 CASES=()
 
+source tests/lib/isolated-home.sh
+
 # Keep the real ~/.claude, ~/.gemini and skills CLI lock out of reach: Apply now
 # writes to all three, so an unscoped test would delete the developer's symlinks.
 TEST_SANDBOX=$(mktemp -d)
 TMP_DIRS+=("$TEST_SANDBOX")
+isolate_home "$TEST_SANDBOX/home"
 mkdir -p "$TEST_SANDBOX/trash"
 cat > "$TEST_SANDBOX/trash-bin" <<'SH'
 #!/bin/bash
@@ -76,14 +79,32 @@ assert_matches() {
   grep -qE "$pattern" <<< "$haystack"
 }
 
-wait_for_port() {
-  local port="$1" attempts=0
-  while [ $attempts -lt 20 ]; do
-    if curl -s -o /dev/null "http://localhost:${port}/" 2>/dev/null; then
+launch_ui() {
+  UI_LOG=$(mktemp "$TEST_SANDBOX/ui-log.XXXXXX")
+  ./skill-loom ui --port 0 "$@" > "$UI_LOG" 2>&1 &
+  UI_PIDS+=($!)
+}
+
+wait_for_ui_port() {
+  local log="$1" deadline=$((SECONDS + ${2:-12})) port
+  while [ $SECONDS -lt $deadline ]; do
+    port=$(sed -nE 's#^Skill Loom UI on http://.+:([0-9]+)$#\1#p' "$log")
+    if [ -n "$port" ]; then
+      echo "$port"
       return 0
     fi
-    sleep 0.5
-    attempts=$((attempts + 1))
+    sleep 0.1
   done
+  cat "$log" >&2
+  return 1
+}
+
+wait_for_ui_build() {
+  local log="$1" pid="$2" deadline=$((SECONDS + ${3:-60}))
+  while [ $SECONDS -lt $deadline ] && ps -p "$pid" > /dev/null; do
+    grep -q "✓ built in" "$log" && return 0
+    sleep 0.1
+  done
+  cat "$log" >&2
   return 1
 }

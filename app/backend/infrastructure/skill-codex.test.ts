@@ -165,9 +165,11 @@ function session(scenario: Record<string, unknown> = {}) {
 }
 
 function transcript(): any[] {
-  return readFileSync(join(root, "rpc.jsonl"), "utf8")
-    .trim()
+  const path = join(root, "rpc.jsonl");
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf8")
     .split("\n")
+    .slice(0, -1)
     .map((line) => JSON.parse(line));
 }
 
@@ -752,7 +754,7 @@ test("shutdown during initialization rejects the pending start and kills only th
   const instance = session({ initializeDelay: 2000 });
   const starting = instance.start("Never infer");
   const rejected = starting.catch((error: Error) => error);
-  await until(() => existsSync(join(root, "rpc.jsonl")));
+  await until(() => transcript().length > 0);
   const pid = transcript()[0].pid;
   await instance.shutdown();
   expect(((await rejected) as Error).message).toContain("shut down");
@@ -846,7 +848,7 @@ test("login and retry errors explain the next action", async () => {
 test("interrupt during initialization cancels promptly and can be retried", async () => {
   const instance = session({ initializeDelay: 2000 });
   const result = instance.start("Wait").catch((error: Error) => error);
-  await until(() => existsSync(join(root, "rpc.jsonl")));
+  await until(() => transcript().length > 0);
   const state = await instance.interrupt();
   expect(state.status).toBe("failed");
   expect(((await result) as Error).message).toContain("中断");

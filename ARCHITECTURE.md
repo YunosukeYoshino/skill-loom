@@ -52,10 +52,12 @@ Catalog-relative paths are resolved against the real Catalog Root. Absolute path
 ```text
 app/                 Engine backend, Web UI, and shared API contracts
 .agents/skills/      Catalog-aware management Skills
-examples/catalog/    Empty synthetic Catalog for onboarding and tests
+examples/catalog/    Synthetic Catalog for onboarding and tests, seeded with External Skills
 schemas/             Versioned Inventory Lock schemas
 scripts/             Publication and secret-scan checks
 tests/               CLI, HTTP, path-boundary, and management tests
+e2e/                 Browser tests for the Web UI
+prototypes/          Standalone Web UI preview with demo data
 docs/                Catalog, security, and migration documentation
 ```
 
