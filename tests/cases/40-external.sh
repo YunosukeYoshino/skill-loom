@@ -691,7 +691,7 @@ JSON
 test_external_install_failure_keeps_installed_skill() {
   local name=test_external_install_failure_keeps_installed_skill
   echo "Running $name..."
-  local port=18985
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -744,12 +744,10 @@ JSON
     MY_SKILLS_ARCHIVE_DIR="$tmp_dir/archive" \
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini" \
-    ./skill-loom ui --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui
 
-  if wait_for_port "$port"; then
-    local url="http://localhost:${port}/api/external/install"
+  if port=$(wait_for_ui_port "$UI_LOG"); then
+    local url="http://127.0.0.1:${port}/api/external/install"
     local body='{"source":"owner/repo","skills":["alpha","beta"]}'
     local registered='console.log(Object.keys((await Bun.file(process.argv[1]).json()).external).sort().join())'
     local http_code

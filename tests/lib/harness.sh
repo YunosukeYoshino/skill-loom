@@ -98,3 +98,13 @@ wait_for_ui_port() {
   cat "$log" >&2
   return 1
 }
+
+wait_for_ui_build() {
+  local log="$1" pid="$2" deadline=$((SECONDS + ${3:-60}))
+  while [ $SECONDS -lt $deadline ] && ps -p "$pid" > /dev/null; do
+    grep -q "✓ built in" "$log" && return 0
+    sleep 0.1
+  done
+  cat "$log" >&2
+  return 1
+}

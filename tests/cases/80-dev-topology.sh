@@ -96,6 +96,7 @@ test_ui_rebuilds_frontend_with_old_api_version() {
   cp -R app/frontend/{src,public,index.html,package.json,tsconfig.json,vite.config.ts} "$frontend/"
   ln -s "$REPO_ROOT/node_modules" "$engine/node_modules"
   ln -s "$REPO_ROOT/app/frontend/node_modules" "$frontend/node_modules"
+  printf '<!-- built by %s -->\n' "$tmp_dir" >>"$frontend/index.html"
   printf '%s\n' '<!doctype html><meta name="skill-loom-api-version" content="3" /><title>Old Skill Loom UI</title>' >"$frontend/dist/index.html"
 
   (
@@ -105,8 +106,13 @@ test_ui_rebuilds_frontend_with_old_api_version() {
       MY_SKILLS_AUTO_COMMIT=0 \
       exec "$engine/skill-loom" --catalog-dir "$tmp_dir" ui --port 0
   ) >"$tmp_dir/ui.log" 2>&1 &
-  UI_PIDS+=($!)
+  local ui_pid=$!
+  UI_PIDS+=("$ui_pid")
 
+  if ! wait_for_ui_build "$tmp_dir/ui.log" "$ui_pid"; then
+    fail "test_ui_rebuilds_frontend_with_old_api_version: frontend build did not finish"
+    return
+  fi
   if ! port=$(wait_for_ui_port "$tmp_dir/ui.log"); then
     fail "test_ui_rebuilds_frontend_with_old_api_version: UI did not start"
     return
@@ -116,6 +122,7 @@ test_ui_rebuilds_frontend_with_old_api_version() {
   html=$(curl -fsS "http://127.0.0.1:${port}/external-sources") || html=""
   assert_contains "$html" 'name="skill-loom-api-version" content="4"' \
     && assert_contains "$html" 'src="/assets/' \
+    && assert_contains "$html" "<!-- built by $tmp_dir -->" \
     && pass "test_ui_rebuilds_frontend_with_old_api_version: launcher serves the rebuilt static UI" \
     || fail "test_ui_rebuilds_frontend_with_old_api_version: launcher served outdated or unbuilt HTML"
 }
