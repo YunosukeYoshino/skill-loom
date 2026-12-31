@@ -169,12 +169,24 @@ interface DeckDetailsProps {
   onAction: (action: string) => void;
 }
 
-const InstallCommands = ({ commands }: { commands: string[] }) => {
+const InstallCommands = ({
+  commands,
+  skillCount,
+}: {
+  commands: string[];
+  skillCount: number;
+}) => {
   const t = useT();
+  const { settings } = useUiSettings();
   const [copied, setCopied] = useState(false);
   return (
     <section>
       <h2>{t("deck.installation")}</h2>
+      <p>
+        {settings.locale === "ja"
+          ? `デッキ全体（${skillCount} 件）`
+          : `Entire deck (${skillCount} ${skillCount === 1 ? "skill" : "skills"})`}
+      </p>
       <pre>{commands.map((command) => `$ ${command}`).join("\n")}</pre>
       <Button
         onClick={() => {
@@ -258,7 +270,10 @@ const DeckDetails = ({
         ) : null}
       </section>
       {data.installCommands.length ? (
-        <InstallCommands commands={data.installCommands} />
+        <InstallCommands
+          commands={data.installCommands}
+          skillCount={data.skillNames.length}
+        />
       ) : null}
     </aside>
   );

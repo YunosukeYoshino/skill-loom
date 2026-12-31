@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
@@ -6,6 +6,7 @@ import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import "@/styles/projects.css";
 import type { Project, ProjectPreview } from "@shared/project-types";
+import { useDeckSync } from "./project-deck-sync";
 import {
   applyProjectSkillSelection,
   ProjectSkillPicker,
@@ -40,6 +41,25 @@ function FolderIcon() {
   );
 }
 
+function useSelectedRowInView(selected: string, projects: Project[]) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !selected) return;
+    const reveal = new ResizeObserver(() => {
+      const row = list.querySelector("[aria-current]")?.getBoundingClientRect();
+      if (!row) return;
+      const frame = list.getBoundingClientRect();
+      if (row.top < frame.top) list.scrollTop -= frame.top - row.top;
+      else if (row.bottom > frame.bottom)
+        list.scrollTop += row.bottom - frame.bottom;
+    });
+    reveal.observe(list);
+    return () => reveal.disconnect();
+  }, [selected, projects]);
+  return listRef;
+}
+
 function ProjectNavigation({
   projects,
   selected,
@@ -57,6 +77,7 @@ function ProjectNavigation({
   const ja = settings.locale === "ja";
   const heading = ja ? "登録済みプロジェクト" : "Registered projects";
   const addLabel = ja ? "プロジェクトを追加" : "Add a project";
+  const listRef = useSelectedRowInView(selected, projects);
   return (
     <section aria-label={heading} className="min-w-0">
       <header className="projects-navigation-heading flex items-center justify-between gap-2 text-xs font-medium text-[var(--color-ink-2)]">
@@ -72,7 +93,7 @@ function ProjectNavigation({
           <span aria-hidden="true">＋</span>
         </button>
       </header>
-      <ul className="grid max-h-48 gap-0.5 overflow-y-auto px-1">
+      <ul ref={listRef} className="grid max-h-48 gap-0.5 overflow-y-auto px-1">
         {projects.map(({ name, path }) => (
           <li key={name} className="min-w-0">
             <button
@@ -148,12 +169,12 @@ export function ProjectsPage() {
       skill,
       revision,
     }: {
-      action: "install" | "update" | "remove" | "sync" | "preview";
+      action: "install" | "update" | "remove" | "preview";
       skill?: string;
       revision?: string;
     }) =>
-      action === "sync" || action === "preview"
-        ? api.syncProject(selected, force, action === "preview", revision)
+      action === "preview"
+        ? api.planProjectSync(selected, force)
         : api.projectSkill(
             selected,
             skill!,
@@ -161,10 +182,16 @@ export function ProjectsPage() {
             Boolean(revision),
             revision
           ),
+    onMutate: () => deckSync.reset(),
     onSuccess: (data) => {
       setReview(null);
       qc.setQueryData(["project", selected], data);
     },
+  });
+  const deckSync = useDeckSync({
+    project: selected,
+    force,
+    onSynced: () => setReview(null),
   });
   const skillSelection = useMutation({
     mutationFn: (selection: ProjectSkillSelection) =>
@@ -209,12 +236,14 @@ export function ProjectsPage() {
     setReview(null);
     setImported("");
     change.reset();
+    deckSync.reset();
     preview.reset();
     importSkill.reset();
     unregister.reset();
   }
   const error =
     change.error ||
+    deckSync.error ||
     preview.error ||
     importSkill.error ||
     unregister.error ||
@@ -222,6 +251,7 @@ export function ProjectsPage() {
     status.error;
   const busy =
     change.isPending ||
+    deckSync.isPending ||
     skillSelection.isPending ||
     unregister.isPending ||
     registration.isPending ||
@@ -530,12 +560,10 @@ export function ProjectsPage() {
                           ) &&
                           !status.data.review)
                       }
-                      onClick={() =>
-                        change.mutate({
-                          action: "sync",
-                          revision: status.data?.review?.revision,
-                        })
-                      }
+                      onClick={() => {
+                        change.reset();
+                        deckSync.mutate(status.data.review?.revision);
+                      }}
                     >
                       {force
                         ? l(

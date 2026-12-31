@@ -883,3 +883,28 @@ test("採用 API は差分プレビューを返し古い確認を拒否", async 
       .status
   ).toBe(200);
 });
+
+test("sync refuses removals outside the approved list before writing", async () => {
+  source("beta");
+  lock.custom!.skills!.beta = { repoPath: "skills/dev/beta" };
+  deck(["alpha", "beta"]);
+  registerProject("work", project, "work");
+  syncProject("work", lock);
+  deck([]);
+  const manifest = join(project, ".agents/skill-loom.json");
+  const before = readFileSync(manifest, "utf8");
+  const app = createProjectRoutes();
+  const sync = (approvedRemovals: string[]) =>
+    app.request("/work/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approvedRemovals }),
+    });
+  expect((await sync(["beta"])).status).toBe(409);
+  expect(readFileSync(manifest, "utf8")).toBe(before);
+  expect(existsSync(copyPath("alpha"))).toBe(true);
+  expect(existsSync(copyPath("beta"))).toBe(true);
+  expect((await sync(["alpha", "beta"])).status).toBe(200);
+  expect(existsSync(copyPath("alpha"))).toBe(false);
+  expect(existsSync(copyPath("beta"))).toBe(false);
+});

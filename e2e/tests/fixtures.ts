@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as base } from "@e2e-dev/web";
 
@@ -6,6 +8,22 @@ const seedScript = fileURLToPath(new URL("../seed.sh", import.meta.url));
 export const sandbox = fileURLToPath(
   new URL("../.e2e/sandbox", import.meta.url)
 );
+
+const installRequestedSkills = `#!/usr/bin/env bash
+set -euo pipefail
+sandbox="$(cd "$(dirname "$0")/.." && pwd)"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--skill" ]; then
+    mkdir -p "$sandbox/active/$2"
+    printf -- '---\\nname: %s\\ndescription: E2E installed %s\\n---\\n' "$2" "$2" >"$sandbox/active/$2/SKILL.md"
+    shift
+  fi
+  shift
+done
+`;
+
+export const letSkillsCliSucceed = () =>
+  writeFileSync(join(sandbox, "bin", "skills"), installRequestedSkills);
 
 type FolderPickerReply =
   | { status: 200; json: { path: string } }
