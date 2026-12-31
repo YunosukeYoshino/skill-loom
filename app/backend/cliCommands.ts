@@ -246,6 +246,24 @@ const COMMANDS = {
           ["--force", "Overwrite locally modified managed skills"],
         ],
       },
+      watch: {
+        summary: "Watch Hub SSE events and auto-reconcile skills locally",
+        usage: [
+          "--hub URL --node ID [--target DIR] [--token TOKEN] [--interval SECONDS] [--dry-run] [--force]",
+        ],
+        options: [
+          ["--hub URL", "Base URL of the Skill Loom Hub"],
+          ["--node ID", "Registered node identifier"],
+          ["--target DIR", "Directory to reconcile skills into"],
+          ["--token TOKEN", "Bearer token for Hub authentication"],
+          [
+            "--interval SECONDS",
+            "Fallback reconcile interval in seconds (default 300, 0 disables)",
+          ],
+          DRY_RUN,
+          ["--force", "Overwrite locally modified managed skills"],
+        ],
+      },
     },
   },
 } as const satisfies Record<string, Command>;

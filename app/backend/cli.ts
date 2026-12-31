@@ -103,7 +103,12 @@ import {
 import { trackExternalDeployments } from "./domain/external-deployments";
 import { inspectAndReport } from "./inspectDeployments";
 import { exportPlugin, UnresolvedPluginSkillsError } from "./domain/plugin";
-import { executeConnectAction, parseConnectArgs } from "./connectCli";
+import {
+  executeConnectAction,
+  formatWatchEventText,
+  parseConnectArgs,
+  runConnectWatch,
+} from "./connectCli";
 import { computeTristateApplyDelta, TRISTATE_VALUES } from "./domain/tristate";
 import {
   externalSkillCandidates,
@@ -1546,9 +1551,35 @@ function emitConnectPayload(payload: unknown): number {
   return 0;
 }
 
+async function runConnectWatchCli(
+  parsed: Parameters<typeof runConnectWatch>[0]
+): Promise<number> {
+  const subUsage = subcommandUsage("connect", "watch");
+  const controller = new AbortController();
+  const onStop = () => controller.abort();
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+  try {
+    const outcome = await runConnectWatch(parsed, {
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (jsonMode) emitJson(event);
+        else console.log(formatWatchEventText(event));
+      },
+    });
+    return outcome.ok ? 0 : cliError(outcome.error, subUsage);
+  } catch (error) {
+    return failFromError(error, subUsage);
+  } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
+  }
+}
+
 async function runParsedConnect(
   parsed: Parameters<typeof executeConnectAction>[0]
 ): Promise<number> {
+  if (parsed.action === "watch") return runConnectWatchCli(parsed);
   const subUsage = subcommandUsage("connect", parsed.action);
   try {
     const outcome = await executeConnectAction(parsed);

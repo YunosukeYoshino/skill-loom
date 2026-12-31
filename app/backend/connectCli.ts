@@ -1,8 +1,9 @@
 import type { NodeKind } from "../shared/remote-types";
 import { applyNodeSync, type FetchLike } from "./connectClient";
+import { watchNode, type WatchEvent } from "./connectWatch";
 import { isValidNodeKind } from "./domain/nodes";
 
-export type ConnectAction = "register" | "sync";
+export type ConnectAction = "register" | "sync" | "watch";
 
 export type ParsedConnectArgs = {
   action: ConnectAction;
@@ -15,6 +16,7 @@ export type ParsedConnectArgs = {
   token?: string;
   dryRun: boolean;
   force: boolean;
+  intervalSeconds: number;
 };
 
 type ParseResult =
@@ -25,6 +27,9 @@ type ConnectEnv = Record<string, string | undefined>;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const BODY_EXCERPT_LIMIT = 200;
+const DEFAULT_WATCH_INTERVAL_SECONDS = 300;
+const MIN_WATCH_INTERVAL_SECONDS = 5;
+const MAX_WATCH_INTERVAL_SECONDS = 86_400;
 
 type ValueFlag =
   | "--hub"
@@ -33,7 +38,8 @@ type ValueFlag =
   | "--deck"
   | "--kind"
   | "--target"
-  | "--token";
+  | "--token"
+  | "--interval";
 
 const VALUE_FLAGS: ReadonlySet<string> = new Set<ValueFlag>([
   "--hub",
@@ -43,6 +49,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set<ValueFlag>([
   "--kind",
   "--target",
   "--token",
+  "--interval",
 ]);
 
 function extractFlagValues(args: readonly string[]):
@@ -118,13 +125,39 @@ function validateHubUrl(
   return { ok: true, baseUrl: rawUrl.replace(/\/+$/, "") };
 }
 
+function parseIntervalSeconds(
+  raw: string | undefined
+): { ok: true; seconds: number } | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: true, seconds: DEFAULT_WATCH_INTERVAL_SECONDS };
+  }
+  if (!/^\d+$/.test(raw)) {
+    return {
+      ok: false,
+      error: `Invalid --interval value: ${raw} (expected 0 or ${MIN_WATCH_INTERVAL_SECONDS}-${MAX_WATCH_INTERVAL_SECONDS} seconds)`,
+    };
+  }
+  const seconds = Number(raw);
+  if (
+    seconds !== 0 &&
+    (seconds < MIN_WATCH_INTERVAL_SECONDS ||
+      seconds > MAX_WATCH_INTERVAL_SECONDS)
+  ) {
+    return {
+      ok: false,
+      error: `Invalid --interval value: ${raw} (expected 0 or ${MIN_WATCH_INTERVAL_SECONDS}-${MAX_WATCH_INTERVAL_SECONDS} seconds)`,
+    };
+  }
+  return { ok: true, seconds };
+}
+
 export function parseConnectArgs(
   args: readonly string[],
   defaultTargetDir: string,
   env: ConnectEnv = process.env
 ): ParseResult {
   const action = args[0];
-  if (action !== "register" && action !== "sync") {
+  if (action !== "register" && action !== "sync" && action !== "watch") {
     return { ok: false, error: `Unknown connect action: ${action ?? ""}` };
   }
 
@@ -139,6 +172,9 @@ export function parseConnectArgs(
       error: `Invalid --kind value: ${rawKind} (expected local-machine, muse-vm, grok-bot, or hermes-profile)`,
     };
   }
+
+  const interval = parseIntervalSeconds(values["--interval"]);
+  if (!interval.ok) return interval;
 
   const token = values["--token"] ?? env.MY_SKILLS_HUB_TOKEN;
   const hubCheck = validateHubUrl(
@@ -160,6 +196,7 @@ export function parseConnectArgs(
       token,
       dryRun,
       force,
+      intervalSeconds: interval.seconds,
     },
   };
 }
@@ -254,11 +291,64 @@ async function runConnectSync(
   return { ok: true, payload: result };
 }
 
+export type RunConnectWatchOptions = {
+  signal?: AbortSignal;
+  onEvent?: (event: WatchEvent) => void;
+  fetchImpl?: FetchLike;
+};
+
+export async function runConnectWatch(
+  parsed: ParsedConnectArgs,
+  options?: RunConnectWatchOptions
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!parsed.nodeId) {
+    return {
+      ok: false,
+      error: "connect watch requires --node ID (or MY_SKILLS_NODE_ID)",
+    };
+  }
+  await watchNode({
+    hubUrl: parsed.baseUrl,
+    nodeId: parsed.nodeId,
+    targetDir: parsed.targetDir,
+    token: parsed.token,
+    dryRun: parsed.dryRun,
+    force: parsed.force,
+    fallbackIntervalMs: parsed.intervalSeconds * 1000,
+    signal: options?.signal,
+    onEvent: options?.onEvent,
+    fetchImpl: options?.fetchImpl,
+  });
+  return { ok: true };
+}
+
+export function formatWatchEventText(event: WatchEvent): string {
+  switch (event.type) {
+    case "connected":
+      return `[${event.timestamp}] connected node=${event.nodeId} attempt=${event.attempt}`;
+    case "sync-complete": {
+      const { plan, applied } = event.result;
+      return `[${event.timestamp}] sync (${event.trigger}) node=${event.nodeId} rev=${plan.revision.slice(0, 8)} applied=${applied} +${plan.toInstall.length} ~${plan.toUpdate.length} -${plan.toRemove.length} drift=${plan.drifted.length}`;
+    }
+    case "sync-error":
+      return `[${event.timestamp}] sync-error (${event.trigger}) node=${event.nodeId}: ${event.error}`;
+    case "disconnected":
+      return `[${event.timestamp}] disconnected node=${event.nodeId} (${event.reason}); retry in ${event.retryInMs}ms`;
+    case "stopped":
+      return `[${event.timestamp}] stopped node=${event.nodeId}`;
+  }
+}
+
 export async function executeConnectAction(
   parsed: ParsedConnectArgs,
   fetchImpl?: FetchLike
 ): Promise<{ ok: true; payload: unknown } | { ok: false; error: string }> {
-  return parsed.action === "register"
-    ? runConnectRegister(parsed, fetchImpl)
-    : runConnectSync(parsed, fetchImpl);
+  if (parsed.action === "register") {
+    return runConnectRegister(parsed, fetchImpl);
+  }
+  if (parsed.action === "watch") {
+    const outcome = await runConnectWatch(parsed, { fetchImpl });
+    return outcome.ok ? { ok: true, payload: { stopped: true } } : outcome;
+  }
+  return runConnectSync(parsed, fetchImpl);
 }
