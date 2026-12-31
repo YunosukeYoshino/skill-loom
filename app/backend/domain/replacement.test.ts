@@ -1092,7 +1092,7 @@ describe("片付けが残った後の復旧", () => {
     try {
       return run();
     } finally {
-      chmodSync(path, 0o755);
+      if (existsSync(path)) chmodSync(path, 0o755);
     }
   }
 
@@ -1226,6 +1226,57 @@ describe("片付けが残った後の復旧", () => {
 
     expect(body("active", "alpha")).toBe("reinstalled\n");
     expect(external().alpha.source).toBe("new/repo");
+  });
+
+  test("古い退避所を取り消せなくても、成功した取り込みの版と登録を変えない", () => {
+    place("active", "alpha", "old alpha");
+    const failed = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "half alpha");
+    const succeeded = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "new alpha");
+    editLock((lock) => {
+      (lock.external ??= {}).alpha = {
+        source: "new/repo",
+        sourceUrl: "https://github.com/new/repo.git",
+        skillPath: "skills/alpha/SKILL.md",
+      };
+    });
+    commitReplacement(succeeded);
+
+    whileReadOnly(join(failed.dir, ".superseded"), () =>
+      recoverPendingReplacements()
+    );
+
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(external().alpha.source).toBe("new/repo");
+    expect(recoverPendingReplacements()).toBe("");
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
+  test("写しを戻した直後に落ちた導入済みを利用者が有効化していれば、捨てない", () => {
+    place("archive", "alpha", "old alpha");
+    const handle = setAsideForReplacement([], ["alpha"]);
+    rmSync(join(handle.dir, ".kept", "archive", "alpha"), { recursive: true });
+    renameSync(dir("archive", "alpha"), dir("active", "alpha"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("old alpha");
+  });
+
+  test("Archive へ移し終えていれば、その後に利用者が張ったリンクを外さない", () => {
+    place("archive", "alpha", "old alpha");
+    const handle = setAsideForReplacement(["alpha"]);
+    place("archive", "alpha", "new alpha");
+    commitReplacement(handle);
+    symlinkSync(dir("archive", "alpha"), dir("claude-skills", "alpha"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(readlinkSync(dir("claude-skills", "alpha"))).toBe(
+      dir("archive", "alpha")
+    );
   });
 
   test("準備の途中で落ちた退避所は、起動時に捨てる", () => {

@@ -431,14 +431,17 @@ function restoreKept(
   { dir }: ReplacementHandle,
   { name, places }: KeptRow
 ): void {
+  const remaining = places.filter((place) =>
+    present(keptCopyPath(dir, place, name))
+  );
+  // 写しは動かす前に全部そろえている。1 つも無ければ戻し終えた後で、今の実体は利用者のもの。
+  if (places.length > 0 && remaining.length === 0) return;
   for (const place of PLACES)
     if (!places.includes(place)) trashPath(join(dirOf(place), name));
-  for (const place of places) {
-    const copy = keptCopyPath(dir, place, name);
-    if (!present(copy)) continue;
+  for (const place of remaining) {
     const path = join(dirOf(place), name);
     trashPath(path);
-    movePath(copy, path);
+    movePath(keptCopyPath(dir, place, name), path);
   }
 }
 
@@ -471,7 +474,10 @@ export function finishReplacement(handle: ReplacementHandle): string {
     removeIgnoredSkills(new Set(names));
   });
   for (const { name } of handle.rows) {
-    steps.run(name, "archive", () => moveInstalledToArchive(name));
+    // 移し終えた後のリンクは利用者のもの。
+    steps.run(name, "archive", () => {
+      if (present(join(activeDir(), name))) moveInstalledToArchive(name);
+    });
     if (isPending(handle, name, "archive")) continue;
     // 移した後に利用者が有効化していれば、CLI の登録は使用中。
     steps.run(name, "unregister", () =>
@@ -598,22 +604,27 @@ function discardAdded(linksBefore: Map<string, AgentLinks>): string {
 /**
  * 選んだ候補を、いまの登録と突き合わせる。前の取り込みの片付けが残っていれば先に済ませる。
  * 途中の状態を「導入済み」と読むと、Archive の skill を Active として入れ直してしまう。
+ * 戻り値は [突き合わせた候補, 片付けの警告文]。
  */
 export function resolveImport(
   source: string,
   selected: Set<string>,
   candidates: ExternalCandidate[],
   replace?: Set<string>
-): ResolvedExternalCandidate[] {
+): [ResolvedExternalCandidate[], string] {
   const warning = warningOf(recoverPendingReplacements);
-  if (warning) console.warn(warning);
-  return resolveSelectedExternalSkills(
-    loadLock(),
-    source,
-    selected,
-    candidates,
-    replace
-  );
+  try {
+    const resolved = resolveSelectedExternalSkills(
+      loadLock(),
+      source,
+      selected,
+      candidates,
+      replace
+    );
+    return [resolved, warning];
+  } catch (error) {
+    throw withWarning(error, warning);
+  }
 }
 
 /** 起動時に、途中で止まった置き換えを journal の phase に従って片付ける。戻り値は警告文。 */

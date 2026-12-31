@@ -751,12 +751,17 @@ JSON
     local body='{"source":"owner/repo","skills":["alpha","beta"]}'
     local registered='console.log(Object.keys((await Bun.file(process.argv[1]).json()).external).sort().join())'
     local http_code
+    local leftover="$tmp_dir/archive/.replace/r-unreadable"
+    mkdir -p "$leftover"
 
-    http_code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$url" \
+    http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" -X POST "$url" \
       -H "Content-Type: application/json" -d "$body" 2>/dev/null || echo "000")
     [ "$http_code" = "500" ] \
       && pass "$name: failed install is reported" \
       || fail "$name: failed install got HTTP $http_code"
+    grep -qF "$leftover" "$tmp_dir/response.json" \
+      && pass "$name: failed install reports the recovery warning" \
+      || fail "$name: failed install hid the recovery warning"
     [ "$(bun -e "$registered" "$lock_file")" = "alpha" ] \
       && pass "$name: installed skill stays registered" \
       || fail "$name: lock has '$(bun -e "$registered" "$lock_file")'"
@@ -770,13 +775,16 @@ JSON
       || fail "$name: beta was left behind"
 
     rm -f "$tmp_dir/fail"
-    http_code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$url" \
+    http_code=$(curl -s -o "$tmp_dir/response.json" -w "%{http_code}" -X POST "$url" \
       -H "Content-Type: application/json" -d "$body" 2>/dev/null || echo "000")
     [ "$http_code" = "200" ] \
       && [ "$(bun -e "$registered" "$lock_file")" = "alpha,beta" ] \
       && [ "$(cat "$tmp_dir/active/beta/SKILL.md" 2>/dev/null)" = "new beta" ] \
       && pass "$name: retry installs the new skill" \
       || fail "$name: retry left HTTP $http_code"
+    grep -qF "$leftover" "$tmp_dir/response.json" \
+      && pass "$name: successful install reports the recovery warning" \
+      || fail "$name: successful install hid the recovery warning"
   else
     fail "$name: server did not start"
   fi

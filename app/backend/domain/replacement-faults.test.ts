@@ -224,14 +224,17 @@ async function importSkills(names = NAMES, exitCode = 0): Promise<Report> {
   installed = false;
   stubProcesses(names, exitCode);
   try {
-    const resolved = resolveImport(
+    const [resolved, recovered] = resolveImport(
       "new/repo",
       new Set(names),
       names.map((name) => ({ name, path: `skills/${name}/SKILL.md` })),
       new Set(names)
     );
     const [, warning] = await installExternalSelection("new/repo", resolved);
-    return { ok: true, message: warning };
+    return {
+      ok: true,
+      message: [recovered, warning].filter(Boolean).join("\n"),
+    };
   } catch (error) {
     return { ok: false, message: String(error) };
   }

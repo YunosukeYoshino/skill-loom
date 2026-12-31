@@ -350,7 +350,17 @@ export function isAwaitedByAnyStash(names: string[]): boolean {
   );
 }
 
-/** 片付いていない退避所を新しい順に渡す。古い分は、新しい分の処理で不要になりうる。 */
+/** 古い退避所の取り消しをまだ保存できていない名前。 */
+function namesToSupersede({ pending }: ReplacementHandle): string[] {
+  return [...pending]
+    .filter(([, steps]) => steps.has("supersede"))
+    .map(([name]) => name);
+}
+
+/**
+ * 片付いていない退避所を新しい順に渡す。古い分は、新しい分の処理で不要になりうる。
+ * 取り消しを保存できなかった名前も、古い分には戻させない。
+ */
 export function resumeStashes(
   resume: (stash: ReplacementHandle) => string
 ): string[] {
@@ -362,11 +372,17 @@ export function resumeStashes(
   const unreadable = stashDirs()
     .filter((dir) => !readJournal(dir))
     .map((dir) => `置き換えの記録を読めませんでした: ${dir}`);
+  const superseded = new Set<string>();
   const resumed = openStashes()
     .sort((a, b) => b.startedAt - a.startedAt)
     .map(({ dir }) => {
       const current = openStash(dir);
-      return current ? resume(current) : "";
+      if (!current) return "";
+      for (const name of superseded) current.pending.delete(name);
+      const warning = resume(current);
+      if (current.phase === "committed")
+        for (const name of namesToSupersede(current)) superseded.add(name);
+      return warning;
     });
   return [...abandoned, ...unreadable, ...resumed];
 }

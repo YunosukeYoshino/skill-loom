@@ -40,8 +40,9 @@ import {
   writeProjectDeckSkills,
 } from "./domain/decks";
 import { DraftConflictError, promoteDrafts } from "./domain/drafts";
-import { AlreadyExistsError, ValueError } from "./domain/errors";
+import { AlreadyExistsError, ValueError, withWarning } from "./domain/errors";
 import {
+  type ResolvedExternalCandidate,
   activeExternalSkillNames,
   addExternalToLock,
   collectExternalUpdateStatus,
@@ -1591,9 +1592,16 @@ app.post("/api/external/install", inspectDeployments, async (c) => {
   let unignoredCount: number;
   let replacedMessages: ApiNotice[] = [];
   let retiredCustomDirs: string[] = [];
+  let recoveryWarning = "";
   try {
     const candidates = externalSkillCandidates(ownerRepo);
-    const resolved = resolveImport(ownerRepo, selected, candidates, replace);
+    let resolved: ResolvedExternalCandidate[];
+    [resolved, recoveryWarning] = resolveImport(
+      ownerRepo,
+      selected,
+      candidates,
+      replace
+    );
     const lock = loadLock();
     deploySelected = new Set(resolved.map((row) => row.deployName));
     retiredCustomDirs = resolved.flatMap((row) => {
@@ -1616,11 +1624,13 @@ app.post("/api/external/install", inspectDeployments, async (c) => {
         notice("api.replaced", { names: sortNames(replaced).join(", ") }),
       ];
     }
-    if (warning)
-      replacedMessages.push(notice("api.diagnostic", { detail: warning }));
+    for (const detail of new Set([recoveryWarning, warning]))
+      if (detail) replacedMessages.push(notice("api.diagnostic", { detail }));
   } catch (error) {
     return errorResponse(
-      notice("api.importFailed", { detail: errorText(error) }),
+      notice("api.importFailed", {
+        detail: errorText(withWarning(error, recoveryWarning)),
+      }),
       500,
       catalogPayload(deckName)
     );
