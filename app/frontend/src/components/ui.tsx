@@ -116,6 +116,8 @@ function NavIcon({ id, size = 14 }: { id: string; size?: number }) {
     settings:
       "M7 4.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2ZM7 1.6v1.7M7 10.7v1.7M1.6 7h1.7M10.7 7h1.7M3.2 3.2l1.2 1.2M9.6 9.6l1.2 1.2M10.8 3.2L9.6 4.4M4.4 9.6l-1.2 1.2",
     projects: "M1 3h5l1 1.5h6V12H1Z",
+    nodes:
+      "M3 4a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM11 4a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM7 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM4.2 3.4l2.1 6.7M9.8 3.4l-2.1 6.7M4.5 2.5h5",
     deck: "M1 4l6-3 6 3-6 3zM1 7l6 3 6-3M1 10l6 3 6-3",
     menu: "M2 3.5h10M2 7h10M2 10.5h10",
   };
@@ -288,6 +290,14 @@ function SideNav({
           <NavIcon id="projects" />
           {t("nav.projects")}
           <small className="nav-count">{projects.data?.projects.length}</small>
+        </Link>
+        <Link
+          to="/nodes"
+          aria-current={current === "nodes" ? "page" : undefined}
+          className="side-nav-link"
+        >
+          <NavIcon id="nodes" />
+          {t("nav.nodes")}
         </Link>
         {projectNavigation}
         <div className="side-nav-decks">

@@ -1,0 +1,205 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { NodeRecord, RemoteOverviewResponse } from "@shared/remote-types";
+import { ConfirmProvider } from "@/components/dialog";
+import { UiSettingsProvider } from "@/settings/react";
+import { NodesPage } from "./nodes";
+import {
+  buildClientSnippet,
+  buildConnectSyncCommand,
+  buildConnectWatchCommand,
+  buildMcpLaunchCommand,
+  countExposedSkills,
+  hubAuthLabel,
+  nodeSyncState,
+  summarizeNodes,
+} from "./nodes-model";
+
+const SAMPLE_OVERVIEW: RemoteOverviewResponse = {
+  hubAuthMode: "tailscale-id",
+  decks: [
+    {
+      name: "workstation",
+      kind: "project",
+      description: "Main desktop deck",
+      skillCount: 12,
+    },
+    {
+      name: "remote-muse",
+      kind: "project",
+      description: "Safe remote agent skills",
+      skillCount: 5,
+    },
+  ],
+  mcp: {
+    port: 4041,
+    authMode: "static-bearer",
+    publicResourceUrl: "https://mcp.example.com/mcp",
+    allowedDecks: ["remote-muse"],
+    includeCore: false,
+  },
+};
+
+const SAMPLE_NODES: NodeRecord[] = [
+  {
+    id: "mbp-main",
+    name: "MacBook Pro",
+    kind: "local-machine",
+    deck: "workstation",
+    hostname: "mbp.tailnet.ts.net",
+    agentTargets: ["claude-code"],
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:05:00Z",
+    lastSeenAt: "2026-01-01T00:05:00Z",
+    observedRevision: "920eea3d12345678",
+    driftSkills: [],
+    appliedSkills: ["alpha", "beta"],
+  },
+  {
+    id: "win-work",
+    name: "Work WSL",
+    kind: "local-machine",
+    deck: "workstation",
+    agentTargets: [],
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:05:00Z",
+    observedRevision: "7f02aa1199999999",
+    driftSkills: ["imozuru"],
+    appliedSkills: ["alpha"],
+  },
+  {
+    id: "muse-vm",
+    name: "Meta Muse VM",
+    kind: "muse-vm",
+    deck: "remote-muse",
+    agentTargets: [],
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:05:00Z",
+    driftSkills: [],
+    appliedSkills: [],
+  },
+];
+
+async function renderNodesPage(
+  nodes: NodeRecord[],
+  overview: RemoteOverviewResponse = SAMPLE_OVERVIEW
+) {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(["nodes"], { nodes });
+  queryClient.setQueryData(["remote-overview"], overview);
+  const rootRoute = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/nodes",
+    component: NodesPage,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ["/nodes"] }),
+  });
+  await router.load();
+
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <UiSettingsProvider>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </UiSettingsProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("nodes-model", () => {
+  test("classifies node states and summarizes KPI counts", () => {
+    expect(nodeSyncState(SAMPLE_NODES[0]!)).toBe("synced");
+    expect(nodeSyncState(SAMPLE_NODES[1]!)).toBe("drift");
+    expect(nodeSyncState(SAMPLE_NODES[2]!)).toBe("pending");
+    expect(nodeSyncState({ ...SAMPLE_NODES[0]!, lastError: "HTTP 500" })).toBe(
+      "error"
+    );
+
+    const summary = summarizeNodes(SAMPLE_NODES);
+    expect(summary).toEqual({
+      total: 3,
+      synced: 1,
+      drifted: 1,
+      pending: 1,
+      localCount: 2,
+      remoteCount: 1,
+      firstDriftedLabel: "win-work · imozuru",
+    });
+  });
+
+  test("builds CLI, MCP launch commands, and client snippets", () => {
+    expect(buildConnectWatchCommand("https://hub.ts.net/", "mbp-main")).toBe(
+      "./skill-loom connect watch --hub https://hub.ts.net --node mbp-main"
+    );
+    expect(
+      buildConnectSyncCommand("https://hub.ts.net", "win-work", true)
+    ).toBe(
+      "./skill-loom connect sync --hub https://hub.ts.net --node win-work --force"
+    );
+    expect(buildMcpLaunchCommand(["remote-muse", "core"], 4041)).toBe(
+      'MY_SKILLS_MCP_DECKS="core,remote-muse" ./skill-loom mcp --port 4041'
+    );
+    expect(buildMcpLaunchCommand([], 4041)).toContain("fail-closed");
+
+    expect(
+      countExposedSkills(SAMPLE_OVERVIEW.decks, new Set(["remote-muse"]))
+    ).toBe(5);
+    expect(hubAuthLabel("tailscale-and-bearer")).toBe("Tailscale ID + Bearer");
+
+    expect(buildClientSnippet("grok", "https://mcp.example.com")).toContain(
+      "https://mcp.example.com/mcp"
+    );
+    expect(buildClientSnippet("muse", "https://mcp.example.com/mcp")).toContain(
+      "RFC 9728"
+    );
+    expect(
+      buildClientSnippet("claude", "https://mcp.example.com/mcp")
+    ).toContain('"skill-loom-remote"');
+  });
+});
+
+describe("NodesPage", () => {
+  test("renders empty state and populated two-plane UI with accessible semantics", async () => {
+    const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: { getItem: () => '{"locale":"en"}' },
+    });
+    try {
+      const emptyHtml = await renderNodesPage([]);
+      expect(emptyHtml).toContain("No nodes registered yet");
+      expect(emptyHtml).toContain('role="tablist"');
+      expect(emptyHtml).toContain('aria-selected="true"');
+      expect(emptyHtml).toContain("drafts/*");
+      expect(emptyHtml).toContain("Always Blocked");
+
+      const populatedHtml = await renderNodesPage(SAMPLE_NODES);
+      expect(populatedHtml).toContain("MacBook Pro");
+      expect(populatedHtml).toContain("mbp-main");
+      expect(populatedHtml).toContain("920eea3d");
+      expect(populatedHtml).toContain("Drift (1)");
+      expect(populatedHtml).toContain("Tailscale ID");
+      expect(populatedHtml).toContain(
+        "./skill-loom connect watch --hub https://skill-loom.tailnet.ts.net --node mbp-main"
+      );
+      expect(populatedHtml).toContain('role="region"');
+      expect(populatedHtml).toContain('scope="col"');
+      expect(populatedHtml).toContain('scope="row"');
+    } finally {
+      if (storage) Object.defineProperty(globalThis, "localStorage", storage);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
+});

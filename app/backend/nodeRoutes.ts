@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type {
+  HubAuthMode,
   NodeRecord,
   NodeReportRequest,
   NodeSyncEvent,
   RegisterNodeRequest,
+  RemoteOverviewResponse,
 } from "../shared/remote-types";
 import { UnknownDeckError } from "./domain/decks";
 import { AlreadyExistsError, NotFoundError, ValueError } from "./domain/errors";
@@ -18,7 +20,11 @@ import {
   subscribeNodeEvents,
   unregisterNode,
 } from "./domain/nodes";
-import { resolveExposedBlob } from "./domain/skill-manifest";
+import {
+  listAvailableDecks,
+  resolveExposedBlob,
+} from "./domain/skill-manifest";
+import { loadMcpRuntimeConfig } from "./mcp/entry";
 
 export type NodeRoutesOptions = {
   hubToken?: string;
@@ -209,6 +215,34 @@ async function readJsonObjectBody(
   return body as Record<string, unknown>;
 }
 
+function resolveHubAuthMode(options?: NodeRoutesOptions): HubAuthMode {
+  const hasTs = Boolean(resolveAllowedTailscaleUser(options));
+  const hasBearer = Boolean(resolveExpectedHubToken(options));
+  if (hasTs && hasBearer) return "tailscale-and-bearer";
+  if (hasTs) return "tailscale-id";
+  if (hasBearer) return "bearer";
+  return "local-only";
+}
+
+function buildRemoteOverview(
+  options?: NodeRoutesOptions
+): RemoteOverviewResponse {
+  const mcpConfig = loadMcpRuntimeConfig();
+  return {
+    hubAuthMode: resolveHubAuthMode(options),
+    decks: listAvailableDecks(),
+    mcp: {
+      port: mcpConfig.port,
+      authMode: mcpConfig.authMode,
+      ...(mcpConfig.options.publicResourceUrl
+        ? { publicResourceUrl: mcpConfig.options.publicResourceUrl }
+        : {}),
+      allowedDecks: [...mcpConfig.options.allowedDecks],
+      includeCore: Boolean(mcpConfig.options.includeCore),
+    },
+  };
+}
+
 export function createNodeRoutes(options?: NodeRoutesOptions) {
   const app = new Hono();
 
@@ -220,6 +254,9 @@ export function createNodeRoutes(options?: NodeRoutesOptions) {
   app.use("/nodes", authGuard);
   app.use("/nodes/*", authGuard);
   app.use("/blobs/*", authGuard);
+  app.use("/remote-overview", authGuard);
+
+  app.get("/remote-overview", (c) => c.json(buildRemoteOverview(options)));
 
   app.post("/nodes/register", async (c) => {
     const body = await readJsonObjectBody(c);
