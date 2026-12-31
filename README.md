@@ -43,7 +43,11 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 
 Most state-changing commands ask for confirmation. Use `--yes` only after reviewing the selected Catalog and target names. `all --apply`, `install-deck`, `link-agents`, `preset save`, `preset delete`, and `plugin export` run without asking.
 
-When you run `project sync` in a terminal and the sync would remove skills, the question names them. Any answer other than `y` or `yes` changes nothing and exits with code 1. Scripts and agents should pass `--yes`, because an agent that uses a pseudo-terminal gets the same question.
+When you run `project sync` in a terminal and the sync would remove skills, the question names them. Any answer other than `y` or `yes` changes nothing and exits with code 1. Scripts and agents should pass `--yes`, because an agent that uses a pseudo-terminal gets the same question. To see the plan without writing anything, run `project sync <name> --dry-run`.
+
+The web UI also asks before a Deck sync that would remove skills from a project, and the dialog names them.
+
+If an External Skill import fails in the web UI, the page keeps your selection and offers **Retry**. The full message is on the page or under **Error details**.
 
 ## Why should I use it?
 
@@ -124,7 +128,7 @@ Common command families:
 | `plugin`         | Export a Deck as an installable agent plugin package                            |
 | `ui`             | Open the local web UI                                                           |
 
-Run `./skill-loom --help` for the command list and `./skill-loom ui --help` for the server options. Most other families print their usage as a hint when run with only `--json`, for example `./skill-loom external --json`.
+Run `./skill-loom --help` for the command list. Every command and subcommand also accepts `--help`, which prints its usage and options without running it, for example `./skill-loom external --help` or `./skill-loom project sync --help`.
 
 <details>
 <summary>Hermes Agent profiles and bulk sync</summary>
