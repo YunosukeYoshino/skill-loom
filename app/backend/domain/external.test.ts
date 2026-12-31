@@ -718,12 +718,11 @@ describe("registerInstalledExternalSelection", () => {
       })
     );
 
-    const [updated, unignored] = registerInstalledExternalSelection(
+    const updated = registerInstalledExternalSelection(
       "owner/repo",
       new Set(["alpha", "beta"])
     );
 
-    expect(unignored).toBe(0);
     expect(updated.external).toEqual({
       alpha: {
         source: "owner/repo",
@@ -747,7 +746,7 @@ describe("registerInstalledExternalSelection", () => {
       })
     );
 
-    const [updated] = registerInstalledExternalSelection(
+    const updated = registerInstalledExternalSelection(
       "owner/repo",
       new Set(["x-mcp-guide"]),
       [
@@ -781,7 +780,7 @@ describe("registerInstalledExternalSelection", () => {
       })
     );
 
-    const [updated] = registerInstalledExternalSelection(
+    const updated = registerInstalledExternalSelection(
       "owner/repo",
       new Set(["x-mcp-guide"]),
       [
@@ -797,23 +796,6 @@ describe("registerInstalledExternalSelection", () => {
       sourceUrl: "https://github.com/owner/repo.git",
       skillPath: "guides/x-mcp/SKILL.md",
     });
-  });
-
-  test("ignore を外した件数を返す", () => {
-    writeFileSync(
-      dir("ignore.json"),
-      JSON.stringify({ ignore: ["alpha", "beta", "other"] })
-    );
-
-    expect(
-      registerInstalledExternalSelection(
-        "owner/repo",
-        new Set(["alpha", "beta"])
-      )[1]
-    ).toBe(2);
-    expect(
-      JSON.parse(readFileSync(dir("ignore.json"), "utf-8")).ignore
-    ).toEqual(["other"]);
   });
 
   test("selection 無しでも別 source の既存エントリは付け替えない", () => {
@@ -1584,7 +1566,7 @@ describe("PR 6 import regressions", () => {
       candidates
     );
     place("active", "alpha", "---\nname: alpha\n---\n");
-    const [updated] = registerInstalledExternalSelection(
+    const updated = registerInstalledExternalSelection(
       "owner/repo",
       new Set(["alpha"]),
       resolved
