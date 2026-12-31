@@ -23,9 +23,19 @@ After an install, update, restore, or apply places new External Skill files, Ski
 
 Run `skill-loom external inspect NAME...` to inspect installed skills again. Project copies and Hermes copies are not inspected separately.
 
-## Local Web UI
+## Local Web UI and Tailnet Hub (Plane 1)
 
-The UI is intended for localhost use. It has no authentication or authorization layer. Keep the default local bind and do not place it behind a public tunnel or internet-facing proxy.
+The UI is intended for localhost use by default and has no authentication layer when bound locally. Keep the default local bind and do not place it behind a public tunnel or internet-facing proxy.
+
+When operating a single resident PC as a private Tailnet Hub via `tailscale serve`, opt-in host allowlisting (`MY_SKILLS_HUB_TAILSCALE_HOSTS`, exact `*.ts.net` hostnames only) requires `MY_SKILLS_HUB_TAILSCALE_USER` (`Tailscale-User-Login`) and/or `MY_SKILLS_HUB_TOKEN` (Bearer). Requests to Tailnet hosts fail closed with HTTP 403 if neither is configured, and configured authentication is enforced across all `/api/*` endpoints (including UI state-mutating APIs as well as `/api/nodes/*` and `/api/blobs/:sha256`), while localhost requests remain unauthenticated for local UI use. Front PCs pull content-addressed blobs and verify SHA-256 digests before updating local projections; unmanaged skill directories and drifted managed skills are preserved unless explicitly forced.
+
+## Read-Only Remote MCP and REST Server (Plane 2)
+
+Cloud agents (such as Grok Bot and Meta Muse) connect to a separate read-only process (`skill-loom mcp`, default port `4041`) rather than the local UI server. See [ADR 0008](adr/0008-two-plane-remote-hub-and-mcp.md).
+
+- **Fail-closed exposure**: Only decks listed in `MY_SKILLS_MCP_DECKS` are exposed; an empty allowlist exposes zero decks and zero skills. Unpromoted `drafts/` and non-allowlisted decks are never reachable.
+- **Fail-closed authentication**: Requests to `/mcp` and `/v1/*` require a valid Bearer token (`MY_SKILLS_MCP_BEARER_TOKEN` or an OAuth 2.1 verifier enforcing RFC 8707 audience binding and `skills:read` scope). Unauthenticated calls return HTTP 401 with RFC 9728 `WWW-Authenticate` metadata.
+- **Read-only & path isolation**: All MCP tools declare `readOnlyHint: true` and never mutate the Catalog or Git repository. Every file read traverses `skillFilePath`, rejecting symlinks, `.git`, and traversal paths. `resources.subscribe` is explicitly declared `false`.
 
 ## Publication boundary
 

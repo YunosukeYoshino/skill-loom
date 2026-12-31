@@ -103,6 +103,7 @@ import {
 import { trackExternalDeployments } from "./domain/external-deployments";
 import { inspectAndReport } from "./inspectDeployments";
 import { exportPlugin, UnresolvedPluginSkillsError } from "./domain/plugin";
+import { executeConnectAction, parseConnectArgs } from "./connectCli";
 import { computeTristateApplyDelta, TRISTATE_VALUES } from "./domain/tristate";
 import {
   externalSkillCandidates,
@@ -1539,6 +1540,31 @@ async function cmdInstallDeckArgs(argv: string[]): Promise<number> {
   return await inspectingDeployments(() => cmdInstallDeck(name));
 }
 
+function emitConnectPayload(payload: unknown): number {
+  if (jsonMode) emitJson(payload);
+  else console.log(JSON.stringify(payload, null, 2));
+  return 0;
+}
+
+async function runParsedConnect(
+  parsed: Parameters<typeof executeConnectAction>[0]
+): Promise<number> {
+  const subUsage = subcommandUsage("connect", parsed.action);
+  try {
+    const outcome = await executeConnectAction(parsed);
+    if (!outcome.ok) return cliError(outcome.error, subUsage);
+    return emitConnectPayload(outcome.payload);
+  } catch (error) {
+    return failFromError(error, subUsage);
+  }
+}
+
+async function cmdConnect(args: string[]): Promise<number> {
+  const parsed = parseConnectArgs(args, activeDir());
+  if (!parsed.ok) return cliError(parsed.error, commandUsage("connect"));
+  return runParsedConnect(parsed.value);
+}
+
 const COMMAND_HANDLERS: Record<
   CliCommandName,
   (argv: string[]) => number | Promise<number>
@@ -1556,6 +1582,7 @@ const COMMAND_HANDLERS: Record<
   project: cmdProject,
   skill: (argv) => inspectingDeployments(() => cmdSkill(argv)),
   plugin: cmdPlugin,
+  connect: cmdConnect,
 };
 
 async function runHandler(

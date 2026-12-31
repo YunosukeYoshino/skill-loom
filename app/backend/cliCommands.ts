@@ -212,6 +212,42 @@ const COMMANDS = {
       },
     },
   },
+  connect: {
+    summary: "Register and pull-reconcile a remote node against a Hub",
+    subcommands: {
+      register: {
+        summary: "Register a node with a Skill Loom Hub",
+        usage: [
+          "--hub URL --name NAME --deck DECK [--node ID] [--kind KIND] [--token TOKEN]",
+        ],
+        options: [
+          ["--hub URL", "Base URL of the Skill Loom Hub"],
+          ["--node ID", "Explicit node identifier"],
+          ["--name NAME", "Human-readable node name"],
+          ["--deck DECK", "Deck name assigned to this node"],
+          [
+            "--kind KIND",
+            "Node kind (local-machine, muse-vm, grok-bot, hermes-profile)",
+          ],
+          ["--token TOKEN", "Bearer token for Hub authentication"],
+        ],
+      },
+      sync: {
+        summary: "Pull desired skills from a Hub and reconcile locally",
+        usage: [
+          "--hub URL --node ID [--target DIR] [--token TOKEN] [--dry-run] [--force]",
+        ],
+        options: [
+          ["--hub URL", "Base URL of the Skill Loom Hub"],
+          ["--node ID", "Registered node identifier"],
+          ["--target DIR", "Directory to reconcile skills into"],
+          ["--token TOKEN", "Bearer token for Hub authentication"],
+          DRY_RUN,
+          ["--force", "Overwrite locally modified managed skills"],
+        ],
+      },
+    },
+  },
 } as const satisfies Record<string, Command>;
 
 type Commands = typeof COMMANDS;
