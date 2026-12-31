@@ -129,3 +129,35 @@ export async function focusedRowPixels(app: App, browser: Browser) {
   );
   return { corners, cornerArcs, edges };
 }
+
+function hiddenEdgesOfFocusedRow(browser: Browser) {
+  return browser.evaluate(() => {
+    const row = document.querySelector<HTMLTableRowElement>(
+      ".nordic-global tr.refined-row:focus-within"
+    );
+    if (!row) return null;
+    const { left, top, bottom } = row.getBoundingClientRect();
+    const edges = { top: top + 1, bottom: bottom - 2 };
+    return Object.entries(edges)
+      .filter(([, y]) => !row.contains(document.elementFromPoint(left + 40, y)))
+      .map(([edge]) => `row ${row.rowIndex} ${edge}`);
+  });
+}
+
+async function tabThroughRows(browser: Browser, key: "Tab" | "Shift+Tab") {
+  const hidden: string[] = [];
+  for (let stops = 0; ; stops++) {
+    const edges = await hiddenEdgesOfFocusedRow(browser);
+    if (!edges) return { hidden, stops };
+    hidden.push(...edges);
+    await browser.keyboard.press(key);
+  }
+}
+
+export async function tabThroughRowsBothWays(browser: Browser, screen: Screen) {
+  await screen.getByRole("button", "alpha").focus();
+  const down = await tabThroughRows(browser, "Tab");
+  await stateRadio(screen, "gamma", "Off").focus();
+  const up = await tabThroughRows(browser, "Shift+Tab");
+  return { down, up };
+}

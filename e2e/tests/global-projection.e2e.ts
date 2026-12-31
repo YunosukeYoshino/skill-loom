@@ -12,6 +12,7 @@ import {
   previewRestorePrevious,
   selectedRowPixels,
   stateRadio,
+  tabThroughRowsBothWays,
 } from "./global-page.ts";
 
 describe("global projection", () => {
@@ -237,4 +238,22 @@ describe("global projection", () => {
     await expect(screen.getByRole("button", "delta")).toBeFocused();
     expect(await cellWidths(browser, "delta")).toEqual(unfocused);
   });
+
+  for (const width of [1440, 1200, 900, 390]) {
+    test(`keeps the focused row clear of the fixed bars at ${width}px`, async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      const everyStopVisible = { hidden: [], stops: 12 };
+      const bothWays = { down: everyStopVisible, up: everyStopVisible };
+      await browser.setViewport({ width, height: 460 });
+      await app.open("/global");
+      expect(await tabThroughRowsBothWays(browser, screen)).toEqual(bothWays);
+
+      await stateRadio(screen, "beta", "Off").check();
+      await pendingChanges(screen).waitFor();
+      expect(await tabThroughRowsBothWays(browser, screen)).toEqual(bothWays);
+    });
+  }
 });

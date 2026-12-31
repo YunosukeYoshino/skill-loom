@@ -1,4 +1,8 @@
 .nordic-global {
+  --tools-height: 45px;
+  --unsynced-height: 66px;
+  --covered-top: var(--tools-height);
+  --covered-bottom: var(--unsynced-height);
   --panel: clamp(315px, 29.03vw, 418px);
   --inset: 24px;
   color: var(--ink);
@@ -237,6 +241,11 @@
   border-radius: 10px;
   pointer-events: none;
 }
+.nordic-global .refined-row :is(.skill-select, input) {
+  --row-reach: 33px;
+  scroll-margin-block: calc(var(--covered-top) + var(--row-reach))
+    calc(var(--covered-bottom) + var(--row-reach));
+}
 .nordic-global .catalog-origin {
   text-transform: capitalize;
   overflow: hidden;
@@ -313,6 +322,7 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
+  height: var(--unsynced-height);
   justify-content: center;
   background: white;
   border-top: 1px solid var(--border);
@@ -327,6 +337,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  height: var(--tools-height);
   display: flex;
   gap: 20px;
   padding: 12px 0;
@@ -480,6 +491,8 @@
 @media (max-width: 767px) {
   .nordic-global {
     --inset: 12px;
+    --covered-top: 0px;
+    --covered-bottom: calc(57px + env(safe-area-inset-bottom));
   }
   .nordic-global .workbench-actions {
     order: 1;
