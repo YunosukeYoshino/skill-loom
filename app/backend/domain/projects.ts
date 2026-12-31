@@ -31,7 +31,11 @@ import {
 import { canonicalPath, resolveCatalogPath } from "./catalogPaths";
 import { customSkillRepoDir } from "./custom";
 import { loadDeck, UnknownDeckError } from "./decks";
-import { AlreadyExistsError, ValueError } from "./errors";
+import {
+  AlreadyExistsError,
+  UnapprovedRemovalError,
+  ValueError,
+} from "./errors";
 import { frontmatterName } from "../infrastructure/github";
 import {
   frontmatterDescription,
@@ -603,10 +607,30 @@ function putSkill(
   }
 }
 
+function assertRemovalsApproved(
+  plan: ProjectStatus["plan"],
+  approved: string[]
+): void {
+  const unapproved = plan
+    .filter(
+      ({ action, name }) => action === "remove" && !approved.includes(name)
+    )
+    .map(({ name }) => name);
+  if (unapproved.length)
+    throw new UnapprovedRemovalError(
+      `Confirm the skills to remove: ${unapproved.join(", ")}`
+    );
+}
+
 export function syncProject(
   name: string,
   lock: Lock,
-  options: { force?: boolean; dryRun?: boolean; revision?: string } = {}
+  options: {
+    force?: boolean;
+    dryRun?: boolean;
+    revision?: string;
+    approvedRemovals?: string[];
+  } = {}
 ): ProjectStatus {
   const status = projectStatus(name, lock, options.force);
   if (status.state === "missing")
@@ -671,6 +695,8 @@ export function syncProject(
       );
   }
   if (options.dryRun) return status;
+  if (options.approvedRemovals)
+    assertRemovalsApproved(status.plan, options.approvedRemovals);
   const manifest = loadManifest(status.project);
   for (const change of status.plan) {
     if (change.action === "skip") continue;

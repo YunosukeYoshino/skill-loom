@@ -120,19 +120,69 @@ plan_skill() {
 # --- Temp files ---
 TREE_FILE=$(mktemp)
 PLANNED=()
+UNSETTLED_NAMES=()
+UNSETTLED_FILES=()
+PRIOR_LINKS=()
+PRIOR_LINK_TARGETS=()
+
+record_agent_links() {
+    local base link
+    for base in "$CLAUDE_DIR" "$GEMINI_DIR"; do
+        link="$base/$1"
+        [ -L "$link" ] || continue
+        PRIOR_LINKS+=("$link")
+        PRIOR_LINK_TARGETS+=("$(readlink "$link")")
+    done
+}
+
+is_placed() {
+    local base
+    for base in "$ACTIVE_DIR" "$ARCHIVE_DIR"; do
+        if [ -e "$base/$1" ] || [ -L "$base/$1" ]; then return 0; fi
+    done
+    return 1
+}
+
+discard_unsettled() {
+    local args=() name i
+    for name in ${UNSETTLED_NAMES[@]+"${UNSETTLED_NAMES[@]}"}; do args+=(--unregister "$name"); done
+    for name in ${UNSETTLED_FILES[@]+"${UNSETTLED_FILES[@]}"}; do args+=(--discard "$name"); done
+    [ "${#args[@]}" -gt 0 ] || return 0
+    for i in ${PRIOR_LINKS[@]+"${!PRIOR_LINKS[@]}"}; do
+        args+=("--prior-link=${PRIOR_LINKS[$i]}" "--prior-link-target=${PRIOR_LINK_TARGETS[$i]}")
+    done
+    # bun は子の signal 無視を解く。別の process group に分け、端末の Ctrl-C を trash に届かせない。
+    set -m
+    MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" MY_SKILLS_CATALOG_EXPLICIT=1 \
+        MY_SKILLS_ACTIVE_DIR="$ACTIVE_DIR" MY_SKILLS_ARCHIVE_DIR="$ARCHIVE_DIR" \
+        MY_SKILLS_CLAUDE_SKILLS_DIR="$CLAUDE_DIR" MY_SKILLS_GEMINI_SKILLS_DIR="$GEMINI_DIR" \
+        bun "$DIR/discard-incomplete-skills.ts" "$LOCK_FILE" "${args[@]}" &
+    set +m
+    wait "$!" || echo "Warning: the incomplete install was not fully removed" >&2
+}
 
 finish() {
     local status=$?
+    trap '' INT TERM HUP
     rm -f "$TREE_FILE"
-    if [ "${#PLANNED[@]}" -gt 0 ] && [ "${MY_SKILLS_INSPECTION:-}" != "caller" ]; then
+    discard_unsettled
+    trap - INT TERM HUP
+    local kept=() name
+    for name in ${PLANNED[@]+"${PLANNED[@]}"}; do
+        [[ " ${UNSETTLED_FILES[*]-} " == *" $name "* ]] || kept+=("$name")
+    done
+    if [ "${#kept[@]}" -gt 0 ] && [ "${MY_SKILLS_INSPECTION:-}" != "caller" ]; then
         echo ""
         echo "=== Inspecting installed skills ==="
-        "$ENGINE_ROOT/skill-loom" --catalog-dir "$CATALOG_ROOT" external inspect "${PLANNED[@]}" ||
-            echo "Warning: the inspection did not run: ${PLANNED[*]}" >&2
+        "$ENGINE_ROOT/skill-loom" --catalog-dir "$CATALOG_ROOT" external inspect "${kept[@]}" ||
+            echo "Warning: the inspection did not run: ${kept[*]}" >&2
     fi
     exit "$status"
 }
 trap finish EXIT
+# bash は前面のコマンドが終わってから trap を動かす。CLI が書き終えてから片付けが始まる。
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 mkdir -p "$ACTIVE_DIR"
 
@@ -189,7 +239,12 @@ for skill in "${PLANNED[@]}"; do
         continue
     fi
     SKILL_ARGS+=(--skill "$skill")
+    if ! is_placed "$skill"; then
+        UNSETTLED_FILES+=("$skill")
+        record_agent_links "$skill"
+    fi
 done
+UNSETTLED_NAMES=("${PLANNED[@]}")
 if [ "${#SKILL_ARGS[@]}" -gt 0 ]; then
     skills_cli add "$OWNER_REPO" "${SKILL_ARGS[@]}" -g -a claude-code -a codex -a antigravity -y
 fi
@@ -201,11 +256,13 @@ echo ""
 echo "=== Registering in skills.lock.json ==="
 
 REGISTERED_NAMES=()
+NOT_INSTALLED=()
 for i in "${!PLANNED[@]}"; do
     skill_name="${PLANNED[$i]}"
     upstream_name="${PLANNED_UPSTREAM[$i]}"
     if [ ! -f "$ACTIVE_DIR/$skill_name/SKILL.md" ]; then
         echo "  Warning: $skill_name was not installed; not registering"
+        if [[ " ${UNSETTLED_FILES[*]-} " == *" $skill_name "* ]]; then NOT_INSTALLED+=("$skill_name"); fi
         continue
     fi
     SKILL_PATH=""
@@ -225,6 +282,8 @@ for i in "${!PLANNED[@]}"; do
     bun "$DIR/register-skill-lock.ts" "$LOCK_FILE" "$skill_name" "$OWNER_REPO" "$SOURCE_URL" "$SKILL_PATH" ${upstream_name:+"$upstream_name"}
     REGISTERED_NAMES+=("$skill_name")
 done
+UNSETTLED_NAMES=()
+UNSETTLED_FILES=(${NOT_INSTALLED[@]+"${NOT_INSTALLED[@]}"})
 
 if [ "${#REGISTERED_NAMES[@]}" -eq 0 ]; then
     echo ""

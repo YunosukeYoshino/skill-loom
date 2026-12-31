@@ -9,6 +9,7 @@ import {
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Project } from "@shared/project-types";
+import { ConfirmProvider } from "@/components/dialog";
 import { UiSettingsProvider } from "@/settings/react";
 import { ProjectsPage } from "./projects";
 
@@ -57,7 +58,9 @@ async function renderProjects(projects: Project[]) {
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <UiSettingsProvider>
-        <RouterProvider router={router} />
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
       </UiSettingsProvider>
     </QueryClientProvider>
   );

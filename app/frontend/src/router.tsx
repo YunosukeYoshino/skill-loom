@@ -91,7 +91,7 @@ const externalSourceDetailRoute = createRoute({
   path: "/external-sources/$source",
   component: function ExternalSourceDetailRoute() {
     const { source } = externalSourceDetailRoute.useParams();
-    return <ExternalSourceDetailPage source={source} />;
+    return <ExternalSourceDetailPage key={source} source={source} />;
   },
 });
 
@@ -149,7 +149,13 @@ const externalPreviewRoute = createRoute({
   }),
   component: function ExternalPreviewRoute() {
     const { source, deck } = externalPreviewRoute.useSearch();
-    return <ExternalPreviewPage source={source} deck={deck} />;
+    return (
+      <ExternalPreviewPage
+        key={JSON.stringify([source, deck])}
+        source={source}
+        deck={deck}
+      />
+    );
   },
 });
 

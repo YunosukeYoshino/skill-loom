@@ -84,7 +84,9 @@
   padding: 0;
 }
 .projects-skill-picker .refined-detail-panel {
-  max-height: 65vh;
+  max-height: none;
+  overflow: visible;
+  padding-bottom: 0;
 }
 .projects-eyebrow,
 .projects-selection-review h3 {
@@ -101,16 +103,22 @@
   font-size: 15px;
   line-height: 1.6;
 }
+.projects-selection-apply {
+  position: sticky;
+  bottom: 0;
+  padding-block: 8px 20px;
+  background: inherit;
+}
 .projects-selection-review ul {
   display: grid;
   gap: 8px;
-  margin-block: 16px;
+  margin-block: 16px 8px;
   list-style: none;
   padding: 0;
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
-.projects-selection-review button {
+.projects-selection-apply button {
   width: 100%;
   justify-content: center;
 }
@@ -129,7 +137,6 @@
   .projects-skill-picker .refined-detail-panel {
     border-left: 0;
     border-top: 1px solid var(--color-rule);
-    max-height: none;
   }
 }
 @media (max-width: 600px) {

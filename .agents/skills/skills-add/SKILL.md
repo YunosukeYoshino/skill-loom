@@ -42,6 +42,7 @@ MY_SKILLS_CATALOG_DIR="$CATALOG_ROOT" \
 - 導入した skill を SkillSpector で検査し、警告を stderr に出す。指摘があっても検査できなくても、導入は止めず終了コードも変えない
 - Catalog の `skills.lock.json` に上流名をキーとして追記
 - デフォルトで Catalog repository にコミット（`--no-commit` でスキップ）
+- 登録を終える前に失敗・中断したら、今回新しく置いた実体・リンク・登録を捨てて始める前の状態に戻す（実体はゴミ箱へ）。導入済みの skill と、前からあった agent のリンクは元のまま残す。`skills-add` だけに SIGTERM / SIGHUP が届いたときは、実行中の skills CLI が終わるのを待ってから戻す。原因を直して同じコマンドを再実行する
 
 完了基準: スクリプトが exit 0 で終了し、`skills.lock.json` に新規スキルが追記されていること。追記前に、取得元（source・sourceUrl）、解決済み `skillPath`、インストールされた SKILL.md が期待したスキルであるかを検証し、検証に失敗した場合は lock への登録と成功報告を行わないこと。
 

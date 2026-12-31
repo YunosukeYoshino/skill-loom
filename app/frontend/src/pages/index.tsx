@@ -11,7 +11,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
 import {
   apiErrorMessage,
@@ -41,7 +41,9 @@ import {
   ExternalImportForm,
   SearchField,
   SkillLink,
+  SkillStatePill,
   filterSelection,
+  skillStateLabel,
   useLoomFilter,
 } from "@/components/lists";
 import {
@@ -52,6 +54,11 @@ import {
   writeSourcesList,
 } from "./external-source-model";
 import { githubRepoUrl } from "./github-repo-url";
+import {
+  ImportedNotice,
+  InstallFailure,
+  useExternalInstall,
+} from "./external-install";
 import { DialogFrame, useConfirm } from "@/components/dialog";
 
 import { useT, useUiSettings } from "@/settings/react";
@@ -74,54 +81,6 @@ import {
   WorkbenchShell,
   pendingLabel,
 } from "@/components/ui";
-
-function InstallFailure({
-  error,
-  source,
-  skills,
-}: {
-  error: unknown;
-  source: string;
-  skills: string[];
-}) {
-  const t = useT();
-  const { settings } = useUiSettings();
-  const message = errMessage(t, error);
-  if (!message) return null;
-  const ja = settings.locale === "ja";
-  return (
-    <section
-      role="alert"
-      className="mb-3 rounded-[var(--radius-md)] border border-[var(--color-warn)] bg-[var(--color-warn-soft)] p-3 text-sm"
-    >
-      <p className="m-0 whitespace-pre-wrap break-words">{message}</p>
-      <p className="my-2">
-        {ja
-          ? "選択したスキルを閲覧して Fork できます。エラー文は詳細画面の Codex 入力欄に引き継がれます。"
-          : "Inspect a selected skill and fork it. The error is carried into the detail page’s Codex prompt."}
-      </p>
-      <ul className="m-0 list-none space-y-1 p-0">
-        {skills.map((name) => (
-          <li key={name}>
-            <Link
-              to="/skills/$name"
-              params={{ name }}
-              search={{
-                source,
-                skillPath: undefined,
-                draft: undefined,
-                prompt: message,
-              }}
-              className="inline-flex min-h-10 items-center break-all text-[var(--color-accent)] underline underline-offset-4"
-            >
-              {name} · {ja ? "閲覧して Fork" : "Inspect and fork"}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function useOgp(source: string, enabled = true) {
   return useQuery({
@@ -1470,6 +1429,31 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
   );
 }
 
+const previewBackLinkClass =
+  "inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]";
+
+function PreviewBackLink({ deck }: { deck: string }) {
+  const t = useT();
+  return deck ? (
+    <Link
+      to="/project-decks/$deckName"
+      params={{ deckName: deck }}
+      search={{ catalog: true }}
+      className={previewBackLinkClass}
+    >
+      {t("preview.backToCatalog")}
+    </Link>
+  ) : (
+    <Link
+      to="/global"
+      search={{ catalog: true }}
+      className={previewBackLinkClass}
+    >
+      {t("global.backToGlobal")}
+    </Link>
+  );
+}
+
 export function ExternalPreviewPage({
   source,
   deck,
@@ -1491,27 +1475,11 @@ export function ExternalPreviewPage({
       | undefined,
   });
 
-  const install = useMutation({
-    mutationFn: ({
-      skills,
-      replace,
-    }: {
-      skills: string[];
-      replace?: string[];
-    }) => api.installExternal(source, skills, deck, replace),
-    onSuccess: (data) => {
-      if (deck) {
-        qc.setQueryData(["project-deck", deck, true], data);
-        navigate({
-          to: "/project-decks/$deckName",
-          params: { deckName: deck },
-          search: { catalog: true },
-        });
-      } else {
-        qc.setQueryData(["global", true], data);
-        navigate({ to: "/global", search: { catalog: true } });
-      }
-    },
+  const install = useExternalInstall({
+    source,
+    deck,
+    history: "push",
+    preview: q.data,
   });
 
   const addDeck = useMutation({
@@ -1524,6 +1492,7 @@ export function ExternalPreviewPage({
         search: { catalog: true },
       });
     },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
 
   if (!source)
@@ -1533,7 +1502,7 @@ export function ExternalPreviewPage({
       </WorkbenchShell>
     );
   if (q.isPending) return <PageLoading variant="list" />;
-  if (q.isError) {
+  if (!q.data) {
     return (
       <PageError
         current={deck ? `project:${deck}` : "external-sources"}
@@ -1556,33 +1525,12 @@ export function ExternalPreviewPage({
       <Message
         text={renderApiMessage(t, data.message) || errMessage(t, addDeck.error)}
       />
-      <InstallFailure
-        error={install.error}
-        source={source}
-        skills={install.variables?.skills ?? []}
-      />
+      <InstallFailure install={install} source={source} />
       <ActionStatus
         text={previewBusy ? t("status.addingSelected") : undefined}
       />
       <div className="mb-3 flex flex-wrap gap-2">
-        {deck ? (
-          <Link
-            to="/project-decks/$deckName"
-            params={{ deckName: deck }}
-            search={{ catalog: true }}
-            className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-          >
-            {t("preview.backToCatalog")}
-          </Link>
-        ) : (
-          <Link
-            to="/global"
-            search={{ catalog: true }}
-            className="inline-flex min-h-10 items-center rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[var(--surface)] px-2.5 py-1.5 text-sm transition-[background,border-color] duration-100 ease-out hover:border-[var(--color-rule-strong)] hover:bg-[var(--color-paper-2)]"
-          >
-            {t("global.backToGlobal")}
-          </Link>
-        )}
+        <PreviewBackLink deck={deck} />
       </div>
       <ReplacementPanel
         rows={data.replaceable}
@@ -1625,7 +1573,6 @@ function SelectableSkills({
   rows,
   actions,
   busy,
-  presetChecked = false,
   source,
   prompt,
 }: {
@@ -1636,7 +1583,6 @@ function SelectableSkills({
     onClick: (skills: string[]) => void;
   }[];
   busy?: boolean;
-  presetChecked?: boolean;
   source?: string;
   prompt?: string;
 }) {
@@ -1644,11 +1590,9 @@ function SelectableSkills({
   const [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useLoomFilter();
 
-  useEffect(() => {
-    setSelected(
-      presetChecked ? rows.filter((r) => r.checked).map((r) => r.name) : []
-    );
-  }, [rows, presetChecked]);
+  const submittable = rows
+    .map((row) => row.name)
+    .filter((name) => selected.includes(name));
 
   const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => selected.includes(name));
@@ -1680,8 +1624,8 @@ function SelectableSkills({
           <Button
             key={action.label}
             variant={action.primary ? "primary" : "secondary"}
-            disabled={busy || selected.length === 0}
-            onClick={() => action.onClick(selected)}
+            disabled={busy || submittable.length === 0}
+            onClick={() => action.onClick(submittable)}
           >
             {pendingLabel(!!busy, action.label, t("common.processing"))}
           </Button>
@@ -1714,6 +1658,13 @@ function SelectableSkills({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <SkillLink name={row.name} source={source} prompt={prompt} />
+                  {row.state === "missing" ? null : (
+                    <SkillStatePill state={row.state}>
+                      {t("preview.installed", {
+                        state: skillStateLabel(t, row.state),
+                      })}
+                    </SkillStatePill>
+                  )}
                 </div>
                 <p className="m-0 mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)] [text-wrap:pretty]">
                   {row.description}
@@ -2680,7 +2631,7 @@ export function ExternalSourceDetailPage({ source }: { source: string }) {
   // このページの update / remove / install / apply のどれかが走っている間は操作を止める。
   const detailBusy = useIsMutating() > 0;
   if (q.isPending) return <PageLoading variant="detail" />;
-  if (q.isError)
+  if (!q.data)
     return (
       <PageError
         current="external-sources"
@@ -2750,15 +2701,10 @@ function useExternalSourceActions(
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
   });
-  const install = useMutation({
-    mutationFn: ({
-      skills,
-      replace,
-    }: {
-      skills: string[];
-      replace?: string[];
-    }) => api.installExternal(source, skills, "", replace),
-    onSuccess: () => refetch(),
+  const install = useExternalInstall({
+    source,
+    deck: "",
+    history: "replace",
   });
   return { updateOne, updateAll, remove, removeSource, install };
 }
@@ -2810,6 +2756,9 @@ function ExternalSourceDetailView({
   detailBusy: boolean;
 }) {
   const t = useT();
+  const imported = useLocation({
+    select: (location) => location.state.externalImport,
+  });
   return (
     <WorkbenchShell
       title={data.source}
@@ -2818,6 +2767,9 @@ function ExternalSourceDetailView({
       screen="sources"
       decks={data.decks}
     >
+      {imported ? (
+        <ImportedNotice imported={imported} installed={data.installed} />
+      ) : null}
       <ExternalSourceDetailStatus
         data={data}
         source={source}
@@ -2865,6 +2817,7 @@ function ExternalSourceDetailView({
           <InstalledExternalCard
             key={skill.name}
             skill={skill}
+            justImported={!!imported?.added.includes(skill.name)}
             source={source}
             detailBusy={detailBusy}
             actions={actions}
@@ -2936,11 +2889,7 @@ function ExternalSourceDetailStatus({
   return (
     <>
       <Message text={message} />
-      <InstallFailure
-        error={install.error}
-        source={source}
-        skills={install.variables?.skills ?? []}
-      />
+      <InstallFailure install={install} source={source} />
       <ActionStatus text={activity && t(activity)} />
     </>
   );
@@ -2991,12 +2940,14 @@ function ExternalGlobalToggle({
 
 function InstalledExternalCard({
   skill,
+  justImported,
   source,
   detailBusy,
   actions,
   onGlobal,
 }: {
   skill: InstalledExternal;
+  justImported: boolean;
   source: string;
   detailBusy: boolean;
   actions: ExternalSourceActions;
@@ -3021,6 +2972,11 @@ function InstalledExternalCard({
         <h2 className="m-0 text-base font-semibold">
           <SkillLink name={skill.name} source={source} />
         </h2>
+        {justImported ? (
+          <SkillStatePill state="installed">
+            {t("install.justImported")}
+          </SkillStatePill>
+        ) : null}
       </div>
       <p className="m-0 mb-2 text-sm text-[var(--color-ink-2)]">
         {skill.description}

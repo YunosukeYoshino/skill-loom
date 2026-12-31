@@ -1620,9 +1620,9 @@ app.post("/api/external/install", inspectDeployments, async (c) => {
       replacedMessages = [
         notice("api.replaced", { names: sortNames(replaced).join(", ") }),
       ];
-      if (warning)
-        replacedMessages.push(notice("api.diagnostic", { detail: warning }));
     }
+    if (warning)
+      replacedMessages.push(notice("api.diagnostic", { detail: warning }));
   } catch (error) {
     return errorResponse(
       notice("api.importFailed", { detail: errorText(error) }),

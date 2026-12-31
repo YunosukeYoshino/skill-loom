@@ -72,6 +72,18 @@ describe("project deck", () => {
     ).toContain("alpha");
   });
 
+  test("states that the install commands cover the whole deck", async ({
+    app,
+    screen,
+  }) => {
+    await app.open("/project-decks/web");
+    await expect(screen.getByText("Entire deck (1 skill)")).toBeVisible();
+
+    await screen.getByRole("button", "Clear all").tap();
+    await expect(screen.getByRole("checkbox", "alpha")).not.toBeChecked();
+    await expect(screen.getByText("Entire deck (1 skill)")).toBeVisible();
+  });
+
   test("opens a deck from the Projects sidebar", async ({ app, screen }) => {
     await app.open("/projects");
     await screen

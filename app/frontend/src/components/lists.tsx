@@ -130,12 +130,28 @@ export function filterSelection<
   };
 }
 
-function skillStateLabel(t: Translator, state: string) {
+export function skillStateLabel(t: Translator, state: string) {
   if (state === "active" || state === "off" || state === "archive")
     return t(`tristate.${state}`);
   if (state === "draft") return t("workspace.kind.draft");
   if (state === "missing") return t("project.state.missing");
   return state;
+}
+
+export function SkillStatePill({
+  state,
+  children,
+}: {
+  state: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${pillClass[state] || ""}`}
+    >
+      {children}
+    </span>
+  );
 }
 
 export function SearchField({
@@ -260,11 +276,9 @@ export function CheckboxList({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <SkillLink name={row.name} source={source} prompt={prompt} />
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${pillClass[row.state] || ""}`}
-                  >
+                  <SkillStatePill state={row.state}>
                     {skillStateLabel(t, row.state)}
-                  </span>
+                  </SkillStatePill>
                 </div>
                 <p className="m-0 mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)] [text-wrap:pretty]">
                   {row.description}

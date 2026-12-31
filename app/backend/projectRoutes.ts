@@ -1,5 +1,9 @@
 import { Hono } from "hono";
-import { AlreadyExistsError, ValueError } from "./domain/errors";
+import {
+  AlreadyExistsError,
+  UnapprovedRemovalError,
+  ValueError,
+} from "./domain/errors";
 import { listProjectDecks } from "./domain/decks";
 import { loadLock, trackedSkills } from "./domain/inventory";
 import {
@@ -14,10 +18,23 @@ import {
 } from "./domain/projects";
 import { pickProjectFolder } from "./infrastructure/project-folder-picker";
 
+function approvedRemovals(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every((name): name is string => typeof name === "string")
+  )
+    throw new ValueError("approvedRemovals must be a list of skill names");
+  return value;
+}
+
 export function createProjectRoutes(pickFolder = pickProjectFolder) {
   const app = new Hono();
   app.onError((error, c) => {
-    if (error instanceof AlreadyExistsError)
+    if (
+      error instanceof AlreadyExistsError ||
+      error instanceof UnapprovedRemovalError
+    )
       return c.json({ message: error.message }, 409);
     if (error instanceof ValueError)
       return c.json({ message: error.message }, 400);
@@ -78,6 +95,7 @@ export function createProjectRoutes(pickFolder = pickProjectFolder) {
         force: body.force === true,
         dryRun: body.dryRun === true,
         revision: typeof body.revision === "string" ? body.revision : undefined,
+        approvedRemovals: approvedRemovals(body.approvedRemovals),
       })
     );
   });

@@ -354,6 +354,133 @@ describe("置き換えの失敗", () => {
   });
 });
 
+describe("同じ取得元の導入済みの再取り込みの失敗", () => {
+  beforeEach(() => {
+    register({ alpha: fromSource("new/repo"), beta: fromSource("new/repo") });
+    placeSkill("active", "alpha");
+    placeSkill("archive", "beta");
+    linkByUser("alpha");
+    linkByUser("beta");
+  });
+
+  function expectUntouched(): void {
+    expect(linksOf("alpha")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+    expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
+    expect(readFileSync(at("archive/beta/SKILL.md"), "utf8")).toBe("old beta");
+    expect(existsSync(at("active/beta"))).toBe(false);
+  }
+
+  for (const [label, script] of Object.entries(FAILURES)) {
+    test(`${label}: Active と Archive のリンクは元のリンク先のまま`, async () => {
+      stubInstaller(script.replace("exit 0", "exit 3"));
+
+      await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+
+      expectUntouched();
+    });
+  }
+
+  test("前からリンクが無ければ、新しく張らない", async () => {
+    for (const agent of AGENTS) rmSync(at(agent, "alpha"));
+    stubInstaller("put alpha; relink alpha; exit 1");
+
+    await expect(importSkills(["alpha"])).rejects.toThrow();
+
+    expect(linksOf("alpha")).toEqual(["none", "none"]);
+  });
+
+  test("導入の途中で落ちても、起動時の復旧でリンクが元のリンク先に戻る", () => {
+    setAsideForReplacement([], ["alpha", "beta"]);
+    placeSkill("active", "beta");
+    for (const name of ["alpha", "beta"])
+      for (const agent of AGENTS) {
+        rmSync(at(agent, name));
+        symlinkSync(join("../active", name), at(agent, name));
+      }
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expectUntouched();
+  });
+
+  test("リンクを 1 つ戻せなくても、残りを戻し、元のエラーに警告を足す", async () => {
+    stubInstaller(COPY_ALPHA_RELINK_BETA);
+    failTrashOf(at("claude/alpha"));
+
+    const failure = await importSkills(["alpha", "beta"]).catch(String);
+
+    expect(failure).toContain("returned non-zero exit status 7");
+    expect(failure).toContain(at("claude/alpha"));
+    expect(linksOf("alpha")).toEqual(["not a link", at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+
+  test("途中で止まったとき、本体を戻し終えた行のリンクは既に戻っていて、起動時の復旧は張り直しを変えない", async () => {
+    stubInstaller(FAILURES["CLI がリンクを張り替えた後に失敗"]);
+    setEnv(
+      "MY_SKILLS_TRASH_BIN",
+      writeScript(
+        "trash-stops-at-beta",
+        `if [ "$1" = '${at("active/beta")}' ]; then
+  cp '${at("archive")}'/.replace/*/journal.json '${at("seen.json")}'
+  readlink '${at("claude/alpha")}' > '${at("seen-link")}'
+  exit 1
+fi
+exec rm -rf -- "$@"`
+      )
+    );
+
+    await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+
+    const seen = JSON.parse(readFileSync(at("seen.json"), "utf8"));
+    expect(seen.kept[0]).toMatchObject({ name: "alpha", filesRestored: true });
+    expect(readFileSync(at("seen-link"), "utf8").trim()).toBe(at("mine/alpha"));
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+
+    rmSync(at("claude/alpha"));
+    symlinkSync(at("mine/beta"), at("claude/alpha"));
+    setEnv(
+      "MY_SKILLS_TRASH_BIN",
+      writeScript("trash-works", 'exec rm -rf -- "$@"')
+    );
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("alpha")).toEqual([at("mine/beta"), at("mine/alpha")]);
+    expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+    expect(existsSync(at("active/beta"))).toBe(false);
+  });
+
+  function editKept(edit: (row: { agentLinks?: unknown }) => void): string {
+    const { dir } = setAsideForReplacement([], ["alpha", "beta"]);
+    const path = join(dir, "journal.json");
+    const journal = JSON.parse(readFileSync(path, "utf8"));
+    journal.kept.forEach(edit);
+    writeFileSync(path, JSON.stringify(journal));
+    return dir;
+  }
+
+  test("リンクの記録が無い古い journal は、Active に標準のリンクを張り、Archive のリンクを外す", () => {
+    editKept((row) => delete row.agentLinks);
+    for (const agent of AGENTS) rmSync(at(agent, "alpha"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
+    expect(linksOf("beta")).toEqual(["none", "none"]);
+  });
+
+  test("リンクの記録が壊れた journal は復旧せず警告だけ返す", () => {
+    const dir = editKept((row) => {
+      row.agentLinks = { claude: 1, gemini: null };
+    });
+
+    expect(recoverPendingReplacements()).toContain(dir);
+
+    expect(existsSync(dir)).toBe(true);
+  });
+});
+
 describe("展開名で登録した skill の取り込み", () => {
   beforeEach(() => {
     register({ "my-guide": fromSource("new/repo", "guide") });
