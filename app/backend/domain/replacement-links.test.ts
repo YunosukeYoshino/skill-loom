@@ -479,7 +479,8 @@ describe("置き換えの失敗", () => {
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     for (const row of journal.rows) delete row.agentLinks;
-    delete journal.stashTracksRestore;
+    delete journal.startedAt;
+    rmSync(join(dir, "steps"), { recursive: true });
     writeFileSync(path, JSON.stringify(journal));
     renameSync(at("active"), at("active-away"));
     expect(recoverPendingReplacements()).toContain("次回起動時に再開");
@@ -494,10 +495,9 @@ describe("置き換えの失敗", () => {
   test("実体を戻した直後に落ちた古い版の journal でも、記録したリンクを戻す", () => {
     const { dir } = setAsideForReplacement(["alpha"]);
     const path = join(dir, "journal.json");
-    const { stashTracksRestore: _, ...old } = JSON.parse(
-      readFileSync(path, "utf8")
-    );
+    const { startedAt: _, ...old } = JSON.parse(readFileSync(path, "utf8"));
     writeFileSync(path, JSON.stringify(old));
+    rmSync(join(dir, "steps"), { recursive: true });
     renameSync(join(dir, "alpha"), at("active/alpha"));
 
     expect(recoverPendingReplacements()).toBe("");
@@ -510,7 +510,8 @@ describe("置き換えの失敗", () => {
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     for (const row of journal.rows) delete row.agentLinks;
-    delete journal.stashTracksRestore;
+    delete journal.startedAt;
+    rmSync(join(dir, "steps"), { recursive: true });
     writeFileSync(path, JSON.stringify(journal));
 
     expect(recoverPendingReplacements()).toBe("");
@@ -649,7 +650,8 @@ exec rm -rf -- "$@"`
     const path = join(dir, "journal.json");
     const journal = JSON.parse(readFileSync(path, "utf8"));
     journal.kept.forEach(edit);
-    delete journal.stashTracksRestore;
+    delete journal.startedAt;
+    rmSync(join(dir, "steps"), { recursive: true });
     writeFileSync(path, JSON.stringify(journal));
     return dir;
   }

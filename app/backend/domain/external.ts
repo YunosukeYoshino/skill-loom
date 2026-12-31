@@ -1047,7 +1047,8 @@ export function retargetExternalEntries(
 }
 
 /**
- * install 済みの外部 skill を管理対象として lock に載せ、[新しい lock, ignore 解除数] を返す。
+ * install 済みの外部 skill を管理対象として lock に載せ、新しい lock を返す。
+ * ignore の解除は、取り込みを確定してから呼び出し側が行う。
  *
  * skills CLI 側の lock に実際の取得元が残っているので、そちらを優先して写す。
  * 手元に無ければ source から組み立てた既定値へ倒す。
@@ -1056,7 +1057,7 @@ export function registerInstalledExternalSelection(
   source: string,
   selected: Set<string>,
   selection?: ResolvedExternalCandidate[]
-): [Lock, number] {
+): Lock {
   // fallow-ignore-next-line code-duplication
   for (const name of selected) assertValidExternalSkillName(name);
   const ownerRepo = normalizeGithubSource(source);
@@ -1076,13 +1077,11 @@ export function registerInstalledExternalSelection(
         path: external[name]?.skillPath,
       }))
     );
-  const ignored = new Set<string>();
 
   for (const row of resolved) {
     const deployName = row.deployName;
     const upstreamName = row.upstreamName;
     if (deployName in custom) continue;
-    ignored.add(deployName);
 
     const existingMeta = external[deployName];
     const globalMeta =
@@ -1105,10 +1104,7 @@ export function registerInstalledExternalSelection(
     };
   }
   saveLock(lock);
-  const removedIgnored = removeIgnoredSkills(
-    ignored.size > 0 ? ignored : selected
-  );
-  return [loadLock(), removedIgnored];
+  return loadLock();
 }
 
 /** project deck の JSON を名前順に読む。deck ディレクトリが無ければ空。 */

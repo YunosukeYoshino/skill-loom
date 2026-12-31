@@ -97,6 +97,7 @@ import {
 import {
   installExternalSelection,
   recoverPendingReplacements,
+  resolveImport,
 } from "./domain/replacement";
 import {
   computeTristateApplyDelta,
@@ -1592,14 +1593,8 @@ app.post("/api/external/install", inspectDeployments, async (c) => {
   let retiredCustomDirs: string[] = [];
   try {
     const candidates = externalSkillCandidates(ownerRepo);
+    const resolved = resolveImport(ownerRepo, selected, candidates, replace);
     const lock = loadLock();
-    const resolved = resolveSelectedExternalSkills(
-      lock,
-      ownerRepo,
-      selected,
-      candidates,
-      replace
-    );
     deploySelected = new Set(resolved.map((row) => row.deployName));
     retiredCustomDirs = resolved.flatMap((row) => {
       const path = row.replaces?.custom

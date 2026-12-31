@@ -5,7 +5,7 @@
  * fixture で作り、その前後で退避側が正しく片付く（または元に戻る）かだけを見る。
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, spyOn } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -526,6 +526,32 @@ describe("installExternalSelection", () => {
     expect(lock.external.alpha.source).toBe("old/repo");
     expect(body("active", "beta")).toBeNull();
   });
+
+  test("取り込んだ skill を ignore から外し、その件数を返す", async () => {
+    writeFileSync(dir("add-stub"), "#!/bin/sh\n");
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+    writeFileSync(
+      dir("ignore.json"),
+      JSON.stringify({ ignore: ["alpha", "beta", "other"] })
+    );
+    place("active", "alpha", "old alpha");
+    const selection = resolveSelectedExternalSkills(
+      loadLock(),
+      "old/repo",
+      new Set(["alpha", "beta"]),
+      ["alpha", "beta"].map((name) => ({ name, path: `${name}/SKILL.md` }))
+    );
+
+    place("active", "beta", "old beta");
+    expect(await installExternalSelection("old/repo", selection)).toEqual([
+      2,
+      "",
+    ]);
+
+    expect(readJsonFile(dir("ignore.json")).ignore).toEqual(["other"]);
+  });
 });
 
 describe("installExternalSelection の失敗", () => {
@@ -829,9 +855,10 @@ exit 1`);
     const before = installedState();
     const handle = setAsideForReplacement([], ["beta"]);
     const path = join(handle.dir, "journal.json");
-    const { stashTracksRestore: _, ...old } = readJsonFile(path);
+    const { startedAt: _, ...old } = readJsonFile(path);
     writeFileSync(path, JSON.stringify(old));
-    rmSync(join(handle.dir, ".kept"), { recursive: true });
+    rmSync(join(handle.dir, "steps"), { recursive: true });
+    rmSync(join(handle.dir, ".kept"), { recursive: true, force: true });
     place("active", "beta", "half beta");
 
     expect(recoverPendingReplacements()).toBe("");
@@ -841,7 +868,7 @@ exit 1`);
 
   test("Off の印を消せなくても、後から有効化した skill を起動時に捨てない", () => {
     const handle = setAsideForReplacement([], ["beta"]);
-    const marks = join(handle.dir, ".kept", "off");
+    const marks = join(handle.dir, "steps", "beta");
     chmodSync(marks, 0o555);
     failTrashOf("*/.replace/*");
     const warning = rollbackReplacement(handle);
@@ -849,7 +876,7 @@ exit 1`);
     failTrashOf("nothing");
     place("active", "beta", "installed later");
 
-    expect(warning).toContain("EACCES");
+    expect(warning).toContain("trash failed");
     expect(recoverPendingReplacements()).toBe("");
 
     expect(body("active", "beta")).toBe("installed later");
@@ -900,17 +927,17 @@ exit 1`);
     expect(readJsonFile(dir("cli-lock.json"))).toEqual(JSON.parse(CLI_LOCK));
   });
 
-  test("commit を保存できず退避所も捨てられなければ、Archive の置き換えは起動時にそのまま元へ戻る", async () => {
+  test("確定を保存できなければ、失敗として返して Archive の置き換えをその場で元へ戻す", async () => {
     place("archive", "beta", "old beta");
     const before = installedState();
     stubInstaller(`put beta 'new beta'
-for stash in '${dir("archive", ".replace")}'/r-*; do mkdir "$stash/journal.json.tmp"; done`);
-    failTrashOf("*/.replace/*");
+for stash in '${dir("archive", ".replace")}'/r-*; do rm "$stash/commit.json"; done`);
 
-    const [, warning] = await importFrom("new/repo", ["beta"], ["beta"]);
+    await expect(importFrom("new/repo", ["beta"], ["beta"])).rejects.toThrow(
+      "ENOENT"
+    );
 
-    expect(warning).toContain("次回起動時に取り込み前へ巻き戻し");
-    failTrashOf("nothing");
+    expect(installedState()).toEqual(before);
     expect(recoverPendingReplacements()).toBe("");
     expect(installedState()).toEqual(before);
   });
@@ -1040,5 +1067,195 @@ for stash in '${dir("archive", ".replace")}'/r-*; do mkdir "$stash/journal.json.
     expect(external.alpha).toEqual(JSON.parse(LOCK).external.alpha);
     expect(external.gamma.source).toBe("old/repo");
     expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+});
+
+describe("片付けが残った後の復旧", () => {
+  const external = () => readJsonFile(dir("skills.lock.json")).external;
+  const cliRegistered = () => readJsonFile(dir("cli-lock.json")).skills;
+
+  function editLock(edit: (lock: ReturnType<typeof loadLock>) => void): void {
+    const lock = loadLock();
+    edit(lock);
+    writeFileSync(dir("skills.lock.json"), JSON.stringify(lock));
+  }
+
+  /** CLI の lock だけを、保存できない場所に置き換えられるようにする。 */
+  function useSeparateCliLock(): void {
+    mkdirSync(dir("cli"));
+    writeFileSync(dir("cli", "lock.json"), CLI_LOCK);
+    setEnv("MY_SKILLS_GLOBAL_LOCK_FILE", dir("cli", "lock.json"));
+  }
+
+  function whileReadOnly<T>(path: string, run: () => T): T {
+    chmodSync(path, 0o555);
+    try {
+      return run();
+    } finally {
+      chmodSync(path, 0o755);
+    }
+  }
+
+  test("失敗の後に同じ名前を Custom として登録していれば、古い登録を戻さない", () => {
+    place("active", "alpha", "old alpha");
+    const handle = setAsideForReplacement(["alpha"]);
+    writeFileSync(dir("cli-lock.json"), '{"version":1,"skills":{}}');
+    whileReadOnly(sandbox, () => rollbackReplacement(handle));
+    editLock((lock) => {
+      lock.custom = {
+        repo: "me/catalog",
+        skills: { alpha: { category: "x", repoPath: "skills/alpha" } },
+      };
+    });
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(external().alpha).toBeUndefined();
+    expect(cliRegistered()).toEqual({});
+  });
+
+  test("CLI の登録だけが残った後に登録を外していれば、CLI の登録も戻さない", () => {
+    useSeparateCliLock();
+    place("active", "alpha", "old alpha");
+    const handle = setAsideForReplacement(["alpha"]);
+    writeFileSync(dir("cli", "lock.json"), '{"version":1,"skills":{}}');
+    whileReadOnly(dir("cli"), () => rollbackReplacement(handle));
+    expect(external().alpha.source).toBe("old/repo");
+    editLock((lock) => delete lock.external?.alpha);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(readJsonFile(dir("cli", "lock.json")).skills).toEqual({});
+  });
+
+  test("Archive へ移した後に利用者が有効化していれば、CLI の登録を外さない", () => {
+    useSeparateCliLock();
+    place("archive", "alpha", "old alpha");
+    const handle = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "new alpha");
+    commitReplacement(handle);
+    expect(whileReadOnly(dir("cli"), () => finishReplacement(handle))).not.toBe(
+      ""
+    );
+    renameSync(dir("archive", "alpha"), dir("active", "alpha"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(readJsonFile(dir("cli", "lock.json")).skills.alpha).toBeDefined();
+  });
+
+  test("続けて 2 回落ちても、最初の取り込みの前の版に戻る", () => {
+    place("active", "alpha", "old alpha");
+    setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "first half");
+    setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "second half");
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("old alpha");
+    expect(external()).toEqual(JSON.parse(LOCK).external);
+  });
+
+  test("落ちた取り込みの後に成功した取り込みがあれば、その版のまま", () => {
+    place("active", "alpha", "old alpha");
+    setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "half alpha");
+    const succeeded = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "new alpha");
+    editLock((lock) => {
+      (lock.external ??= {}).alpha = {
+        source: "new/repo",
+        sourceUrl: "https://github.com/new/repo.git",
+        skillPath: "skills/alpha/SKILL.md",
+      };
+    });
+    commitReplacement(succeeded);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(external().alpha.source).toBe("new/repo");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
+  test("時計が戻っても、後から始めた取り込みを新しいものとして扱う", () => {
+    place("active", "alpha", "old alpha");
+    const first = setAsideForReplacement(["alpha"]);
+    const clock = spyOn(Date, "now").mockReturnValue(first.startedAt - 1000);
+    try {
+      expect(setAsideForReplacement([]).startedAt).toBeGreaterThan(
+        first.startedAt
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("成功した取り込みの後始末は、その後に失敗した取り込みの戻し残りを消さない", () => {
+    place("active", "alpha", "old alpha");
+    commitReplacement(setAsideForReplacement(["alpha"]));
+    place("active", "alpha", "new alpha");
+    const failed = setAsideForReplacement(["alpha"]);
+    mkdirSync(dir("active", "alpha"));
+    whileReadOnly(dir("active"), () => recoverPendingReplacements());
+    expect(existsSync(failed.dir)).toBe(true);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("new alpha");
+  });
+
+  test("戻し残りがある名前を新しく入れ直せば、起動時に古い版へ戻さない", async () => {
+    place("active", "alpha", "old alpha");
+    setAsideForReplacement(["alpha"]);
+    writeFileSync(
+      dir("add-stub"),
+      `#!/bin/sh\nmkdir '${dir("active", "alpha")}'\necho reinstalled > '${dir("active", "alpha", "SKILL.md")}'\n`
+    );
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+    const candidate = { name: "alpha", path: "skills/alpha/SKILL.md" };
+    await installExternalSelection("new/repo", [
+      { candidate, upstreamName: "alpha", deployName: "alpha" },
+    ]);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("reinstalled\n");
+    expect(external().alpha.source).toBe("new/repo");
+  });
+
+  test("準備の途中で落ちた退避所は、起動時に捨てる", () => {
+    mkdirSync(dir("archive", ".replace", ".preparing-x"), { recursive: true });
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
+  test("古い版が戻し終えた行は、その後に変わった登録とリンクを変えない", () => {
+    place("active", "alpha", "old alpha");
+    const handle = setAsideForReplacement(["alpha"]);
+    const path = join(handle.dir, "journal.json");
+    const { startedAt: _, ...old } = readJsonFile(path);
+    old.rows[0].restored = true;
+    writeFileSync(path, JSON.stringify(old));
+    rmSync(join(handle.dir, "steps"), { recursive: true });
+    rmSync(join(handle.dir, "alpha"), { recursive: true });
+    editLock((lock) => {
+      (lock.external ??= {}).alpha = {
+        source: "later/repo",
+        sourceUrl: "https://github.com/later/repo.git",
+        skillPath: "skills/alpha/SKILL.md",
+      };
+    });
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(external().alpha.source).toBe("later/repo");
+    expect(linked("alpha")).toBe(false);
   });
 });

@@ -30,7 +30,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { stripVTControlCharacters } from "node:util";
+import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 import {
   activeDir,
   archiveDir,
@@ -109,12 +109,12 @@ function agentSkillDirs(): string[] {
   return Object.values(AGENT_SKILL_DIRS).map((dir) => dir());
 }
 
-type AgentName = keyof typeof AGENT_SKILL_DIRS;
+export type AgentName = keyof typeof AGENT_SKILL_DIRS;
 
 /** ある名前のリンクが、エージェントごとに指していた先。リンクでなければ null。 */
 export type AgentLinks = Record<AgentName, string | null>;
 
-const AGENT_NAMES = Object.keys(AGENT_SKILL_DIRS) as AgentName[];
+export const AGENT_NAMES = Object.keys(AGENT_SKILL_DIRS) as AgentName[];
 
 export function isAgentLinks(value: unknown): value is AgentLinks {
   if (!value || typeof value !== "object") return false;
@@ -141,26 +141,37 @@ export type LinkOverwrite = "anything" | "app-links";
  * 控えたリンクへ戻す。控えたときに無かったリンクは外す。
  * 戻せないリンクがあっても残りを続け、戻せなかった分を警告文で返す。
  */
-export function restoreAgentLinks(
-  name: string,
-  links: AgentLinks,
-  overwrite: LinkOverwrite = "anything"
-): string {
-  return AGENT_NAMES.map((agent) => {
-    const link = join(AGENT_SKILL_DIRS[agent](), name);
-    try {
-      if (overwrite === "app-links" && belongsToUser(link, name)) {
-        if (isSymlink(link) || links[agent] === null) return "";
-        throw new Error("リンクの場所に実体があります");
-      }
-      restoreLink(link, links[agent]);
-      return "";
-    } catch (error) {
-      return `エージェントのリンクを元に戻せませんでした（元のリンク先: ${links[agent] ?? "なし"}）: ${link}（${errorMessage(error)}）`;
-    }
-  })
+export function restoreAgentLinks(name: string, links: AgentLinks): string {
+  return AGENT_NAMES.map(
+    (agent) => restoreAgentLink(agent, name, links[agent], "anything").warning
+  )
     .filter(Boolean)
     .join("\n");
+}
+
+/** `settled` は、戻し終えたか利用者に任せたので、もう試さなくてよいことを表す。 */
+export function restoreAgentLink(
+  agent: AgentName,
+  name: string,
+  target: string | null,
+  overwrite: LinkOverwrite
+): { settled: boolean; warning: string } {
+  const link = join(AGENT_SKILL_DIRS[agent](), name);
+  const failure = (reason: string) =>
+    `エージェントのリンクを元に戻せませんでした（元のリンク先: ${target ?? "なし"}）: ${link}（${reason}）`;
+  try {
+    if (overwrite === "app-links" && belongsToUser(link, name)) {
+      const expected = isSymlink(link) || target === null;
+      return {
+        settled: true,
+        warning: expected ? "" : failure("リンクの場所に実体があります"),
+      };
+    }
+    restoreLink(link, target);
+    return { settled: true, warning: "" };
+  } catch (error) {
+    return { settled: false, warning: failure(errorMessage(error)) };
+  }
 }
 
 function belongsToUser(link: string, name: string): boolean {
@@ -317,11 +328,12 @@ export function setCliLockEntries(
 ): string {
   if (Object.keys(entries).length === 0) return "";
   return editCliLock((current) => {
+    const before = { ...current };
     for (const [name, entry] of Object.entries(entries)) {
       if (entry === null) delete current[name];
       else current[name] = entry;
     }
-    return true;
+    return !isDeepStrictEqual(current, before);
   });
 }
 
@@ -760,15 +772,16 @@ function moveActiveToArchive(names: Set<string>): void {
   }
 }
 
-/**
- * install したばかりの skill を archive へ送る。applyDeck の extra と同じく、
- * symlink を外し、CLI lock のエントリを預かってから落とす。戻り値は警告文。
- */
-export function archiveInstalledSkills(names: Set<string>): string {
-  unlinkAgentSkillDirsMany(names);
-  moveActiveToArchive(names);
-  stashCliLockEntries(names);
-  return deregisterFromCliLock(names);
+/** install したばかりの skill を、リンクを外して archive へ送る。 */
+export function moveInstalledToArchive(name: string): void {
+  unlinkAgentSkillDirs(name);
+  moveActiveToArchive(new Set([name]));
+}
+
+/** archive へ送った skill の CLI lock のエントリを、預かってから落とす。戻り値は警告文。 */
+export function setAsideCliRegistration(name: string): string {
+  stashCliLockEntries(new Set([name]));
+  return deregisterFromCliLock(new Set([name]));
 }
 
 /**
