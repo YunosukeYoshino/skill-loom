@@ -617,6 +617,51 @@ describe("展開名で登録した skill の取り込み", () => {
     });
   }
 
+  const IMPORT_GUIDE = `import { installExternalSelection } from ${JSON.stringify(join(import.meta.dir, "replacement.ts"))};
+await installExternalSelection("new/repo", [{
+  candidate: { name: "guide", path: "skills/guide/SKILL.md" },
+  upstreamName: "guide",
+  deployName: "my-guide",
+}]);`;
+
+  async function killDuringImport(): Promise<void> {
+    setEnv(
+      "MY_SKILLS_ADD_BIN",
+      writeScript(
+        "cli-kills-app",
+        `for agent in claude gemini; do rm -f '${sandbox}'/$agent/guide; ln -s ../active/guide '${sandbox}'/$agent/guide; done
+kill -9 $PPID`
+      )
+    );
+    writeFileSync(at("import.ts"), IMPORT_GUIDE);
+    const app = Bun.spawn([process.execPath, at("import.ts")], {
+      env: process.env,
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await app.exited;
+    expect(app.signalCode).toBe("SIGKILL");
+  }
+
+  test("導入の途中で強制終了しても、起動時の復旧で両方の名前のリンクが戻る", async () => {
+    await killDuringImport();
+    expect(linksOf("guide")).toEqual(["../active/guide", "../active/guide"]);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("guide")).toEqual([at("mine/alpha"), at("mine/alpha")]);
+    expect(linksOf("my-guide")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+
+  test("強制終了の後に利用者が張り直した上流名のリンクを、起動時の復旧は変えない", async () => {
+    await killDuringImport();
+    relinkByUser("guide", at("mine/beta"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(linksOf("guide")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+
   for (const [result, exitCode] of [
     ["成功は成功のまま", 0],
     ["失敗は元のエラーに警告を足す", 7],

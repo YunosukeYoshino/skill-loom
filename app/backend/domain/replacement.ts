@@ -62,6 +62,7 @@ import {
   deregisterFromCliLock,
   discardDeployedSkill,
   isAgentLinks,
+  isAliasedExternal,
   linkAgentSkillDirs,
   movePath,
   readAgentLinks,
@@ -97,6 +98,8 @@ type ReplacedRow = LockRecord & {
 };
 
 type KeptRow = LockRecord & {
+  /** 展開名と違う上流名で入れ直す skill の、CLI が書き換える上流名のリンク。 */
+  upstream?: { name: string; agentLinks: AgentLinks };
   places: ReplacedState[];
 };
 
@@ -190,6 +193,16 @@ function lockRecordOf(
   return record;
 }
 
+function upstreamLinksOf(name: string, lock: Lock): Pick<KeptRow, "upstream"> {
+  const meta = lock.external?.[name];
+  if (!isAliasedExternal(name, meta)) return {};
+  const upstream = cliInstallDirName(meta.installSkill);
+  if (upstream === name) return {};
+  return {
+    upstream: { name: upstream, agentLinks: readAgentLinks(upstream) },
+  };
+}
+
 function replacedRowOf(
   lock: Lock,
   cliLock: Record<string, GlobalLockEntry>,
@@ -248,6 +261,7 @@ export function setAsideForReplacement(
   const rows = names.map((name) => replacedRowOf(lock, cliLock, name));
   const kept: KeptRow[] = keep.map((name) => ({
     ...lockRecordOf(lock, cliLock, name),
+    ...upstreamLinksOf(name, lock),
     places: PLACES.filter((place) => present(join(dirOf(place), name))),
   }));
 
@@ -395,7 +409,12 @@ function restoreLinks(
   overwrite: LinkOverwrite
 ): string {
   const { name, agentLinks } = row;
-  if (agentLinks) return restoreAgentLinks(name, agentLinks, overwrite);
+  const upstream = "places" in row ? row.upstream : undefined;
+  if (agentLinks)
+    return [{ name, agentLinks }, ...(upstream ? [upstream] : [])]
+      .map((link) => restoreAgentLinks(link.name, link.agentLinks, overwrite))
+      .filter(Boolean)
+      .join("\n");
   const active =
     "state" in row ? row.state === "active" : row.places.includes("active");
   if (active) linkAgentSkillDirs(name);
@@ -568,15 +587,27 @@ function isJournalAgentLinks(value: unknown): boolean {
   return value === undefined || isAgentLinks(value);
 }
 
+function isJournalUpstream(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object") return false;
+  const { name, agentLinks } = value as Record<string, unknown>;
+  return (
+    typeof name === "string" &&
+    isArgvSafeSkillName(name) &&
+    isAgentLinks(agentLinks)
+  );
+}
+
 function isValidKeptRow(row: unknown): row is KeptRow {
   if (!row || typeof row !== "object" || Array.isArray(row)) return false;
-  const { name, places, agentLinks } = row as Record<string, unknown>;
+  const { name, places, agentLinks, upstream } = row as Record<string, unknown>;
   return (
     typeof name === "string" &&
     isArgvSafeSkillName(name) &&
     Array.isArray(places) &&
     places.every((place) => PLACES.includes(place)) &&
-    isJournalAgentLinks(agentLinks)
+    isJournalAgentLinks(agentLinks) &&
+    isJournalUpstream(upstream)
   );
 }
 
