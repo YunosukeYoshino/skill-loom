@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withWarning } from "./errors";
 import { resolveSelectedExternalSkills } from "./external";
 import { loadLock } from "./inventory";
 import { ProjectionInstallError } from "./projection";
@@ -253,6 +254,57 @@ describe("新規の取り込みの失敗", () => {
     expect(readdirSync(at("active"))).toEqual([]);
     expect(cliRegistered()).toEqual({});
   });
+});
+
+describe("取り込みの後始末の失敗", () => {
+  const cases = {
+    新規: { replace: [] as string[], source: null },
+    置き換え: { replace: ["alpha", "beta"], source: "old/repo" },
+    再取り込み: { replace: [] as string[], source: "new/repo" },
+  };
+  for (const [label, { replace, source }] of Object.entries(cases)) {
+    test(`${label}: 実体とリンクの両方を戻せなくても、元のエラーと両方の理由が残る`, async () => {
+      if (source) {
+        register({ alpha: fromSource(source), beta: fromSource(source) });
+        placeSkill("active", "alpha");
+        placeSkill("active", "beta");
+      }
+      linkByUser("alpha");
+      linkByUser("beta");
+      stubInstaller(COPY_ALPHA_RELINK_BETA);
+      failTrashOf(at("active/beta"), at("claude/alpha"));
+
+      const failure = await importSkills(["alpha", "beta"], replace).catch(
+        String
+      );
+
+      expect(failure).toContain("returned non-zero exit status 7");
+      expect(failure).toContain(`trash failed (1): ${at("active/beta")}`);
+      expect(failure).toContain(at("claude/alpha"));
+      expect(failure).toContain(at("mine/alpha"));
+      expect(linksOf("alpha")).toEqual(["not a link", at("mine/alpha")]);
+      expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
+    });
+  }
+
+  test("新規: 捨てられなかった skill があっても、残りの実体と登録は片付ける", async () => {
+    registerInCli("alpha", "beta");
+    stubInstaller(RELINK_BOTH_THEN_FAIL);
+    failTrashOf(at("active/alpha"));
+
+    await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
+
+    expect(readdirSync(at("active"))).toEqual(["alpha"]);
+    expect(Object.keys(cliRegistered())).toEqual(["alpha"]);
+  });
+});
+
+test("似た名前の警告は、既に足した警告と取り違えずに足す", () => {
+  const error = withWarning(new Error("元のエラー"), "失敗: beta-2");
+
+  withWarning(error, "失敗: beta\n失敗: beta-2");
+
+  expect(String(error)).toBe("Error: 元のエラー / 失敗: beta-2 / 失敗: beta");
 });
 
 describe("置き換えの失敗", () => {
@@ -660,6 +712,34 @@ kill -9 $PPID`
     expect(recoverPendingReplacements()).toBe("");
 
     expect(linksOf("guide")).toEqual([at("mine/beta"), at("mine/beta")]);
+  });
+
+  test("上流名の skill とリンクの両方を戻せなくても、元のエラーと両方の理由が残る", async () => {
+    placeSkill("active", "guide");
+    writeFileSync(
+      at("cli-lock.json"),
+      '{"version":1,"skills":{"guide":{"source":"new/repo"}}}'
+    );
+    setEnv(
+      "MY_SKILLS_ADD_BIN",
+      writeScript(
+        "cli-stub",
+        `mkdir -p '${at("active/guide")}'
+for agent in claude gemini; do rm -f '${sandbox}'/$agent/guide; mkdir '${sandbox}'/$agent/guide; done
+exit 7`
+      )
+    );
+    failTrashOf(at("active/guide"), at("claude/guide"));
+
+    const error = await importSkills(["guide"]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ProjectionInstallError);
+    expect(String(error)).toContain("skills CLI failed (7)");
+    expect(String(error)).toContain(`trash failed (1): ${at("active/guide")}`);
+    expect(
+      String(error).split("エージェントのリンクを元に戻せませんでした")
+    ).toHaveLength(2);
+    expect(linksOf("guide")).toEqual(["not a link", at("mine/alpha")]);
   });
 
   for (const [result, exitCode] of [

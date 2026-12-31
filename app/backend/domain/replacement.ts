@@ -35,7 +35,7 @@ import { join } from "node:path";
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { ValueError, withWarning } from "./errors";
+import { errorMessage, ValueError, warningOf, withWarning } from "./errors";
 import {
   assertValidExternalSkillName,
   isArgvSafeSkillName,
@@ -281,12 +281,7 @@ export function setAsideForReplacement(
   } catch (error) {
     // 退避の途中で止まった分はすぐ戻す。戻しきれなくても journal が残り、
     // 起動時の復旧が同じ判断で続きを行う。
-    try {
-      rollbackReplacement(handle);
-    } catch {
-      // 起動時の復旧に任せる。
-    }
-    throw error;
+    throw withWarning(error, rollbackReplacement(handle));
   }
   return handle;
 }
@@ -298,7 +293,8 @@ export function commitReplacement(handle: ReplacementHandle): void {
 
 /**
  * commit 前の失敗。新しく入りかけた分を捨て、退避した実体と lock のエントリを戻す。
- * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。
+ * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。途中で止まっても
+ * 投げずに警告文で返し、残りは journal から起動時の復旧が続ける。
  */
 export function rollbackReplacement(
   handle: ReplacementHandle,
@@ -307,12 +303,14 @@ export function rollbackReplacement(
   // 戻し済みの行をもう一度戻すと、その後に利用者が有効化した skill を捨ててしまう。
   const pending = handle.rows.filter((row) => !row.restored);
   const warnings: string[] = [];
-  const failures: unknown[] = [];
+  const failures: string[] = [];
   const attempt = (step: () => void) => {
     try {
       step();
     } catch (error) {
-      failures.push(error);
+      failures.push(
+        `取り込み前の状態へ戻す処理が途中で止まりました（次回起動時に再開）: ${errorMessage(error)}`
+      );
     }
   };
   for (const row of [...pending, ...handle.kept]) {
@@ -322,11 +320,20 @@ export function rollbackReplacement(
       if (!present(join(handle.dir, row.name))) row.filesRestored = true;
     });
     if (!row.linksAttempted)
-      attempt(() => warnings.push(restoreLinks(row, overwrite)));
+      warnings.push(warningOf(() => restoreLinks(row, overwrite)));
     row.linksAttempted = true;
     attempt(() => writeJournal(handle, "prepared"));
   }
-  if (failures.length > 0) throw failures[0];
+  if (failures.length === 0)
+    attempt(() => restoreRecords(handle, pending, warnings));
+  return [...failures, ...warnings].filter(Boolean).join("\n");
+}
+
+function restoreRecords(
+  handle: ReplacementHandle,
+  pending: ReplacedRow[],
+  warnings: string[]
+): void {
   for (const row of handle.rows) warnings.push(restoreCatalogDir(handle, row));
   const records: LockRecord[] = [...pending, ...handle.kept];
   restoreLockEntries(records, pending);
@@ -349,7 +356,6 @@ export function rollbackReplacement(
   );
   markRestored(handle);
   if (!leftover) trashPath(handle.dir);
-  return warnings.filter(Boolean).join("\n");
 }
 
 function restoreLockEntries(
@@ -504,7 +510,7 @@ export async function replaceWhileInstalling<T>(
   } catch (error) {
     return [
       installed,
-      `置き換えの後始末が途中で止まりました（次回起動時に再開）: ${error instanceof Error ? error.message : String(error)}`,
+      `置き換えの後始末が途中で止まりました（次回起動時に再開）: ${errorMessage(error)}`,
     ];
   }
 }
@@ -546,17 +552,24 @@ export async function installExternalSelection(
       await runExternalInstall(source, names, toInstall);
       return registerInstalledExternalSelection(source, names, toInstall)[1];
     } catch (error) {
-      const warnings: string[] = [];
-      try {
-        const current = loadLock();
-        for (const name of added) delete current.external?.[name];
-        saveLock(current);
-        for (const name of added) discardDeployedSkill(name);
-      } finally {
-        for (const [name, links] of linksBefore)
-          warnings.push(restoreAgentLinks(name, links));
-      }
-      deregisterFromCliLock(added);
+      const discarded = new Set<string>();
+      const warnings = [
+        warningOf(() => {
+          const current = loadLock();
+          for (const name of added) delete current.external?.[name];
+          saveLock(current);
+        }),
+        ...[...added].map((name) =>
+          warningOf(() => {
+            discardDeployedSkill(name);
+            discarded.add(name);
+          })
+        ),
+        ...[...linksBefore].map(([name, links]) =>
+          restoreAgentLinks(name, links)
+        ),
+      ];
+      warnings.push(deregisterFromCliLock(discarded));
       throw withWarning(error, warnings.filter(Boolean).join("\n"));
     }
   };

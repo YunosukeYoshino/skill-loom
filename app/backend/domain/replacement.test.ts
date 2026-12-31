@@ -776,7 +776,7 @@ exit 1`);
         dir("trash-stub"),
         `#!/bin/bash\ncase "$1" in ${untrashable}) exit 1;; esac\nrm -rf -- "$@"\n`
       );
-      expect(() => rollbackReplacement(handle)).toThrow("trash failed");
+      expect(rollbackReplacement(handle)).toContain("trash failed");
       writeFileSync(dir("trash-stub"), trashStub);
       renameSync(dir("archive", "alpha"), dir("active", "alpha"));
 

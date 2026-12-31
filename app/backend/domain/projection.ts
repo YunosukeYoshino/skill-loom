@@ -45,7 +45,7 @@ import {
 } from "./config";
 import { resolveCatalogPath } from "./catalogPaths";
 import { loadDeck } from "./decks";
-import { ValueError, withWarning } from "./errors";
+import { errorMessage, ValueError, warningOf, withWarning } from "./errors";
 import { copySkillTree } from "./skill-files";
 import {
   type GlobalLockEntry,
@@ -156,8 +156,7 @@ export function restoreAgentLinks(
       restoreLink(link, links[agent]);
       return "";
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      return `エージェントのリンクを元に戻せませんでした（元のリンク先: ${links[agent] ?? "なし"}）: ${link}（${reason}）`;
+      return `エージェントのリンクを元に戻せませんでした（元のリンク先: ${links[agent] ?? "なし"}）: ${link}（${errorMessage(error)}）`;
     }
   })
     .filter(Boolean)
@@ -605,17 +604,18 @@ function withStashedUpstreamDir(installSkill: string, fn: () => void): void {
   const stashRoot = mkdtempSync(join(tmpdir(), "skill-loom-stash-"));
   const stashDir = join(stashRoot, installSkill);
   movePath(srcDir, stashDir);
+  const putBack = () => {
+    trashPath(srcDir);
+    movePath(stashDir, srcDir);
+    rmdirSync(stashRoot);
+  };
   try {
     unlinkAgentSkillDirs(installSkill);
     fn();
-  } finally {
-    if (exists(stashDir) || isSymlink(stashDir)) {
-      const restored = join(activeDir(), installSkill);
-      if (exists(restored) || isSymlink(restored)) trashPath(restored);
-      movePath(stashDir, restored);
-    }
-    rmdirSync(stashRoot);
+  } catch (error) {
+    throw withWarning(error, warningOf(putBack));
   }
+  putBack();
 }
 
 function placeAliasedSkill(deployName: string, installSkill: string): void {

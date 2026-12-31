@@ -19,11 +19,31 @@ export class AlreadyExistsError extends Error {}
 
 export class UnapprovedRemovalError extends Error {}
 
-/** 後始末で出た警告を、投げ直す元のエラーの文面に足す。呼び出し側が見分ける型は変えない。 */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 後始末で出た警告を、投げ直す元のエラーの文面に足す。呼び出し側が見分ける型は変えない。
+ * 内側の後始末で足し済みの行は繰り返さない。
+ */
 export function withWarning(error: unknown, warning: string): unknown {
-  if (!warning) return error;
-  if (!(error instanceof Error))
-    return new Error(`${String(error)} / ${warning}`);
-  error.message = `${error.message} / ${warning}`;
+  const message = errorMessage(error);
+  const known = message.split(/ \/ |\n/);
+  const added = warning
+    .split("\n")
+    .filter((line) => line && !known.includes(line))
+    .join("\n");
+  if (!added) return error;
+  if (!(error instanceof Error)) return new Error(`${message} / ${added}`);
+  error.message = `${message} / ${added}`;
   return error;
+}
+
+export function warningOf(step: () => string | void): string {
+  try {
+    return step() ?? "";
+  } catch (error) {
+    return errorMessage(error);
+  }
 }
