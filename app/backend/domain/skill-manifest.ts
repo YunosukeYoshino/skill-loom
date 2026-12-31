@@ -1,12 +1,3 @@
-/**
- * Catalog と Deck から決定論的な Skill Manifest と Content-Addressed Blobs を構築する。
- *
- * Plane 1 (Tailnet Nodes API / skill-loom-connect) と
- * Plane 2 (Read-Only Remote MCP / SEP-2640 / Bundle REST) の共通ドメイン層。
- * すべてのファイル参照は `skillFilePath` と `resolveCatalogPath` を経由し、
- * symlink 追跡・ディレクトリトラバーサル・`.git` 露出・drafts 漏洩を構造的に防ぐ。
- */
-
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
@@ -17,9 +8,7 @@ import type {
   SkillManifestEntry,
   SkillManifestFile,
 } from "../../shared/remote-types";
-import { resolveCatalogPath } from "./catalogPaths";
-import { activeDir, archiveDir, decksDir } from "./config";
-import { customSkillRepoDir } from "./custom";
+import { decksDir } from "./config";
 import { hasProjectDeck, listProjectDecks, loadDeck, type Deck } from "./decks";
 import { NotFoundError, ValueError } from "./errors";
 import {
@@ -28,6 +17,7 @@ import {
   sortNames,
   type Lock,
 } from "./inventory";
+import { skillSourceDir } from "./plugin";
 import {
   assertSkillName,
   listSkillFiles,
@@ -35,12 +25,13 @@ import {
   skillTreeHash,
 } from "./skill-files";
 
-/** SEP-2640 Beta 仕様の 1 スキルあたり上限に準拠したデフォルト。 */
 const SEP_2640_MAX_FILES_PER_SKILL = 512;
 const SEP_2640_MAX_BYTES_PER_SKILL = 16 * 1024 * 1024;
 const DEFAULT_MAX_FILE_READ_BYTES = 512 * 1024;
+const MAX_CACHE_ENTRIES = 4096;
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+const BLOCK_SCALAR_INDICATORS = new Set(["|", ">", "|-", ">-"]);
 
 const MIME_BY_EXT: Record<string, string> = {
   ".md": "text/markdown",
@@ -67,13 +58,9 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export type ManifestOptions = {
-  /** 公開を許可するデッキ名の集合。指定時は allowlist 外のデッキ・スキルを拒否する。 */
   allowlist?: ReadonlySet<string>;
-  /** true のとき shared-decks/core が存在すれば自動的に union する。 */
   includeCore?: boolean;
-  /** 1 スキルあたりの最大ファイル数（既定: SEP-2640 の 512）。 */
   maxFilesPerSkill?: number;
-  /** 1 スキルあたりの合計バイト数上限（既定: SEP-2640 の 16 MiB）。 */
   maxBytesPerSkill?: number;
 };
 
@@ -83,6 +70,77 @@ export type BlobResolution = {
   mimeType: string;
   data: Uint8Array;
 };
+
+type FileDigestCacheEntry = {
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  size: bigint;
+  ino: bigint;
+  mode: bigint;
+  sha256: string;
+};
+
+type BlobHint = {
+  skillName: string;
+  relPath: string;
+  mimeType: string;
+};
+
+const fileDigestCache = new Map<string, FileDigestCacheEntry>();
+const blobHintCache = new Map<string, BlobHint>();
+
+function setBoundedCache<K, V>(cache: Map<K, V>, key: K, value: V): void {
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
+
+function sha256Hex(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function readCachedFileDigest(fullPath: string): {
+  size: number;
+  mode: number;
+  sha256: string;
+} {
+  const stat = lstatSync(fullPath, { bigint: true });
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new ValueError(`Unsupported skill file: ${fullPath}`);
+  }
+  const cached = fileDigestCache.get(fullPath);
+  if (
+    cached &&
+    cached.mtimeNs === stat.mtimeNs &&
+    cached.ctimeNs === stat.ctimeNs &&
+    cached.size === stat.size &&
+    cached.ino === stat.ino &&
+    cached.mode === stat.mode
+  ) {
+    return {
+      size: Number(stat.size),
+      mode: Number(stat.mode) & 0o777,
+      sha256: cached.sha256,
+    };
+  }
+  const data = readFileSync(fullPath);
+  const sha256 = sha256Hex(data);
+  setBoundedCache(fileDigestCache, fullPath, {
+    mtimeNs: stat.mtimeNs,
+    ctimeNs: stat.ctimeNs,
+    size: stat.size,
+    ino: stat.ino,
+    mode: stat.mode,
+    sha256,
+  });
+  return {
+    size: data.byteLength,
+    mode: Number(stat.mode) & 0o777,
+    sha256,
+  };
+}
 
 function mimeTypeForPath(filePath: string, binary: boolean): string {
   const mapped = MIME_BY_EXT[extname(filePath).toLowerCase()];
@@ -124,30 +182,47 @@ function resolveDeckChecked(
   return { deck, skills, kind: isProject ? "project" : "shared" };
 }
 
-function skillSourceDir(lock: Lock, name: string): string | undefined {
-  const customDir = customSkillRepoDir(lock, name);
-  if (customDir) return customDir;
-  if (lock.vendor?.[name]) {
-    const dir = resolveCatalogPath(`vendor/${name}`);
-    if (existsSync(dir)) return dir;
-  }
-  const external = lock.external?.[name];
-  if (!external) return undefined;
-  if (external.localRepoPath) {
-    const dir = resolveCatalogPath(external.localRepoPath);
-    if (existsSync(dir)) return dir;
-  }
-  for (const base of [activeDir(), archiveDir()]) {
-    const dir = join(base, name);
-    if (existsSync(dir)) return dir;
-  }
-  return undefined;
+function unquoteYamlScalar(rawVal: string): string {
+  const isDoubleQuoted = rawVal.startsWith('"') && rawVal.endsWith('"');
+  const isSingleQuoted = rawVal.startsWith("'") && rawVal.endsWith("'");
+  return isDoubleQuoted || isSingleQuoted ? rawVal.slice(1, -1) : rawVal;
 }
 
-/**
- * SKILL.md 先頭の YAML frontmatter を軽量に JSON オブジェクトへパースする。
- * ネストした複雑 YAML は文字列値としてそのまま保持し、`name` / `description` を確実に拾う。
- */
+function consumeBlockScalar(
+  lines: readonly string[],
+  startIndex: number
+): { value: string; nextIndex: number } {
+  const blockLines: string[] = [];
+  let i = startIndex;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (line.trim() === "---") break;
+    if (line !== "" && !/^\s+/.test(line)) break;
+    blockLines.push(line.replace(/^\s{2}/, ""));
+    i += 1;
+  }
+  return { value: blockLines.join("\n").trim(), nextIndex: i };
+}
+
+function parseFrontmatterLine(
+  lines: readonly string[],
+  index: number,
+  result: Record<string, unknown>
+): number {
+  const match = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(lines[index] ?? "");
+  if (!match) return index + 1;
+  const key = match[1] as string;
+  const rawVal = (match[2] ?? "").trim();
+  if (BLOCK_SCALAR_INDICATORS.has(rawVal)) {
+    const block = consumeBlockScalar(lines, index + 1);
+    result[key] = block.value;
+    return block.nextIndex;
+  }
+  const unquoted = unquoteYamlScalar(rawVal);
+  if (unquoted !== "") result[key] = unquoted;
+  return index + 1;
+}
+
 function parseSkillFrontmatter(
   skillMdContent: string,
   fallbackName: string,
@@ -162,46 +237,12 @@ function parseSkillFrontmatter(
 
   let i = 1;
   while (i < lines.length && lines[i]?.trim() !== "---") {
-    const line = lines[i] ?? "";
-    const match = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
-    if (match) {
-      const key = match[1] as string;
-      const rawVal = (match[2] ?? "").trim();
-      if (
-        rawVal === "|" ||
-        rawVal === ">" ||
-        rawVal === "|-" ||
-        rawVal === ">-"
-      ) {
-        const blockLines: string[] = [];
-        i += 1;
-        while (
-          i < lines.length &&
-          (/^\s+/.test(lines[i] ?? "") || lines[i] === "")
-        ) {
-          if (lines[i]?.trim() === "---") break;
-          blockLines.push((lines[i] ?? "").replace(/^\s{2}/, ""));
-          i += 1;
-        }
-        result[key] = blockLines.join("\n").trim();
-        continue;
-      }
-      const unquoted =
-        (rawVal.startsWith('"') && rawVal.endsWith('"')) ||
-        (rawVal.startsWith("'") && rawVal.endsWith("'"))
-          ? rawVal.slice(1, -1)
-          : rawVal;
-      if (unquoted !== "") result[key] = unquoted;
-    }
-    i += 1;
+    i = parseFrontmatterLine(lines, i, result);
   }
-  if (!result.name) result.name = fallbackName;
-  if (!result.description) result.description = fallbackDescription;
-  return result;
-}
 
-function sha256Hex(data: Uint8Array): string {
-  return createHash("sha256").update(data).digest("hex");
+  result.name = result.name || fallbackName;
+  result.description = result.description || fallbackDescription;
+  return result;
 }
 
 function buildSkillEntry(
@@ -220,9 +261,8 @@ function buildSkillEntry(
 
   for (const raw of rawFiles) {
     const fullPath = skillFilePath(dir, raw.path);
-    const data = readFileSync(fullPath);
-    const stat = lstatSync(fullPath);
-    totalBytes += data.byteLength;
+    const { size, mode, sha256 } = readCachedFileDigest(fullPath);
+    totalBytes += size;
     if (files.length + 1 > maxFiles) {
       throw new ValueError(
         `Skill ${name} exceeds ${maxFiles} file limit (${files.length + 1})`
@@ -233,13 +273,19 @@ function buildSkillEntry(
         `Skill ${name} exceeds ${maxBytes} byte limit (${totalBytes})`
       );
     }
+    const mimeType = mimeTypeForPath(raw.path, raw.binary);
+    setBoundedCache(blobHintCache, sha256, {
+      skillName: name,
+      relPath: raw.path,
+      mimeType,
+    });
     files.push({
       path: raw.path,
-      size: data.byteLength,
-      sha256: sha256Hex(data),
-      mode: stat.mode & 0o777,
+      size,
+      sha256,
+      mode,
       binary: raw.binary,
-      mimeType: mimeTypeForPath(raw.path, raw.binary),
+      mimeType,
     });
   }
 
@@ -264,7 +310,6 @@ function buildSkillEntry(
   };
 }
 
-/** 利用可能な Deck 一覧を決定論的順序で返す。allowlist 指定時は許可分のみ。 */
 export function listAvailableDecks(
   allowlist?: ReadonlySet<string>
 ): DeckSummary[] {
@@ -302,13 +347,12 @@ export function listAvailableDecks(
         skillCount: skills.length,
       });
     } catch {
-      // 壊れたデッキ定義は一覧からスキップする
+      // Skip malformed deck files so one broken deck cannot hide healthy ones.
     }
   }
   return summaries;
 }
 
-/** 指定 Deck の決定論的 Manifest を構築する。 */
 export function buildDeckManifest(
   deckName: string,
   options: ManifestOptions = {}
@@ -326,7 +370,7 @@ export function buildDeckManifest(
       const [, coreSkills] = loadDeck("core", new Set(), false);
       for (const s of coreSkills) nameSet.add(s);
     } catch {
-      // core デッキが無いカタログではそのまま続行
+      // Catalogs without a shared core deck still resolve their explicit deck skills.
     }
   }
 
@@ -356,7 +400,6 @@ export function buildDeckManifest(
   };
 }
 
-/** 許可デッキ集合に属する全スキルを決定論的順序で列挙する（重複除去）。 */
 export function listExposedSkills(
   options: {
     allowlist?: ReadonlySet<string>;
@@ -397,6 +440,64 @@ export function listExposedSkills(
   return results;
 }
 
+function collectExposedSkillNames(options: {
+  allowlist?: ReadonlySet<string>;
+  includeCore?: boolean;
+}): Set<string> {
+  const decks = listAvailableDecks(options.allowlist);
+  const names = new Set<string>();
+  for (const deck of decks) {
+    const [, skills] = loadDeck(deck.name, new Set(), deck.kind === "project");
+    for (const name of skills) names.add(name);
+  }
+  if (options.includeCore && decks.length > 0) {
+    try {
+      const [, coreSkills] = loadDeck("core", new Set(), false);
+      for (const name of coreSkills) names.add(name);
+    } catch {
+      // Optional core deck may be absent.
+    }
+  }
+  return names;
+}
+
+function readVerifiedBlobAt(
+  dir: string,
+  relPath: string,
+  mimeType: string,
+  expectedSha256: string
+): BlobResolution | undefined {
+  const fullPath = skillFilePath(dir, relPath);
+  if (!existsSync(fullPath)) return undefined;
+  const stat = lstatSync(fullPath);
+  if (stat.isSymbolicLink() || !stat.isFile()) return undefined;
+  const data = new Uint8Array(readFileSync(fullPath));
+  if (sha256Hex(data) !== expectedSha256) return undefined;
+  return {
+    sha256: expectedSha256,
+    size: data.byteLength,
+    mimeType,
+    data,
+  };
+}
+
+function tryResolveBlobFromHint(
+  sha256: string,
+  lock: Lock,
+  allowedSkills: ReadonlySet<string>
+): BlobResolution | undefined {
+  const hint = blobHintCache.get(sha256);
+  if (!hint || !allowedSkills.has(hint.skillName)) return undefined;
+  const dir = skillSourceDir(lock, hint.skillName);
+  if (!dir || !existsSync(dir)) {
+    blobHintCache.delete(sha256);
+    return undefined;
+  }
+  const resolved = readVerifiedBlobAt(dir, hint.relPath, hint.mimeType, sha256);
+  if (!resolved) blobHintCache.delete(sha256);
+  return resolved;
+}
+
 function resolveExposedSkillDir(
   skillName: string,
   options: {
@@ -421,7 +522,6 @@ function resolveExposedSkillDir(
   return { deck: found.deck, entry: found.entry, dir };
 }
 
-/** 指定スキルの SKILL.md 本文とメタデータを返す（allowlist 境界付き）。 */
 export function readExposedSkill(
   skillName: string,
   options: {
@@ -442,7 +542,6 @@ export function readExposedSkill(
   };
 }
 
-/** 指定スキルの同梱ファイルを安全に読み取る（Path Traversal・symlink・サイズ上限検証付き）。 */
 export function readExposedSkillFile(
   skillName: string,
   filePath: string,
@@ -477,7 +576,6 @@ export function readExposedSkillFile(
   };
 }
 
-/** 公開許可されたデッキ内ファイルから SHA-256 一致の Blob を解決する。 */
 export function resolveExposedBlob(
   sha256: string,
   options: { allowlist?: ReadonlySet<string>; includeCore?: boolean } = {}
@@ -486,25 +584,27 @@ export function resolveExposedBlob(
     throw new ValueError("Invalid SHA-256 digest format");
   }
   const lock = loadLock();
-  const exposed = listExposedSkills({
-    allowlist: options.allowlist,
-    includeCore: options.includeCore,
-  });
+  const allowedSkills = collectExposedSkillNames(options);
+  const fromHint = tryResolveBlobFromHint(sha256, lock, allowedSkills);
+  if (fromHint) return fromHint;
 
-  for (const { entry } of exposed) {
-    const matched = entry.files.find((f) => f.sha256 === sha256);
-    if (!matched) continue;
-    const dir = skillSourceDir(lock, entry.name);
-    if (!dir) continue;
-    const fullPath = skillFilePath(dir, matched.path);
-    const data = new Uint8Array(readFileSync(fullPath));
-    if (sha256Hex(data) !== sha256) continue;
-    return {
-      sha256,
-      size: data.byteLength,
-      mimeType: matched.mimeType,
-      data,
-    };
+  for (const skillName of sortNames(allowedSkills)) {
+    assertSkillName(skillName);
+    const dir = skillSourceDir(lock, skillName);
+    if (!dir || !existsSync(dir)) continue;
+    for (const raw of listSkillFiles(dir)) {
+      const fullPath = skillFilePath(dir, raw.path);
+      const { sha256: fileSha } = readCachedFileDigest(fullPath);
+      const mimeType = mimeTypeForPath(raw.path, raw.binary);
+      setBoundedCache(blobHintCache, fileSha, {
+        skillName,
+        relPath: raw.path,
+        mimeType,
+      });
+      if (fileSha !== sha256) continue;
+      const resolved = readVerifiedBlobAt(dir, raw.path, mimeType, sha256);
+      if (resolved) return resolved;
+    }
   }
 
   throw new NotFoundError(`Blob not found: ${sha256}`);

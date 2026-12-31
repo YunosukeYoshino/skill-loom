@@ -225,7 +225,10 @@ const COMMANDS = {
           ["--node ID", "Explicit node identifier"],
           ["--name NAME", "Human-readable node name"],
           ["--deck DECK", "Deck name assigned to this node"],
-          ["--kind KIND", "Node kind (local-machine, muse-vm, grok-bot, hermes-profile)"],
+          [
+            "--kind KIND",
+            "Node kind (local-machine, muse-vm, grok-bot, hermes-profile)",
+          ],
           ["--token TOKEN", "Bearer token for Hub authentication"],
         ],
       },

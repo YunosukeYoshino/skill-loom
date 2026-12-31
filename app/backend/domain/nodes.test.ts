@@ -147,7 +147,6 @@ describe("domain/nodes", () => {
       const all = listNodes();
       expect(all.map((n) => n.id)).toEqual(["alpha-bot", "macbook-pro-work"]);
 
-      // Report status, then re-register same id and confirm report history is preserved
       reportNodeStatus("macbook-pro-work", {
         observedRevision: "rev-1",
         driftSkills: ["alpha"],

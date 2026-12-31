@@ -25,31 +25,43 @@ function allowedHost(host: string): boolean {
   return localHost(host) || allowedTailscaleHost(host);
 }
 
+function isAllowedTailscaleUpgrade(parsed: URL, url: URL): boolean {
+  return (
+    allowedTailscaleHost(url.hostname) &&
+    parsed.hostname === url.hostname &&
+    (parsed.port === "" || parsed.port === "443")
+  );
+}
+
+function isAllowedPortlessUpgrade(parsed: URL, url: URL): boolean {
+  const httpsUrl = new URL(url.href);
+  httpsUrl.protocol = "https:";
+  return (
+    parsed.origin === httpsUrl.origin &&
+    parsed.origin === process.env.PORTLESS_URL
+  );
+}
+
 function originHeaderError(
   origin: string | null,
   url: URL
 ): string | undefined {
   if (!origin) return undefined;
+  let parsed: URL;
   try {
-    const parsed = new URL(origin);
-    if (parsed.origin === url.origin) return undefined;
-    if (url.protocol === "http:" && parsed.protocol === "https:") {
-      if (
-        allowedTailscaleHost(url.hostname) &&
-        parsed.hostname === url.hostname
-      )
-        return undefined;
-      url.protocol = "https:";
-      if (
-        parsed.origin === url.origin &&
-        parsed.origin === process.env.PORTLESS_URL
-      )
-        return undefined;
-    }
-    return "Cross-origin requests are not accepted";
+    parsed = new URL(origin);
   } catch {
     return "Invalid origin";
   }
+  if (parsed.origin === url.origin) return undefined;
+  if (
+    url.protocol === "http:" &&
+    parsed.protocol === "https:" &&
+    (isAllowedTailscaleUpgrade(parsed, url) ||
+      isAllowedPortlessUpgrade(parsed, url))
+  )
+    return undefined;
+  return "Cross-origin requests are not accepted";
 }
 
 /** Host・Sec-Fetch-Site・Origin が同じローカル UI（または明示許可 Tailscale Serve）から来たものかを確かめる。 */

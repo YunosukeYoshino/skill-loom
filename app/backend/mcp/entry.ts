@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Plane 2 (Read-Only Remote MCP + SEP-2640 + Bundle REST) の独立エントリポイント。
- *
- * ローカル UI (`app/backend/index.ts`) とは別ポート・別プロセスで起動し、
- * 環境変数で指定された公開デッキと認証設定のみを受け付ける。
- */
 
 import { createMcpApp, type McpServerOptions } from "./server";
 
@@ -35,7 +29,6 @@ function parsePort(value: string | undefined): number {
   return parsed;
 }
 
-/** 環境変数から起動設定を組み立てる。トークン生値はログに出さない。 */
 export function loadMcpRuntimeConfig(
   env: Record<string, string | undefined> = process.env
 ): McpRuntimeConfig {

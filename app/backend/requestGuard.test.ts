@@ -185,7 +185,29 @@ test("explicit MY_SKILLS_HUB_TAILSCALE_HOSTS allows only exact .ts.net hosts", a
     );
     expect(wrongOrigin.status).toBe(403);
 
-    expect(calls()).toBe(1);
+    const wrongPortOrigin = await install(
+      app,
+      {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        origin: "https://skill-loom.tail1234.ts.net:9999",
+      },
+      "skill-loom.tail1234.ts.net"
+    );
+    expect(wrongPortOrigin.status).toBe(403);
+
+    const explicit443Origin = await install(
+      app,
+      {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        origin: "https://skill-loom.tail1234.ts.net:443",
+      },
+      "skill-loom.tail1234.ts.net"
+    );
+    expect(explicit443Origin.status).toBe(200);
+
+    expect(calls()).toBe(2);
   } finally {
     if (previous === undefined)
       delete process.env.MY_SKILLS_HUB_TAILSCALE_HOSTS;

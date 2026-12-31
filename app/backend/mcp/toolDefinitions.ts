@@ -1,8 +1,3 @@
-/**
- * Plane 2 Read-Only MCP サーバが公開する 5 ツールの決定論的スキーマ定義。
- * 全ツール readOnlyHint: true とし、Read / Write 混在を構造的に防ぐ。
- */
-
 export const DEFAULT_SEARCH_LIMIT = 50;
 export const MAX_SEARCH_LIMIT = 200;
 

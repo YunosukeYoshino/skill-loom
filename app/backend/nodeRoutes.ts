@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
-import { Hono } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type {
+  NodeRecord,
   NodeReportRequest,
   NodeSyncEvent,
   RegisterNodeRequest,
@@ -43,74 +44,178 @@ function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
 }
 
 function formatSseMessage(event: NodeSyncEvent): Uint8Array {
-  const encoder = new TextEncoder();
-  return encoder.encode(
+  return new TextEncoder().encode(
     `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
   );
+}
+
+function resolveAllowedTailscaleUser(
+  options?: NodeRoutesOptions
+): string | undefined {
+  return options?.allowedTailscaleUser !== undefined
+    ? options.allowedTailscaleUser
+    : process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+}
+
+function resolveExpectedHubToken(
+  options?: NodeRoutesOptions
+): string | undefined {
+  return options?.hubToken !== undefined
+    ? options.hubToken
+    : process.env.MY_SKILLS_HUB_TOKEN;
+}
+
+function checkTailscaleUser(
+  c: Context,
+  options?: NodeRoutesOptions
+): Response | undefined {
+  const allowedUser = resolveAllowedTailscaleUser(options);
+  if (!allowedUser) return undefined;
+  const actualUser = c.req.header("Tailscale-User-Login");
+  if (actualUser !== allowedUser) {
+    return c.json({ message: "Forbidden: Tailscale user mismatch" }, 403);
+  }
+  return undefined;
+}
+
+function checkBearerToken(
+  c: Context,
+  options?: NodeRoutesOptions
+): Response | undefined {
+  const expectedToken = resolveExpectedHubToken(options);
+  if (!expectedToken) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(c.req.header("Authorization") ?? "");
+  if (!match || !safeTokenEqual(match[1] ?? "", expectedToken)) {
+    return c.json({ message: "Unauthorized" }, 401);
+  }
+  return undefined;
+}
+
+function createAuthGuard(options?: NodeRoutesOptions): MiddlewareHandler {
+  return async (c, next) => {
+    const tailscaleFailure = checkTailscaleUser(c, options);
+    if (tailscaleFailure) return tailscaleFailure;
+    const bearerFailure = checkBearerToken(c, options);
+    if (bearerFailure) return bearerFailure;
+    await next();
+  };
+}
+
+function createNodeEventsResponse(
+  node: NodeRecord,
+  signal: AbortSignal
+): Response {
+  let unsubscribe: (() => void) | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (heartbeatTimer !== undefined) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = undefined;
+    }
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = undefined;
+    }
+  };
+
+  const heartbeatEvent = (): NodeSyncEvent => ({
+    type: "heartbeat",
+    nodeId: node.id,
+    deck: node.deck,
+    timestamp: new Date().toISOString(),
+  });
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const safeEnqueue = (event: NodeSyncEvent) => {
+        if (closed) return;
+        try {
+          controller.enqueue(formatSseMessage(event));
+        } catch {
+          cleanup();
+        }
+      };
+
+      const closeAll = () => {
+        if (closed) return;
+        cleanup();
+        try {
+          controller.close();
+        } catch {
+          // Stream may already be closed when abort fires concurrently.
+        }
+      };
+
+      safeEnqueue(heartbeatEvent());
+      if (signal.aborted) {
+        closeAll();
+        return;
+      }
+
+      unsubscribe = subscribeNodeEvents((event) => {
+        if (!event.nodeId || event.nodeId === node.id) safeEnqueue(event);
+      });
+
+      heartbeatTimer = setInterval(() => safeEnqueue(heartbeatEvent()), 30_000);
+      if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
+      signal.addEventListener("abort", closeAll, { once: true });
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
+  });
+}
+
+function mapNodeRouteErrorStatus(error: Error): 400 | 404 | 409 | 500 {
+  if (error instanceof ValueError) return 400;
+  if (error instanceof NotFoundError || error instanceof UnknownDeckError)
+    return 404;
+  if (error instanceof AlreadyExistsError) return 409;
+  return 500;
+}
+
+async function readJsonObjectBody(
+  c: Context
+): Promise<Record<string, unknown>> {
+  const body = await c.req.json().catch(() => null);
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ValueError("Expected JSON object body");
+  }
+  return body as Record<string, unknown>;
 }
 
 export function createNodeRoutes(options?: NodeRoutesOptions) {
   const app = new Hono();
 
-  app.onError((error, c) => {
-    const status =
-      error instanceof ValueError
-        ? 400
-        : error instanceof NotFoundError || error instanceof UnknownDeckError
-          ? 404
-          : error instanceof AlreadyExistsError
-            ? 409
-            : 500;
-    return c.json({ message: error.message }, status);
-  });
+  app.onError((error, c) =>
+    c.json({ message: error.message }, mapNodeRouteErrorStatus(error))
+  );
 
-  const authGuard = async (
-    c: Parameters<Parameters<Hono["use"]>[1]>[0],
-    next: Parameters<Parameters<Hono["use"]>[1]>[1]
-  ) => {
-    const allowedUser =
-      options?.allowedTailscaleUser !== undefined
-        ? options.allowedTailscaleUser
-        : process.env.MY_SKILLS_HUB_TAILSCALE_USER;
-    if (allowedUser) {
-      const actualUser = c.req.header("Tailscale-User-Login");
-      if (!actualUser || actualUser !== allowedUser) {
-        return c.json({ message: "Forbidden: Tailscale user mismatch" }, 403);
-      }
-    }
-
-    const expectedToken =
-      options?.hubToken !== undefined
-        ? options.hubToken
-        : process.env.MY_SKILLS_HUB_TOKEN;
-    if (expectedToken) {
-      const authHeader = c.req.header("Authorization");
-      const match = /^Bearer\s+(.+)$/i.exec(authHeader ?? "");
-      if (!match || !safeTokenEqual(match[1] ?? "", expectedToken)) {
-        return c.json({ message: "Unauthorized" }, 401);
-      }
-    }
-
-    await next();
-  };
-
+  const authGuard = createAuthGuard(options);
   app.use("/nodes", authGuard);
   app.use("/nodes/*", authGuard);
   app.use("/blobs/*", authGuard);
 
   app.post("/nodes/register", async (c) => {
-    const body = await c.req.json().catch(() => null);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      throw new ValueError("Expected JSON object body");
-    }
-    const node = registerNode(body as RegisterNodeRequest);
-    return c.json(node, 201);
+    const body = await readJsonObjectBody(c);
+    return c.json(registerNode(body as RegisterNodeRequest), 201);
   });
 
   app.get("/nodes", (c) => c.json({ nodes: listNodes() }));
-
   app.get("/nodes/:id", (c) => c.json(getNode(c.req.param("id"))));
-
   app.delete("/nodes/:id", (c) => {
     const id = c.req.param("id");
     unregisterNode(id);
@@ -127,120 +232,30 @@ export function createNodeRoutes(options?: NodeRoutesOptions) {
   });
 
   app.get("/nodes/:id/desired", (c) => {
-    const id = c.req.param("id");
-    const desired = getNodeDesired(id, { includeCore: options?.includeCore });
+    const desired = getNodeDesired(c.req.param("id"), {
+      includeCore: options?.includeCore,
+    });
     const etag = `"${desired.revision}"`;
     if (matchesIfNoneMatch(c.req.header("If-None-Match"), etag)) {
-      return new Response(null, {
-        status: 304,
-        headers: { ETag: etag },
-      });
+      return new Response(null, { status: 304, headers: { ETag: etag } });
     }
     c.header("ETag", etag);
     return c.json(desired, 200);
   });
 
-  app.get("/nodes/:id/events", (c) => {
-    const node = getNode(c.req.param("id"));
-    const signal = c.req.raw.signal;
-    let unsubscribe: (() => void) | undefined;
-    let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
-    let closed = false;
-
-    const cleanup = () => {
-      if (closed) return;
-      closed = true;
-      if (heartbeatTimer !== undefined) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = undefined;
-      }
-      if (unsubscribe) {
-        unsubscribe();
-        unsubscribe = undefined;
-      }
-    };
-
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        const safeEnqueue = (event: NodeSyncEvent) => {
-          if (closed) return;
-          try {
-            controller.enqueue(formatSseMessage(event));
-          } catch {
-            cleanup();
-          }
-        };
-
-        const closeAll = () => {
-          if (closed) return;
-          cleanup();
-          try {
-            controller.close();
-          } catch {
-            // 既にクローズ済み
-          }
-        };
-
-        // 初回接続確認の heartbeat イベントを即時送信
-        safeEnqueue({
-          type: "heartbeat",
-          nodeId: node.id,
-          deck: node.deck,
-          timestamp: new Date().toISOString(),
-        });
-
-        if (signal.aborted) {
-          closeAll();
-          return;
-        }
-
-        unsubscribe = subscribeNodeEvents((event) => {
-          if (!event.nodeId || event.nodeId === node.id) {
-            safeEnqueue(event);
-          }
-        });
-
-        heartbeatTimer = setInterval(() => {
-          safeEnqueue({
-            type: "heartbeat",
-            nodeId: node.id,
-            deck: node.deck,
-            timestamp: new Date().toISOString(),
-          });
-        }, 30_000);
-        if (typeof heartbeatTimer.unref === "function") {
-          heartbeatTimer.unref();
-        }
-
-        signal.addEventListener("abort", closeAll, { once: true });
-      },
-      cancel() {
-        cleanup();
-      },
-    });
-
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      },
-    });
-  });
+  app.get("/nodes/:id/events", (c) =>
+    createNodeEventsResponse(getNode(c.req.param("id")), c.req.raw.signal)
+  );
 
   app.post("/nodes/:id/report", async (c) => {
-    const id = c.req.param("id");
-    const body = await c.req.json().catch(() => null);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      throw new ValueError("Expected JSON object body");
-    }
-    return c.json(reportNodeStatus(id, body as NodeReportRequest));
+    const body = await readJsonObjectBody(c);
+    return c.json(
+      reportNodeStatus(c.req.param("id"), body as NodeReportRequest)
+    );
   });
 
   app.get("/blobs/:sha256", (c) => {
-    const sha256 = c.req.param("sha256");
-    const blob = resolveExposedBlob(sha256, {
+    const blob = resolveExposedBlob(c.req.param("sha256"), {
       includeCore: options?.includeCore,
     });
     return new Response(new Uint8Array(blob.data), {

@@ -111,7 +111,7 @@ function externalSkillSourceDir(lock: Lock, name: string): string | undefined {
   return undefined;
 }
 
-function skillSourceDir(lock: Lock, name: string): string | undefined {
+export function skillSourceDir(lock: Lock, name: string): string | undefined {
   return localSkillSourceDir(lock, name) ?? externalSkillSourceDir(lock, name);
 }
 

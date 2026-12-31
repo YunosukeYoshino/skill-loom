@@ -1,11 +1,3 @@
-/**
- * Plane 2: Read-Only Streamable HTTP MCP + SEP-2640 + Bundle REST サーバ。
- *
- * ローカル管理 UI (`app/backend/index.ts`) から完全に独立した Hono アプリとして動作し、
- * `allowedDecks`（fail-closed）と認証境界（Static Bearer / OAuth 2.1 `verifyToken`）の
- * 内側にある公開済みスキルのみを読み取り専用で配信する。
- */
-
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { UnknownDeckError } from "../domain/decks";
@@ -43,6 +35,16 @@ const LATEST_PROTOCOL_VERSION: McpProtocolVersion = "2026-07-28";
 const DEFAULT_TTL_MS = 300_000;
 const REQUIRED_SCOPE = "skills:read";
 
+const RESULT_TYPE_METHODS = new Set([
+  "tools/list",
+  "tools/call",
+  "skills/list",
+  "skills/get",
+  "resources/read",
+  "resources/directory/read",
+  "resources/list",
+]);
+
 export type TokenVerificationResult = {
   valid: boolean;
   scopes?: string[];
@@ -50,27 +52,32 @@ export type TokenVerificationResult = {
 };
 
 export type McpServerOptions = {
-  /** 公開を許可するデッキ一覧。空配列なら fail-closed で 0 件しか公開しない。 */
   allowedDecks: readonly string[];
-  /** true のとき各許可デッキの Manifest 構築に `shared-decks/core` を union する。 */
   includeCore?: boolean;
-  /** RFC 9728 / RFC 8707 audience 検証の基準となる公開リソース URL。 */
   publicResourceUrl?: string;
-  /** RFC 9728 `authorization_servers` に出力する認可サーバ URL 一覧。 */
   authorizationServers?: readonly string[];
-  /** 個人用 Static Bearer トークン（`timingSafeEqual` で検証）。 */
   bearerToken?: string;
-  /** OAuth 2.1 JWT / Introspection 検証フック。audience 一致と `skills:read` を検査する。 */
   verifyToken?: (
     token: string,
     expectedResource: string
   ) => Promise<TokenVerificationResult>;
-  /** DNS Rebinding 防御用の許可 `Origin` 一覧。未指定時は同一オリジンのみ許可。 */
   allowedOrigins?: readonly string[];
-  /** テスト用明示フラグ。既定 `false`（認証未設定なら 401 fail-closed）。 */
   allowAnonymous?: boolean;
   serverName?: string;
   serverVersion?: string;
+};
+
+type ResolvedMcpConfig = {
+  allowlist: ReadonlySet<string>;
+  includeCore: boolean;
+  serverName: string;
+  serverVersion: string;
+  authorizationServers: string[];
+  bearerToken?: string;
+  verifyToken?: McpServerOptions["verifyToken"];
+  allowAnonymous: boolean;
+  publicResourceUrl?: string;
+  allowedOrigins?: readonly string[];
 };
 
 type JsonRpcId = string | number | null;
@@ -81,6 +88,11 @@ type JsonRpcRequest = {
   method: string;
   params?: Record<string, unknown>;
 };
+
+type ToolHandler = (
+  args: Record<string, unknown>,
+  config: ResolvedMcpConfig
+) => Record<string, unknown>;
 
 function stripTrailingSlashes(value: string): string {
   return value.replace(/\/+$/, "");
@@ -203,398 +215,507 @@ function buildCapabilities() {
   };
 }
 
-/**
- * Read-Only Streamable HTTP MCP + SEP-2640 + Bundle REST の Hono アプリを生成する。
- */
-export function createMcpApp(options: McpServerOptions): Hono {
-  const allowlist: ReadonlySet<string> = new Set(
-    options.allowedDecks.map((d) => d.trim()).filter((d) => d.length > 0)
-  );
-  const includeCore = options.includeCore === true;
-  const serverName = options.serverName ?? "skill-loom-mcp";
-  const serverVersion = options.serverVersion ?? "0.1.0";
-  const authorizationServers = [...(options.authorizationServers ?? [])];
+function resolveMcpConfig(options: McpServerOptions): ResolvedMcpConfig {
   const bearerToken = options.bearerToken?.trim() || undefined;
   const verifyToken = options.verifyToken;
   const allowAnonymous = options.allowAnonymous === true;
-  const publicResourceUrl = options.publicResourceUrl?.trim() || undefined;
-  const allowedOrigins = options.allowedOrigins;
-
-  const app = new Hono();
-
-  // ---- 公開メタデータ & ヘルスチェック（認証不要） ----
-
-  const protectedResourceHandler = (c: Context) => {
-    const resource = resolveResourceUrl(publicResourceUrl, c.req.url);
-    return c.json({
-      resource,
-      authorization_servers: authorizationServers,
-      scopes_supported: [REQUIRED_SCOPE],
-      bearer_methods_supported: ["header"],
-    });
+  if (allowAnonymous && (bearerToken || verifyToken)) {
+    throw new ValueError(
+      "allowAnonymous cannot be enabled together with bearerToken or verifyToken"
+    );
+  }
+  return {
+    allowlist: new Set(
+      options.allowedDecks.map((d) => d.trim()).filter((d) => d.length > 0)
+    ),
+    includeCore: options.includeCore === true,
+    serverName: options.serverName ?? "skill-loom-mcp",
+    serverVersion: options.serverVersion ?? "0.1.0",
+    authorizationServers: [...(options.authorizationServers ?? [])],
+    bearerToken,
+    verifyToken,
+    allowAnonymous,
+    publicResourceUrl: options.publicResourceUrl?.trim() || undefined,
+    allowedOrigins: options.allowedOrigins,
   };
+}
 
-  app.get("/.well-known/oauth-protected-resource", protectedResourceHandler);
-  app.get(
-    "/.well-known/oauth-protected-resource/mcp",
-    protectedResourceHandler
-  );
-  app.get("/health", (c) => c.json({ ok: true, mode: "read-only" }));
+async function verifyOAuthToken(
+  verifyToken: NonNullable<McpServerOptions["verifyToken"]>,
+  token: string,
+  resourceUrl: string
+): Promise<boolean> {
+  try {
+    const verified = await verifyToken(token, resourceUrl);
+    const hasScope =
+      verified.scopes === undefined || verified.scopes.includes(REQUIRED_SCOPE);
+    return verified.valid && hasScope;
+  } catch {
+    return false;
+  }
+}
 
-  // ---- Origin 検証 + Bearer / OAuth 2.1 認証ミドルウェア ----
+async function isRequestAuthorized(
+  token: string | undefined,
+  resourceUrl: string,
+  config: ResolvedMcpConfig
+): Promise<boolean> {
+  const hasAuth = Boolean(config.bearerToken || config.verifyToken);
+  if (!token || !hasAuth) return config.allowAnonymous;
+  if (config.bearerToken && timingSafeTokenEquals(token, config.bearerToken)) {
+    return true;
+  }
+  return config.verifyToken
+    ? verifyOAuthToken(config.verifyToken, token, resourceUrl)
+    : false;
+}
 
-  const authMiddleware: MiddlewareHandler = async (c, next) => {
+function createAuthMiddleware(config: ResolvedMcpConfig): MiddlewareHandler {
+  return async (c, next) => {
     if (
       !isOriginAllowed(
         c.req.header("origin"),
         c.req.url,
-        publicResourceUrl,
-        allowedOrigins
+        config.publicResourceUrl,
+        config.allowedOrigins
       )
     ) {
       return c.json({ error: "Origin not allowed" }, 403);
     }
 
-    const resourceUrl = resolveResourceUrl(publicResourceUrl, c.req.url);
-    const unauthorized = () => {
-      c.header("WWW-Authenticate", wwwAuthenticateHeader(resourceUrl));
-      return c.json({ error: "Unauthorized" }, 401);
-    };
-
+    const resourceUrl = resolveResourceUrl(config.publicResourceUrl, c.req.url);
     const token = parseBearerToken(c.req.header("authorization"));
-    if (!token || (!bearerToken && !verifyToken)) {
-      if (allowAnonymous) {
-        await next();
-        return;
-      }
-      return unauthorized();
-    }
-
-    if (bearerToken && timingSafeTokenEquals(token, bearerToken)) {
+    if (await isRequestAuthorized(token, resourceUrl, config)) {
       await next();
       return;
     }
 
-    if (verifyToken) {
-      try {
-        const verified = await verifyToken(token, resourceUrl);
-        const hasRequiredScope =
-          verified.scopes === undefined ||
-          verified.scopes.includes(REQUIRED_SCOPE);
-        if (verified.valid && hasRequiredScope) {
-          await next();
-          return;
-        }
-      } catch {
-        return unauthorized();
-      }
-    }
-
-    return unauthorized();
+    c.header("WWW-Authenticate", wwwAuthenticateHeader(resourceUrl));
+    return c.json({ error: "Unauthorized" }, 401);
   };
+}
 
-  app.use("/mcp", authMiddleware);
-  app.use("/v1/*", authMiddleware);
+function parseSearchLimit(rawLimit: unknown): number {
+  if (rawLimit === undefined) return DEFAULT_SEARCH_LIMIT;
+  if (
+    typeof rawLimit !== "number" ||
+    !Number.isInteger(rawLimit) ||
+    rawLimit < 1 ||
+    rawLimit > MAX_SEARCH_LIMIT
+  ) {
+    throw new ValueError(
+      `limit must be an integer between 1 and ${MAX_SEARCH_LIMIT}`
+    );
+  }
+  return rawLimit;
+}
 
-  // ---- Read-Only 5 Tools 実行 ----
+function parseSearchOffset(rawCursor: unknown): number {
+  if (rawCursor === undefined) return 0;
+  if (typeof rawCursor !== "string" || !/^\d+$/.test(rawCursor)) {
+    throw new ValueError("Invalid cursor");
+  }
+  return Number.parseInt(rawCursor, 10);
+}
 
-  function callTool(toolName: string, args: Record<string, unknown>) {
-    const ok = (structured: Record<string, unknown>) => ({
+const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
+  list_decks: (_args, config) => ({
+    decks: listAvailableDecks(config.allowlist),
+  }),
+
+  search_skills: (args, config) => {
+    const deck = optionalStringParam(args, "deck");
+    const query = optionalStringParam(args, "query");
+    const limit = parseSearchLimit(args.limit);
+    const offset = parseSearchOffset(args.cursor);
+
+    const all = listExposedSkills({
+      allowlist: config.allowlist,
+      deck,
+      query,
+      includeCore: config.includeCore,
+    });
+    const skills = all
+      .slice(offset, offset + limit)
+      .map(({ deck: d, entry }) => ({
+        name: entry.name,
+        description: entry.description,
+        deck: d,
+        fileCount: entry.fileCount,
+        totalBytes: entry.totalBytes,
+        treeHash: entry.treeHash,
+      }));
+    const nextCursor =
+      offset + limit < all.length ? String(offset + limit) : undefined;
+    return {
+      skills,
+      total: all.length,
+      ...(nextCursor !== undefined ? { nextCursor } : {}),
+    };
+  },
+
+  get_skill: (args, config) => {
+    const skillName = requireStringParam(args, "skill_name");
+    const deck = optionalStringParam(args, "deck");
+    const {
+      deck: foundDeck,
+      entry,
+      content,
+    } = readExposedSkill(skillName, {
+      allowlist: config.allowlist,
+      deck,
+      includeCore: config.includeCore,
+    });
+    return {
+      name: entry.name,
+      deck: foundDeck,
+      description: entry.description,
+      treeHash: entry.treeHash,
+      totalBytes: entry.totalBytes,
+      fileCount: entry.fileCount,
+      frontmatter: entry.frontmatter,
+      content,
+      files: entry.files.map((f) => ({
+        path: f.path,
+        size: f.size,
+        sha256: f.sha256,
+        mimeType: f.mimeType,
+        binary: f.binary,
+      })),
+    };
+  },
+
+  read_skill_file: (args, config) => {
+    const skillName = requireStringParam(args, "skill_name");
+    const filePath = requireStringParam(args, "file_path");
+    const deck = optionalStringParam(args, "deck");
+    const { file, data, text } = readExposedSkillFile(skillName, filePath, {
+      allowlist: config.allowlist,
+      deck,
+      includeCore: config.includeCore,
+    });
+    return {
+      skill_name: skillName,
+      path: file.path,
+      size: file.size,
+      sha256: file.sha256,
+      mimeType: file.mimeType,
+      binary: file.binary,
+      ...(text !== undefined
+        ? { text }
+        : { base64: Buffer.from(data).toString("base64") }),
+    };
+  },
+
+  get_deck_manifest: (args, config) => {
+    const deck = requireStringParam(args, "deck");
+    return buildDeckManifest(deck, {
+      allowlist: config.allowlist,
+      includeCore: config.includeCore,
+    }) as unknown as Record<string, unknown>;
+  },
+};
+
+function callTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  config: ResolvedMcpConfig
+) {
+  const handler = Object.hasOwn(TOOL_HANDLERS, toolName)
+    ? TOOL_HANDLERS[toolName]
+    : undefined;
+  if (!handler) {
+    throw new JsonRpcError(-32602, `Unknown tool: ${toolName}`);
+  }
+  try {
+    const structured = handler(args, config);
+    return {
       content: [
         { type: "text" as const, text: JSON.stringify(structured, null, 2) },
       ],
       structuredContent: structured,
-    });
-    const fail = (message: string) => ({
-      content: [{ type: "text" as const, text: message }],
-      isError: true,
-    });
-
-    try {
-      switch (toolName) {
-        case "list_decks":
-          return ok({ decks: listAvailableDecks(allowlist) });
-        case "search_skills": {
-          const deck = optionalStringParam(args, "deck");
-          const query = optionalStringParam(args, "query");
-          let limit = DEFAULT_SEARCH_LIMIT;
-          if (args.limit !== undefined) {
-            if (
-              typeof args.limit !== "number" ||
-              !Number.isInteger(args.limit) ||
-              args.limit < 1 ||
-              args.limit > MAX_SEARCH_LIMIT
-            ) {
-              throw new ValueError(
-                `limit must be an integer between 1 and ${MAX_SEARCH_LIMIT}`
-              );
-            }
-            limit = args.limit;
-          }
-          let offset = 0;
-          if (args.cursor !== undefined) {
-            if (typeof args.cursor !== "string" || !/^\d+$/.test(args.cursor)) {
-              throw new ValueError("Invalid cursor");
-            }
-            offset = Number.parseInt(args.cursor, 10);
-          }
-
-          const all = listExposedSkills({
-            allowlist,
-            deck,
-            query,
-            includeCore,
-          });
-          const slice = all
-            .slice(offset, offset + limit)
-            .map(({ deck: d, entry }) => ({
-              name: entry.name,
-              description: entry.description,
-              deck: d,
-              fileCount: entry.fileCount,
-              totalBytes: entry.totalBytes,
-              treeHash: entry.treeHash,
-            }));
-          const nextCursor =
-            offset + limit < all.length ? String(offset + limit) : undefined;
-          return ok({
-            skills: slice,
-            total: all.length,
-            ...(nextCursor !== undefined ? { nextCursor } : {}),
-          });
-        }
-        case "get_skill": {
-          const skillName = requireStringParam(args, "skill_name");
-          const deck = optionalStringParam(args, "deck");
-          const {
-            deck: foundDeck,
-            entry,
-            content,
-          } = readExposedSkill(skillName, { allowlist, deck, includeCore });
-          return ok({
-            name: entry.name,
-            deck: foundDeck,
-            description: entry.description,
-            treeHash: entry.treeHash,
-            totalBytes: entry.totalBytes,
-            fileCount: entry.fileCount,
-            frontmatter: entry.frontmatter,
-            content,
-            files: entry.files.map((f) => ({
-              path: f.path,
-              size: f.size,
-              sha256: f.sha256,
-              mimeType: f.mimeType,
-              binary: f.binary,
-            })),
-          });
-        }
-        case "read_skill_file": {
-          const skillName = requireStringParam(args, "skill_name");
-          const filePath = requireStringParam(args, "file_path");
-          const deck = optionalStringParam(args, "deck");
-          const { file, data, text } = readExposedSkillFile(
-            skillName,
-            filePath,
-            { allowlist, deck, includeCore }
-          );
-          return ok({
-            skill_name: skillName,
-            path: file.path,
-            size: file.size,
-            sha256: file.sha256,
-            mimeType: file.mimeType,
-            binary: file.binary,
-            ...(text !== undefined
-              ? { text }
-              : { base64: Buffer.from(data).toString("base64") }),
-          });
-        }
-        case "get_deck_manifest": {
-          const deck = requireStringParam(args, "deck");
-          const manifest = buildDeckManifest(deck, { allowlist, includeCore });
-          return ok(manifest as unknown as Record<string, unknown>);
-        }
-        default:
-          throw new JsonRpcError(-32602, `Unknown tool: ${toolName}`);
-      }
-    } catch (error) {
-      if (error instanceof JsonRpcError) throw error;
-      if (
-        error instanceof NotFoundError ||
-        error instanceof ValueError ||
-        error instanceof UnknownDeckError
-      ) {
-        return fail(error.message);
-      }
-      throw error;
+    };
+  } catch (error) {
+    if (error instanceof JsonRpcError) throw error;
+    if (
+      error instanceof NotFoundError ||
+      error instanceof ValueError ||
+      error instanceof UnknownDeckError
+    ) {
+      return {
+        content: [{ type: "text" as const, text: error.message }],
+        isError: true,
+      };
     }
+    throw error;
   }
+}
 
-  // ---- MCP JSON-RPC 2.0 ディスパッチ ----
-
-  function dispatchJsonRpc(req: JsonRpcRequest): {
-    result: unknown;
-    protocolVersion?: McpProtocolVersion;
-  } {
-    const params = isRecord(req.params) ? req.params : {};
-
-    switch (req.method) {
-      case "initialize": {
-        const protocolVersion = negotiateProtocolVersion(
-          params.protocolVersion
-        );
-        const base = {
-          protocolVersion,
-          capabilities: buildCapabilities(),
-          serverInfo: { name: serverName, version: serverVersion },
-        };
-        const result =
-          protocolVersion === "2026-07-28"
-            ? {
-                ...base,
-                resultType: "complete",
-                ttlMs: DEFAULT_TTL_MS,
-                cacheScope: "private",
-              }
-            : base;
-        return { result, protocolVersion };
-      }
-
-      case "server/discover": {
-        const protocolVersion = negotiateProtocolVersion(
-          params.protocolVersion ?? LATEST_PROTOCOL_VERSION
-        );
-        return {
-          protocolVersion,
-          result: {
-            protocolVersion,
-            capabilities: buildCapabilities(),
-            serverInfo: { name: serverName, version: serverVersion },
-            resultType: "complete",
-            ttlMs: DEFAULT_TTL_MS,
-            cacheScope: "private",
-          },
-        };
-      }
-
-      case "ping":
-        return { result: {} };
-
-      case "tools/list":
-        return { result: { tools: MCP_TOOLS } };
-
-      case "tools/call": {
-        const name = requireStringParam(params, "name");
-        const rawArgs = params.arguments;
-        if (rawArgs !== undefined && !isRecord(rawArgs)) {
-          throw new JsonRpcError(-32602, "Tool arguments must be an object");
-        }
-        return { result: callTool(name, rawArgs ?? {}) };
-      }
-
-      default: {
-        const sep = dispatchSep2640Method(req.method, params, {
-          allowlist,
-          includeCore,
+function handleInitialize(
+  params: Record<string, unknown>,
+  config: ResolvedMcpConfig
+): { result: unknown; protocolVersion: McpProtocolVersion } {
+  const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
+  const base = {
+    protocolVersion,
+    capabilities: buildCapabilities(),
+    serverInfo: { name: config.serverName, version: config.serverVersion },
+  };
+  const result =
+    protocolVersion === "2026-07-28"
+      ? {
+          ...base,
+          resultType: "complete",
           ttlMs: DEFAULT_TTL_MS,
-        });
-        if (sep.handled) return { result: sep.result };
-        throw new JsonRpcError(-32601, `Method not found: ${req.method}`);
-      }
-    }
+          cacheScope: "private",
+        }
+      : base;
+  return { result, protocolVersion };
+}
+
+function handleServerDiscover(
+  params: Record<string, unknown>,
+  config: ResolvedMcpConfig
+): { result: unknown; protocolVersion: McpProtocolVersion } {
+  const protocolVersion = negotiateProtocolVersion(
+    params.protocolVersion ?? LATEST_PROTOCOL_VERSION
+  );
+  return {
+    protocolVersion,
+    result: {
+      protocolVersion,
+      capabilities: buildCapabilities(),
+      serverInfo: { name: config.serverName, version: config.serverVersion },
+      resultType: "complete",
+      ttlMs: DEFAULT_TTL_MS,
+      cacheScope: "private",
+    },
+  };
+}
+
+function handleToolsCall(
+  params: Record<string, unknown>,
+  config: ResolvedMcpConfig
+) {
+  const name = requireStringParam(params, "name");
+  const rawArgs = params.arguments;
+  if (rawArgs !== undefined && !isRecord(rawArgs)) {
+    throw new JsonRpcError(-32602, "Tool arguments must be an object");
+  }
+  return callTool(name, rawArgs ?? {}, config);
+}
+
+function withProtocolResultType(
+  method: string,
+  result: unknown,
+  protocolVersion: McpProtocolVersion
+): unknown {
+  if (
+    protocolVersion !== "2026-07-28" ||
+    !RESULT_TYPE_METHODS.has(method) ||
+    !isRecord(result)
+  ) {
+    return result;
+  }
+  return { ...result, resultType: "complete" };
+}
+
+function dispatchJsonRpc(
+  req: JsonRpcRequest,
+  headerProtocolVersion: string | undefined,
+  config: ResolvedMcpConfig
+): { result: unknown; protocolVersion?: McpProtocolVersion } {
+  const params = isRecord(req.params) ? req.params : {};
+
+  if (req.method === "initialize") return handleInitialize(params, config);
+  if (req.method === "server/discover")
+    return handleServerDiscover(params, config);
+  if (req.method === "ping") return { result: {} };
+
+  const activeVersion = negotiateProtocolVersion(headerProtocolVersion);
+
+  if (req.method === "tools/list") {
+    return {
+      result: withProtocolResultType(
+        req.method,
+        { tools: MCP_TOOLS },
+        activeVersion
+      ),
+    };
+  }
+  if (req.method === "tools/call") {
+    return {
+      result: withProtocolResultType(
+        req.method,
+        handleToolsCall(params, config),
+        activeVersion
+      ),
+    };
   }
 
-  app.post("/mcp", async (c) => {
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return c.json(
+  const sep = dispatchSep2640Method(req.method, params, {
+    allowlist: config.allowlist,
+    includeCore: config.includeCore,
+    ttlMs: DEFAULT_TTL_MS,
+  });
+  if (sep.handled) {
+    return {
+      result: withProtocolResultType(req.method, sep.result, activeVersion),
+    };
+  }
+  throw new JsonRpcError(-32601, `Method not found: ${req.method}`);
+}
+
+type ParsedMcpEnvelope =
+  | { kind: "error"; response: Response }
+  | { kind: "notification" }
+  | { kind: "request"; id: JsonRpcId; req: JsonRpcRequest };
+
+function extractInvalidRequestId(payload: unknown): string | number | null {
+  if (!isRecord(payload)) return null;
+  return typeof payload.id === "string" || typeof payload.id === "number"
+    ? payload.id
+    : null;
+}
+
+function isValidJsonRpcEnvelope(
+  payload: unknown
+): payload is Record<string, unknown> & { jsonrpc: "2.0"; method: string } {
+  return (
+    isRecord(payload) &&
+    payload.jsonrpc === "2.0" &&
+    typeof payload.method === "string"
+  );
+}
+
+async function parseMcpEnvelope(c: Context): Promise<ParsedMcpEnvelope> {
+  let payload: unknown;
+  try {
+    payload = await c.req.json();
+  } catch {
+    return {
+      kind: "error",
+      response: c.json(
         {
           jsonrpc: "2.0",
           id: null,
           error: { code: -32700, message: "Parse error" },
         },
         400
-      );
-    }
+      ),
+    };
+  }
 
-    if (
-      !isRecord(payload) ||
-      payload.jsonrpc !== "2.0" ||
-      typeof payload.method !== "string"
-    ) {
-      const id =
-        isRecord(payload) &&
-        (typeof payload.id === "string" || typeof payload.id === "number")
-          ? payload.id
-          : null;
-      return c.json(
+  if (!isValidJsonRpcEnvelope(payload)) {
+    return {
+      kind: "error",
+      response: c.json(
         {
           jsonrpc: "2.0",
-          id,
+          id: extractInvalidRequestId(payload),
           error: { code: -32600, message: "Invalid Request" },
         },
         400
-      );
-    }
+      ),
+    };
+  }
 
-    if (!("id" in payload) || payload.id === undefined) {
-      return c.body(null, 202);
-    }
+  if (!("id" in payload) || payload.id === undefined) {
+    return { kind: "notification" };
+  }
 
-    const id = payload.id as JsonRpcId;
-    const req: JsonRpcRequest = {
+  const id = payload.id as JsonRpcId;
+  return {
+    kind: "request",
+    id,
+    req: {
       jsonrpc: "2.0",
       id,
       method: payload.method,
       params: isRecord(payload.params) ? payload.params : undefined,
-    };
+    },
+  };
+}
 
-    try {
-      const { result, protocolVersion } = dispatchJsonRpc(req);
-      if (protocolVersion) c.header("MCP-Protocol-Version", protocolVersion);
-      return c.json({ jsonrpc: "2.0", id, result }, 200);
-    } catch (error) {
-      if (error instanceof JsonRpcError) {
-        return c.json(
-          {
-            jsonrpc: "2.0",
-            id,
-            error: {
-              code: error.code,
-              message: error.message,
-              ...(error.data !== undefined ? { data: error.data } : {}),
-            },
-          },
-          200
-        );
-      }
-      return c.json(
-        {
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32603, message: "Internal error" },
+function formatJsonRpcErrorResponse(
+  c: Context,
+  id: JsonRpcId,
+  error: unknown
+): Response {
+  if (error instanceof JsonRpcError) {
+    return c.json(
+      {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.data !== undefined ? { data: error.data } : {}),
         },
-        200
-      );
-    }
-  });
+      },
+      200
+    );
+  }
+  return c.json(
+    {
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32603, message: "Internal error" },
+    },
+    200
+  );
+}
 
-  app.get("/mcp", (c) => {
-    c.header("Allow", "POST");
-    return c.json({ error: "Method Not Allowed" }, 405);
-  });
+async function handleMcpPost(
+  c: Context,
+  config: ResolvedMcpConfig
+): Promise<Response> {
+  const envelope = await parseMcpEnvelope(c);
+  if (envelope.kind === "error") return envelope.response;
+  if (envelope.kind === "notification") return c.body(null, 202);
 
-  // ---- Read-Only REST API（Muse VM 同期 / Bundle 配信） ----
+  try {
+    const { result, protocolVersion } = dispatchJsonRpc(
+      envelope.req,
+      c.req.header("mcp-protocol-version"),
+      config
+    );
+    if (protocolVersion) c.header("MCP-Protocol-Version", protocolVersion);
+    return c.json({ jsonrpc: "2.0", id: envelope.id, result }, 200);
+  } catch (error) {
+    return formatJsonRpcErrorResponse(c, envelope.id, error);
+  }
+}
+
+function registerMetadataRoutes(app: Hono, config: ResolvedMcpConfig): void {
+  const protectedResourceHandler = (c: Context) => {
+    const resource = resolveResourceUrl(config.publicResourceUrl, c.req.url);
+    return c.json({
+      resource,
+      authorization_servers: config.authorizationServers,
+      scopes_supported: [REQUIRED_SCOPE],
+      bearer_methods_supported: ["header"],
+    });
+  };
+  app.get("/.well-known/oauth-protected-resource", protectedResourceHandler);
+  app.get(
+    "/.well-known/oauth-protected-resource/mcp",
+    protectedResourceHandler
+  );
+  app.get("/health", (c) => c.json({ ok: true, mode: "read-only" }));
+}
+
+function registerRestRoutes(app: Hono, config: ResolvedMcpConfig): void {
+  const { allowlist, includeCore } = config;
 
   app.get("/v1/decks", (c) => c.json({ decks: listAvailableDecks(allowlist) }));
 
   app.get("/v1/decks/:deck/manifest", (c) => {
-    const deck = c.req.param("deck");
     try {
-      const manifest = buildDeckManifest(deck, { allowlist, includeCore });
+      const manifest = buildDeckManifest(c.req.param("deck"), {
+        allowlist,
+        includeCore,
+      });
       c.header("ETag", `"${manifest.revision}"`);
       if (etagMatches(c.req.header("if-none-match"), manifest.revision)) {
         return c.body(null, 304);
@@ -687,9 +808,11 @@ export function createMcpApp(options: McpServerOptions): Hono {
   });
 
   app.get("/v1/blobs/:sha256", (c) => {
-    const sha256 = c.req.param("sha256");
     try {
-      const blob = resolveExposedBlob(sha256, { allowlist, includeCore });
+      const blob = resolveExposedBlob(c.req.param("sha256"), {
+        allowlist,
+        includeCore,
+      });
       const etag = `"${blob.sha256}"`;
       const cacheControl = "private, max-age=31536000, immutable";
       if (etagMatches(c.req.header("if-none-match"), blob.sha256)) {
@@ -711,6 +834,24 @@ export function createMcpApp(options: McpServerOptions): Hono {
       return handleDomainRestError(c, error);
     }
   });
+}
 
+export function createMcpApp(options: McpServerOptions): Hono {
+  const config = resolveMcpConfig(options);
+  const app = new Hono();
+
+  registerMetadataRoutes(app, config);
+
+  const authMiddleware = createAuthMiddleware(config);
+  app.use("/mcp", authMiddleware);
+  app.use("/v1/*", authMiddleware);
+
+  app.post("/mcp", (c) => handleMcpPost(c, config));
+  app.get("/mcp", (c) => {
+    c.header("Allow", "POST");
+    return c.json({ error: "Method Not Allowed" }, 405);
+  });
+
+  registerRestRoutes(app, config);
   return app;
 }

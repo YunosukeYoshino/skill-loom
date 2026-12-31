@@ -108,7 +108,6 @@ describe("nodeRoutes", () => {
   it("handles full node lifecycle, ETag 304, report, and blob download", async () => {
     const app = createNodeRoutes();
 
-    // Register
     const regRes = await app.request("/nodes/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -124,18 +123,15 @@ describe("nodeRoutes", () => {
     const created = (await regRes.json()) as NodeRecord;
     expect(created.id).toBe("mac-mini");
 
-    // List
     const listRes = await app.request("/nodes");
     expect(listRes.status).toBe(200);
     const listed = (await listRes.json()) as { nodes: NodeRecord[] };
     expect(listed.nodes.map((n) => n.id)).toEqual(["mac-mini"]);
 
-    // Get
     const getRes = await app.request("/nodes/mac-mini");
     expect(getRes.status).toBe(200);
     expect(((await getRes.json()) as NodeRecord).deck).toBe("workstation");
 
-    // Desired + ETag + 304
     const desiredRes = await app.request("/nodes/mac-mini/desired");
     expect(desiredRes.status).toBe(200);
     const etag = desiredRes.headers.get("ETag");
@@ -154,7 +150,6 @@ describe("nodeRoutes", () => {
     });
     expect(weakNotModifiedRes.status).toBe(304);
 
-    // Blob fetch + cache headers
     const guideFile = desired.manifest.skills[0]!.files.find(
       (f) => f.path === "references/guide.md"
     )!;
@@ -167,13 +162,11 @@ describe("nodeRoutes", () => {
     );
     expect(await blobRes.text()).toContain("Hello world");
 
-    // Invalid blob hash -> 400, missing blob -> 404
     const badBlobRes = await app.request("/blobs/not-a-sha256");
     expect(badBlobRes.status).toBe(400);
     const missingBlobRes = await app.request(`/blobs/${"0".repeat(64)}`);
     expect(missingBlobRes.status).toBe(404);
 
-    // Reassign deck
     const deckRes = await app.request("/nodes/mac-mini/deck", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -182,7 +175,6 @@ describe("nodeRoutes", () => {
     expect(deckRes.status).toBe(200);
     expect(((await deckRes.json()) as NodeRecord).deck).toBe("server-bot");
 
-    // Report
     const reportRes = await app.request("/nodes/mac-mini/report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -197,7 +189,6 @@ describe("nodeRoutes", () => {
     expect(reported.appliedSkills).toEqual(["beta"]);
     expect(reported.lastSeenAt).toBeDefined();
 
-    // Error status mappings
     const badIdRes = await app.request("/nodes/INVALID_ID");
     expect(badIdRes.status).toBe(400);
     const unknownDeckRes = await app.request("/nodes/mac-mini/deck", {
@@ -207,7 +198,6 @@ describe("nodeRoutes", () => {
     });
     expect(unknownDeckRes.status).toBe(404);
 
-    // Delete
     const delRes = await app.request("/nodes/mac-mini", { method: "DELETE" });
     expect(delRes.status).toBe(200);
     expect(await delRes.json()).toEqual({ removed: "mac-mini" });
@@ -239,14 +229,12 @@ describe("nodeRoutes", () => {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
 
-    // 1. Initial heartbeat event
     const first = await reader.read();
     expect(first.done).toBe(false);
     const firstChunk = decoder.decode(first.value);
     expect(firstChunk).toContain("event: heartbeat");
     expect(firstChunk).toContain('"nodeId":"sse-node"');
 
-    // 2. Event for another node should be ignored; event for this node should arrive
     publishNodeEvent({
       type: "deck-updated",
       nodeId: "other-node",
@@ -268,7 +256,6 @@ describe("nodeRoutes", () => {
     expect(secondChunk).toContain('"nodeId":"sse-node"');
     expect(secondChunk).not.toContain("other-node");
 
-    // 3. Abort closes stream cleanly
     controller.abort();
     const doneResult = await reader.read();
     expect(doneResult.done).toBe(true);
@@ -280,13 +267,11 @@ describe("nodeRoutes", () => {
       allowedTailscaleUser: "alice@example.com",
     });
 
-    // Missing Tailscale header -> 403
     const noTsRes = await app.request("/nodes", {
       headers: { Authorization: "Bearer super-secret-token" },
     });
     expect(noTsRes.status).toBe(403);
 
-    // Wrong Tailscale user -> 403
     const wrongTsRes = await app.request("/nodes", {
       headers: {
         "Tailscale-User-Login": "bob@example.com",
@@ -295,13 +280,11 @@ describe("nodeRoutes", () => {
     });
     expect(wrongTsRes.status).toBe(403);
 
-    // Valid Tailscale user, missing Bearer token -> 401
     const noTokenRes = await app.request("/nodes", {
       headers: { "Tailscale-User-Login": "alice@example.com" },
     });
     expect(noTokenRes.status).toBe(401);
 
-    // Valid Tailscale user, wrong Bearer token -> 401
     const badTokenRes = await app.request("/nodes", {
       headers: {
         "Tailscale-User-Login": "alice@example.com",
@@ -310,7 +293,6 @@ describe("nodeRoutes", () => {
     });
     expect(badTokenRes.status).toBe(401);
 
-    // Both valid -> 200
     const okRes = await app.request("/nodes", {
       headers: {
         "Tailscale-User-Login": "alice@example.com",
@@ -319,7 +301,6 @@ describe("nodeRoutes", () => {
     });
     expect(okRes.status).toBe(200);
 
-    // Env fallback works when options are omitted
     process.env.MY_SKILLS_HUB_TOKEN = "env-secret";
     process.env.MY_SKILLS_HUB_TAILSCALE_USER = "env-user@example.com";
     const envApp = createNodeRoutes();

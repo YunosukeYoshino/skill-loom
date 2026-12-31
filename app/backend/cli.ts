@@ -103,8 +103,7 @@ import {
 import { trackExternalDeployments } from "./domain/external-deployments";
 import { inspectAndReport } from "./inspectDeployments";
 import { exportPlugin, UnresolvedPluginSkillsError } from "./domain/plugin";
-import { applyNodeSync } from "./connectClient";
-import type { NodeKind } from "../shared/remote-types";
+import { executeConnectAction, parseConnectArgs } from "./connectCli";
 import { computeTristateApplyDelta, TRISTATE_VALUES } from "./domain/tristate";
 import {
   externalSkillCandidates,
@@ -1541,97 +1540,29 @@ async function cmdInstallDeckArgs(argv: string[]): Promise<number> {
   return await inspectingDeployments(() => cmdInstallDeck(name));
 }
 
-async function cmdConnect(args: string[]): Promise<number> {
-  const usage = commandUsage("connect");
-  const action = args[0];
-  if (!action || action === "-h" || action === "--help") {
-    process.stdout.write(`${usage}\n`);
-    return 0;
-  }
+function emitConnectPayload(payload: unknown): number {
+  if (jsonMode) emitJson(payload);
+  else console.log(JSON.stringify(payload, null, 2));
+  return 0;
+}
 
-  let hubUrl = process.env.MY_SKILLS_HUB_URL ?? "";
-  let nodeId = process.env.MY_SKILLS_NODE_ID ?? "";
-  let name = "";
-  let deck = "";
-  let kind: NodeKind = "local-machine";
-  let targetDir = activeDir();
-  let token = process.env.MY_SKILLS_HUB_TOKEN;
-  let dryRun = false;
-  let force = false;
-
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === "--hub" && args[i + 1]) hubUrl = args[++i]!;
-    else if (arg === "--node" && args[i + 1]) nodeId = args[++i]!;
-    else if (arg === "--name" && args[i + 1]) name = args[++i]!;
-    else if (arg === "--deck" && args[i + 1]) deck = args[++i]!;
-    else if (arg === "--kind" && args[i + 1]) kind = args[++i]! as NodeKind;
-    else if (arg === "--target" && args[i + 1]) targetDir = args[++i]!;
-    else if (arg === "--token" && args[i + 1]) token = args[++i]!;
-    else if (arg === "--dry-run") dryRun = true;
-    else if (arg === "--force") force = true;
-    else return cliError(`Unknown connect option: ${arg}`, usage);
-  }
-
-  if (!hubUrl)
-    return cliError("--hub URL (or MY_SKILLS_HUB_URL) is required", usage);
-  const baseUrl = hubUrl.replace(/\/+$/, "");
-
+async function runParsedConnect(
+  parsed: Parameters<typeof executeConnectAction>[0]
+): Promise<number> {
+  const subUsage = subcommandUsage("connect", parsed.action);
   try {
-    if (action === "register") {
-      if (!name || !deck) {
-        return cliError("connect register requires --name and --deck", usage);
-      }
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-      };
-      if (token) headers.authorization = `Bearer ${token}`;
-      const res = await fetch(`${baseUrl}/api/nodes/register`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          ...(nodeId ? { id: nodeId } : {}),
-          name,
-          kind,
-          deck,
-        }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        return cliError(
-          `Hub register failed (${res.status}): ${JSON.stringify(payload)}`,
-          usage
-        );
-      }
-      if (jsonMode) emitJson(payload);
-      else console.log(JSON.stringify(payload, null, 2));
-      return 0;
-    }
-
-    if (action === "sync") {
-      if (!nodeId) {
-        return cliError(
-          "connect sync requires --node ID (or MY_SKILLS_NODE_ID)",
-          usage
-        );
-      }
-      const result = await applyNodeSync({
-        hubUrl: baseUrl,
-        nodeId,
-        targetDir,
-        token,
-        dryRun,
-        force,
-      });
-      if (jsonMode) emitJson(result);
-      else console.log(JSON.stringify(result, null, 2));
-      return 0;
-    }
-
-    return cliError(`Unknown connect action: ${action}`, usage);
+    const outcome = await executeConnectAction(parsed);
+    if (!outcome.ok) return cliError(outcome.error, subUsage);
+    return emitConnectPayload(outcome.payload);
   } catch (error) {
-    return failFromError(error, usage);
+    return failFromError(error, subUsage);
   }
+}
+
+async function cmdConnect(args: string[]): Promise<number> {
+  const parsed = parseConnectArgs(args, activeDir());
+  if (!parsed.ok) return cliError(parsed.error, commandUsage("connect"));
+  return runParsedConnect(parsed.value);
 }
 
 const COMMAND_HANDLERS: Record<

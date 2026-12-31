@@ -1,8 +1,3 @@
-/**
- * SEP-2640 (`io.modelcontextprotocol/skills`) と `skill://` リソース操作ハンドラ。
- * すべてのスキルを静的 SHA-256 マニフェスト配列で返し、`"dynamic"` は使用しない。
- */
-
 import type { SkillManifestEntry } from "../../shared/remote-types";
 import { UnknownDeckError } from "../domain/decks";
 import { NotFoundError, ValueError } from "../domain/errors";
@@ -62,10 +57,7 @@ function runInvalidParams<T>(fn: () => T): T {
   }
 }
 
-function parseSkillUri(
-  uri: string,
-  allowlist: ReadonlySet<string>
-): { deck: string; name: string; subPath: string } {
+function extractSkillUriSegments(uri: string): string[] {
   if (!uri.startsWith("skill://")) {
     throw new JsonRpcError(-32602, `Invalid skill URI scheme: ${uri}`);
   }
@@ -75,32 +67,44 @@ function parseSkillUri(
   }
   const rawSegments = body.split("/");
   const segments =
-    rawSegments.length > 1 && rawSegments[rawSegments.length - 1] === ""
+    rawSegments.length > 1 && rawSegments.at(-1) === ""
       ? rawSegments.slice(0, -1)
       : rawSegments;
   if (segments.length < 2) {
     throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
   }
-  for (const seg of segments) {
-    if (!seg || seg === "." || seg === "..") {
-      throw new JsonRpcError(-32602, `Invalid path segment in URI: ${uri}`);
-    }
+  if (segments.some((seg) => !seg || seg === "." || seg === "..")) {
+    throw new JsonRpcError(-32602, `Invalid path segment in URI: ${uri}`);
   }
+  return segments;
+}
 
+function matchAllowlistedDeck(
+  segments: readonly string[],
+  allowlist: ReadonlySet<string>,
+  uri: string
+): { deck: string; name: string; subPath: string } | undefined {
   const normalizedBody = segments.join("/");
   const sortedDecks = [...allowlist].sort((a, b) => b.length - a.length);
   for (const candidateDeck of sortedDecks) {
     const prefix = `${candidateDeck}/`;
-    if (normalizedBody.startsWith(prefix)) {
-      const remainder = normalizedBody.slice(prefix.length).split("/");
-      const [name, ...rest] = remainder as [string, ...string[]];
-      if (!name) {
-        throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
-      }
-      return { deck: candidateDeck, name, subPath: rest.join("/") };
+    if (!normalizedBody.startsWith(prefix)) continue;
+    const [name, ...rest] = normalizedBody.slice(prefix.length).split("/");
+    if (!name) {
+      throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
     }
+    return { deck: candidateDeck, name, subPath: rest.join("/") };
   }
+  return undefined;
+}
 
+function parseSkillUri(
+  uri: string,
+  allowlist: ReadonlySet<string>
+): { deck: string; name: string; subPath: string } {
+  const segments = extractSkillUriSegments(uri);
+  const matched = matchAllowlistedDeck(segments, allowlist, uri);
+  if (matched) return matched;
   const [deck, name, ...rest] = segments as [string, string, ...string[]];
   return { deck, name, subPath: rest.join("/") };
 }
@@ -114,6 +118,35 @@ function formatSep2640Resources(deck: string, entry: SkillManifestEntry) {
   }));
 }
 
+type DirectoryEntry = {
+  name: string;
+  uri: string;
+  type: "file" | "directory";
+  size?: number;
+  mimeType?: string;
+  digest?: string;
+};
+
+function selectFilesUnderDir(
+  entry: SkillManifestEntry,
+  subDir: string,
+  baseUri: string
+) {
+  if (!subDir) return entry.files;
+  if (entry.files.some((f) => f.path === subDir)) {
+    throw new JsonRpcError(
+      -32602,
+      `URI refers to a file, not a directory: ${baseUri}`
+    );
+  }
+  const prefix = `${subDir}/`;
+  const matchedFiles = entry.files.filter((f) => f.path.startsWith(prefix));
+  if (matchedFiles.length === 0) {
+    throw new JsonRpcError(-32602, `Directory not found: ${baseUri}`);
+  }
+  return matchedFiles;
+}
+
 function directoryEntriesForSkill(
   deck: string,
   entry: SkillManifestEntry,
@@ -122,32 +155,10 @@ function directoryEntriesForSkill(
   const baseUri = subDir
     ? `skill://${deck}/${entry.name}/${subDir}`
     : `skill://${deck}/${entry.name}`;
-
-  if (subDir && entry.files.some((f) => f.path === subDir)) {
-    throw new JsonRpcError(
-      -32602,
-      `URI refers to a file, not a directory: ${baseUri}`
-    );
-  }
-
+  const matchedFiles = selectFilesUnderDir(entry, subDir, baseUri);
   const prefix = subDir ? `${subDir}/` : "";
-  const matchedFiles = subDir
-    ? entry.files.filter((f) => f.path.startsWith(prefix))
-    : entry.files;
-
-  if (subDir && matchedFiles.length === 0) {
-    throw new JsonRpcError(-32602, `Directory not found: ${baseUri}`);
-  }
-
   const dirNames = new Set<string>();
-  const entries: Array<{
-    name: string;
-    uri: string;
-    type: "file" | "directory";
-    size?: number;
-    mimeType?: string;
-    digest?: string;
-  }> = [];
+  const entries: DirectoryEntry[] = [];
 
   for (const file of matchedFiles) {
     const rel = subDir ? file.path.slice(prefix.length) : file.path;
@@ -161,18 +172,17 @@ function directoryEntriesForSkill(
         mimeType: file.mimeType,
         digest: `sha256:${file.sha256}`,
       });
-    } else {
-      const childDir = rel.slice(0, slashIdx);
-      if (!dirNames.has(childDir)) {
-        dirNames.add(childDir);
-        const childPath = subDir ? `${subDir}/${childDir}` : childDir;
-        entries.push({
-          name: childDir,
-          uri: `skill://${deck}/${entry.name}/${childPath}`,
-          type: "directory",
-        });
-      }
+      continue;
     }
+    const childDir = rel.slice(0, slashIdx);
+    if (dirNames.has(childDir)) continue;
+    dirNames.add(childDir);
+    const childPath = subDir ? `${subDir}/${childDir}` : childDir;
+    entries.push({
+      name: childDir,
+      uri: `skill://${deck}/${entry.name}/${childPath}`,
+      type: "directory",
+    });
   }
 
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

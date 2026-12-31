@@ -1,11 +1,3 @@
-/**
- * フロント PC 側 `skill-loom connect` の Pull + Reconcile クライアント。
- *
- * Hub の Desired Manifest と Content-Addressed Blobs を取得し、
- * クライアント側で SHA-256 を再検証した上で原子的ステージング・差し替えを行う。
- * Unmanaged ディレクトリとローカル改変（Drift）は安全側に保護する。
- */
-
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -28,6 +20,7 @@ import { canonicalPath } from "./domain/catalogPaths";
 import { ValueError } from "./domain/errors";
 import { readJsonFile } from "./domain/json-file";
 import { assertNodeId } from "./domain/nodes";
+import { trashPath } from "./domain/projection";
 import {
   assertSkillName,
   skillFilePath,
@@ -66,6 +59,14 @@ export type ApplyNodeSyncResult = {
   reportSent: boolean;
 };
 
+type MutablePlanBuckets = {
+  toInstall: string[];
+  toUpdate: string[];
+  toRemove: string[];
+  drifted: string[];
+  unchanged: string[];
+};
+
 function sortLex(items: string[]): string[] {
   return [...items].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -77,6 +78,20 @@ function pathExistsNoFollow(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNodeLocalState(value: unknown): value is NodeLocalState {
+  if (!isPlainObject(value)) return false;
+  return (
+    value.schemaVersion === 1 &&
+    typeof value.nodeId === "string" &&
+    typeof value.revision === "string" &&
+    isPlainObject(value.managed)
+  );
 }
 
 function resolveSafeSkillDir(targetDir: string, skillName: string): string {
@@ -99,21 +114,13 @@ function readLocalState(targetDir: string): NodeLocalState | undefined {
   const statePath = join(targetDir, NODE_STATE_FILENAME);
   if (!existsSync(statePath)) return undefined;
   const parsed = readJsonFile(statePath);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new ValueError(`Corrupted node state file: ${statePath}`);
   }
-  const candidate = parsed as Partial<NodeLocalState>;
-  if (
-    candidate.schemaVersion !== 1 ||
-    typeof candidate.nodeId !== "string" ||
-    typeof candidate.revision !== "string" ||
-    typeof candidate.managed !== "object" ||
-    candidate.managed === null ||
-    Array.isArray(candidate.managed)
-  ) {
+  if (!isNodeLocalState(parsed)) {
     throw new ValueError(`Invalid node state schema: ${statePath}`);
   }
-  return candidate as NodeLocalState;
+  return parsed;
 }
 
 function safeCurrentTreeHash(skillDir: string): string | null {
@@ -126,80 +133,83 @@ function safeCurrentTreeHash(skillDir: string): string | null {
   }
 }
 
-/**
- * Hub の Desired Manifest とローカル `targetDir` / state を比較し、同期計画を算出する。
- *
- * - Unmanaged ディレクトリ（state の `managed` に無く既に存在するもの）は上書き・削除しない。
- * - Managed だが実ディレクトリの `skillTreeHash` が記録値と違うものは `drifted` に分類する。
- * - Managed にあって Desired から消えたものは `toRemove`（ただし Drift していれば `drifted` 優先）。
- */
+function classifyDesiredSkill(
+  skill: SkillManifestEntry,
+  targetDir: string,
+  managed: Record<string, { treeHash: string }>,
+  buckets: MutablePlanBuckets
+): void {
+  const skillDir = resolveSafeSkillDir(targetDir, skill.name);
+  if (!pathExistsNoFollow(skillDir)) {
+    buckets.toInstall.push(skill.name);
+    return;
+  }
+  const managedEntry = managed[skill.name];
+  if (!managedEntry) return;
+
+  const actualHash = safeCurrentTreeHash(skillDir);
+  if (actualHash !== managedEntry.treeHash) {
+    buckets.drifted.push(skill.name);
+  } else if (managedEntry.treeHash === skill.treeHash) {
+    buckets.unchanged.push(skill.name);
+  } else {
+    buckets.toUpdate.push(skill.name);
+  }
+}
+
+function classifyDroppedManagedSkill(
+  name: string,
+  managedEntry: { treeHash: string },
+  targetDir: string,
+  buckets: MutablePlanBuckets
+): void {
+  const skillDir = resolveSafeSkillDir(targetDir, name);
+  if (!pathExistsNoFollow(skillDir)) {
+    buckets.toRemove.push(name);
+    return;
+  }
+  const actualHash = safeCurrentTreeHash(skillDir);
+  if (actualHash !== managedEntry.treeHash) {
+    buckets.drifted.push(name);
+  } else {
+    buckets.toRemove.push(name);
+  }
+}
+
 function planNodeSync(
   desired: NodeDesiredResponse,
   targetDir: string
 ): NodeSyncPlan {
   const state = readLocalState(targetDir);
   const managed = state?.managed ?? {};
+  const buckets: MutablePlanBuckets = {
+    toInstall: [],
+    toUpdate: [],
+    toRemove: [],
+    drifted: [],
+    unchanged: [],
+  };
 
-  const toInstall: string[] = [];
-  const toUpdate: string[] = [];
-  const toRemove: string[] = [];
-  const drifted: string[] = [];
-  const unchanged: string[] = [];
-
-  const desiredByName = new Map<string, SkillManifestEntry>();
+  const desiredNames = new Set<string>();
   for (const skill of desired.manifest.skills) {
     assertSkillName(skill.name);
-    desiredByName.set(skill.name, skill);
-  }
-
-  for (const skill of desired.manifest.skills) {
-    const skillDir = resolveSafeSkillDir(targetDir, skill.name);
-    const existsOnDisk = pathExistsNoFollow(skillDir);
-    const managedEntry = managed[skill.name];
-
-    if (!existsOnDisk) {
-      toInstall.push(skill.name);
-      continue;
-    }
-
-    if (!managedEntry) {
-      // Unmanaged ディレクトリは保護し、上書き・削除対象に含めない
-      continue;
-    }
-
-    const actualHash = safeCurrentTreeHash(skillDir);
-    if (actualHash === null || actualHash !== managedEntry.treeHash) {
-      drifted.push(skill.name);
-    } else if (managedEntry.treeHash === skill.treeHash) {
-      unchanged.push(skill.name);
-    } else {
-      toUpdate.push(skill.name);
-    }
+    desiredNames.add(skill.name);
+    classifyDesiredSkill(skill, targetDir, managed, buckets);
   }
 
   for (const [name, managedEntry] of Object.entries(managed)) {
-    if (desiredByName.has(name)) continue;
-    const skillDir = resolveSafeSkillDir(targetDir, name);
-    if (!pathExistsNoFollow(skillDir)) {
-      toRemove.push(name);
-      continue;
-    }
-    const actualHash = safeCurrentTreeHash(skillDir);
-    if (actualHash === null || actualHash !== managedEntry.treeHash) {
-      drifted.push(name);
-    } else {
-      toRemove.push(name);
-    }
+    if (desiredNames.has(name)) continue;
+    classifyDroppedManagedSkill(name, managedEntry, targetDir, buckets);
   }
 
   return {
     nodeId: desired.nodeId,
     revision: desired.revision,
-    toInstall: sortLex(toInstall),
-    toUpdate: sortLex(toUpdate),
-    toRemove: sortLex(toRemove),
-    drifted: sortLex(drifted),
-    unchanged: sortLex(unchanged),
+    toInstall: sortLex(buckets.toInstall),
+    toUpdate: sortLex(buckets.toUpdate),
+    toRemove: sortLex(buckets.toRemove),
+    drifted: sortLex(buckets.drifted),
+    unchanged: sortLex(buckets.unchanged),
   };
 }
 
@@ -269,11 +279,10 @@ function replaceSkillDirAtomically(
   try {
     renameSync(stagedSkillDir, finalSkillDir);
   } catch (error) {
-    // ロールバックを試みる
     try {
       renameSync(backupDir, finalSkillDir);
     } catch {
-      // 元の例外を優先
+      // Preserve the original replacement failure over rollback error.
     }
     throw error;
   }
@@ -394,7 +403,7 @@ function removeManagedSkills(targetDir: string, deleteList: string[]): void {
         `Refusing to remove non-directory skill target: ${targetSkillDir}`
       );
     }
-    rmSync(targetSkillDir, { recursive: true, force: true });
+    trashPath(targetSkillDir);
   }
 }
 
@@ -422,9 +431,6 @@ async function sendSyncReport(
   }
 }
 
-/**
- * Hub から Desired Manifest と必要 Blob を取得・検証し、`targetDir` へ原子的に反映する。
- */
 export async function applyNodeSync(
   options: ApplyNodeSyncOptions
 ): Promise<ApplyNodeSyncResult> {
@@ -438,6 +444,12 @@ export async function applyNodeSync(
     options.nodeId,
     options.token
   );
+  if (desired.nodeId !== options.nodeId) {
+    throw new ValueError(
+      `Desired manifest nodeId mismatch: expected ${options.nodeId}, got ${desired.nodeId}`
+    );
+  }
+
   const plan = planNodeSync(desired, options.targetDir);
   if (options.dryRun) {
     return { plan, applied: false, reportSent: false };

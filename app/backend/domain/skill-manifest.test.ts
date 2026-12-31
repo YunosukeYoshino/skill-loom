@@ -157,4 +157,37 @@ describe("skill-manifest", () => {
     );
     expect(() => buildDeckManifest("remote-public")).toThrow(ValueError);
   });
+
+  it("invalidates cached blob digests immediately when a file is modified", () => {
+    const allowlist = new Set(["remote-public"]);
+    const before = buildDeckManifest("remote-public", { allowlist });
+    const oldGuide = before.skills[0]!.files.find(
+      (f) => f.path === "references/guide.md"
+    )!;
+    expect(
+      new TextDecoder().decode(
+        resolveExposedBlob(oldGuide.sha256, { allowlist }).data
+      )
+    ).toContain("Step 1.");
+
+    writeFileSync(
+      join(root, "skills/core/alpha/references/guide.md"),
+      "# Alpha Guide\nStep 2: Updated content.\n"
+    );
+
+    expect(() => resolveExposedBlob(oldGuide.sha256, { allowlist })).toThrow(
+      NotFoundError
+    );
+
+    const after = buildDeckManifest("remote-public", { allowlist });
+    const newGuide = after.skills[0]!.files.find(
+      (f) => f.path === "references/guide.md"
+    )!;
+    expect(newGuide.sha256).not.toBe(oldGuide.sha256);
+    expect(
+      new TextDecoder().decode(
+        resolveExposedBlob(newGuide.sha256, { allowlist }).data
+      )
+    ).toContain("Step 2: Updated content.");
+  });
 });

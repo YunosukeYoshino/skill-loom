@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hono } from "hono";
+import { ValueError } from "../domain/errors";
 import { formatStartupBanner, loadMcpRuntimeConfig } from "./entry";
 import { createMcpApp } from "./server";
 
@@ -22,6 +23,7 @@ async function rpc(
     token?: string;
     origin?: string;
     url?: string;
+    protocolVersion?: string;
   } = {}
 ): Promise<{ status: number; headers: Headers; body: JsonRpcResponse }> {
   const headers: Record<string, string> = {
@@ -32,6 +34,9 @@ async function rpc(
   }
   if (options.origin !== undefined) {
     headers.Origin = options.origin;
+  }
+  if (options.protocolVersion !== undefined) {
+    headers["MCP-Protocol-Version"] = options.protocolVersion;
   }
   const res = await app.request(options.url ?? "http://localhost:4041/mcp", {
     method: "POST",
@@ -201,7 +206,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(unauthRest.status).toBe(401);
 
-    // 認証未設定かつ allowAnonymous=false（既定）は fail-closed で 401
     const noAuthApp = createMcpApp({
       allowedDecks: ["remote-public"],
       publicResourceUrl: PUBLIC_URL,
@@ -212,7 +216,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(failClosedAuth.status).toBe(401);
 
-    // allowedDecks が空配列なら includeCore=true でも fail-closed で 0 件しか公開しない
     const emptyDecksApp = createMcpApp({
       allowedDecks: [],
       includeCore: true,
@@ -267,32 +270,27 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       },
     });
 
-    // Static bearer OK
     const staticOk = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: `Bearer ${STATIC_TOKEN}` },
     });
     expect(staticOk.status).toBe(200);
 
-    // Wrong static bearer -> 401
     const staticBad = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: "Bearer wrong-token" },
     });
     expect(staticBad.status).toBe(401);
 
-    // OAuth valid audience + skills:read -> 200
     const oauthOk = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: "Bearer oauth-good" },
     });
     expect(oauthOk.status).toBe(200);
     expect(seenResources).toContain(PUBLIC_URL);
 
-    // Missing skills:read scope -> 401
     const wrongScope = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: "Bearer oauth-wrong-scope" },
     });
     expect(wrongScope.status).toBe(401);
 
-    // Wrong audience -> 401
     const wrongAud = await app.request("http://localhost:4041/v1/decks", {
       headers: { Authorization: "Bearer oauth-wrong-aud" },
     });
@@ -364,7 +362,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       serverVersion: "1.2.3",
     });
 
-    // Legacy 2025-11-25 initialize
     const initLegacy = await rpc(
       app,
       "initialize",
@@ -385,7 +382,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       serverInfo: { name: "custom-skill-loom", version: "1.2.3" },
     });
 
-    // 2026-07-28 initialize includes complete/ttlMs/cacheScope
     const init2026 = await rpc(
       app,
       "initialize",
@@ -407,7 +403,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       cacheScope: "private",
     });
 
-    // MCP 2026-07-28 server/discover
     const discover = await rpc(
       app,
       "server/discover",
@@ -430,7 +425,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       serverInfo: { name: "custom-skill-loom", version: "1.2.3" },
     });
 
-    // JSON-RPC notification (no id) -> 202
     const notif = await app.request("http://localhost:4041/mcp", {
       method: "POST",
       headers: {
@@ -445,7 +439,25 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(notif.status).toBe(202);
   });
 
-  it("exposes 5 read-only tools in deterministic order with readOnlyHint and structuredContent", async () => {
+  it("rejects allowAnonymous when bearerToken or verifyToken is also configured", () => {
+    expect(() =>
+      createMcpApp({
+        allowedDecks: ["remote-public"],
+        allowAnonymous: true,
+        bearerToken: STATIC_TOKEN,
+      })
+    ).toThrow(ValueError);
+
+    expect(() =>
+      createMcpApp({
+        allowedDecks: ["remote-public"],
+        allowAnonymous: true,
+        verifyToken: async () => ({ valid: true }),
+      })
+    ).toThrow(ValueError);
+  });
+
+  it("lists 5 read-only tools in deterministic order with readOnlyHint and schemas", async () => {
     const app = createMcpApp({
       allowedDecks: ["remote-public"],
       bearerToken: STATIC_TOKEN,
@@ -476,8 +488,14 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       expect(tool.inputSchema).toBeDefined();
       expect(tool.outputSchema).toBeDefined();
     }
+  });
 
-    // 1. list_decks
+  it("executes list_decks and paginated search_skills returning layer-1 metadata only", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
     const decksCall = await rpc(
       app,
       "tools/call",
@@ -490,7 +508,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     };
     expect(decksStructured.decks.map((d) => d.name)).toEqual(["remote-public"]);
 
-    // 2. search_skills (layer 1 only + pagination + query)
     const searchPage1 = await rpc(
       app,
       "tools/call",
@@ -520,8 +537,14 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     };
     expect(page2.skills.map((s) => s.name)).toEqual(["gamma"]);
     expect(page2.nextCursor).toBeUndefined();
+  });
 
-    // 3. get_skill (layer 2: SKILL.md + files)
+  it("executes get_skill, read_skill_file (text and binary), and get_deck_manifest", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
     const getSkill = await rpc(
       app,
       "tools/call",
@@ -541,7 +564,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       "references/guide.md",
     ]);
 
-    // 4. read_skill_file (layer 3: text + binary base64)
     const readText = await rpc(
       app,
       "tools/call",
@@ -584,7 +606,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02, 0x03])
     );
 
-    // 5. get_deck_manifest
     const manifestCall = await rpc(
       app,
       "tools/call",
@@ -599,8 +620,14 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(manifestData.deck).toBe("remote-public");
     expect(manifestData.revision).toMatch(/^[0-9a-f]{64}$/);
     expect(manifestData.skills.map((s) => s.name)).toEqual(["alpha", "gamma"]);
+  });
 
-    // Rejections: disallowed deck, private skill, drafts/, path traversal
+  it("rejects tool calls targeting disallowed decks, private skills, drafts, or traversal paths", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
     const deniedDeck = await rpc(
       app,
       "tools/call",
@@ -640,13 +667,12 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(traversal.body.result?.isError).toBe(true);
   });
 
-  it("supports SEP-2640 skills/list, skills/get, resources/read, resources/directory/read and returns proper JSON-RPC errors", async () => {
+  it("supports SEP-2640 skills/list and skills/get with static digests", async () => {
     const app = createMcpApp({
       allowedDecks: ["remote-public"],
       bearerToken: STATIC_TOKEN,
     });
 
-    // skills/list: static array (never "dynamic") with sha256 digests
     const listRes = await rpc(app, "skills/list", {}, { token: STATIC_TOKEN });
     expect(listRes.body.error).toBeUndefined();
     const listResult = listRes.body.result as {
@@ -669,7 +695,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(alpha.frontmatter.name).toBe("alpha");
     expect(alpha.resources[0]!.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
 
-    // skills/get
     const getRes = await rpc(
       app,
       "skills/get",
@@ -679,7 +704,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(getRes.body.error).toBeUndefined();
     expect(getRes.body.result?.content).toContain("# Alpha");
 
-    // skills/get missing or private -> -32602
     const getMissing = await rpc(
       app,
       "skills/get",
@@ -687,8 +711,14 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       { token: STATIC_TOKEN }
     );
     expect(getMissing.body.error?.code).toBe(-32602);
+  });
 
-    // resources/read text and binary
+  it("supports resources/read for text and binary blobs and rejects traversal", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
     const readText = await rpc(
       app,
       "resources/read",
@@ -716,7 +746,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02, 0x03])
     );
 
-    // resources/read invalid path / missing -> -32602
     const readTraversal = await rpc(
       app,
       "resources/read",
@@ -724,8 +753,14 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       { token: STATIC_TOKEN }
     );
     expect(readTraversal.body.error?.code).toBe(-32602);
+  });
 
-    // resources/directory/read root and subdir
+  it("supports resources/directory/read and returns JSON-RPC errors for invalid targets and unknown methods", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
     const dirRoot = await rpc(
       app,
       "resources/directory/read",
@@ -757,7 +792,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
       "file:guide.md",
     ]);
 
-    // resources/directory/read on file URI or missing dir -> -32602
     const dirOnFile = await rpc(
       app,
       "resources/directory/read",
@@ -774,7 +808,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(dirMissing.body.error?.code).toBe(-32602);
 
-    // resources/subscribe and unknown method -> -32601
     const subscribe = await rpc(
       app,
       "resources/subscribe",
@@ -792,6 +825,40 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(unknown.body.error?.code).toBe(-32601);
   });
 
+  it("attaches resultType: complete consistently for MCP 2026-07-28 and omits it for legacy versions", async () => {
+    const app = createMcpApp({
+      allowedDecks: ["remote-public"],
+      bearerToken: STATIC_TOKEN,
+    });
+
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["tools/list", {}],
+      ["tools/call", { name: "list_decks", arguments: {} }],
+      ["skills/list", {}],
+      ["skills/get", { uri: "skill://remote-public/alpha/SKILL.md" }],
+      [
+        "resources/read",
+        { uri: "skill://remote-public/alpha/references/guide.md" },
+      ],
+      ["resources/directory/read", { uri: "skill://remote-public/alpha" }],
+      ["resources/list", {}],
+    ];
+
+    for (const [method, params] of calls) {
+      const res2026 = await rpc(app, method, params, {
+        token: STATIC_TOKEN,
+        protocolVersion: "2026-07-28",
+      });
+      expect(res2026.body.result?.resultType).toBe("complete");
+
+      const resLegacy = await rpc(app, method, params, {
+        token: STATIC_TOKEN,
+        protocolVersion: "2025-11-25",
+      });
+      expect(resLegacy.body.result?.resultType).toBeUndefined();
+    }
+  });
+
   it("serves Read-Only REST endpoints with ETag 304, file reads, and immutable blobs", async () => {
     const app = createMcpApp({
       allowedDecks: ["remote-public"],
@@ -799,7 +866,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     });
     const authHeaders = { Authorization: `Bearer ${STATIC_TOKEN}` };
 
-    // GET /v1/decks
     const decksRes = await app.request("http://localhost:4041/v1/decks", {
       headers: authHeaders,
     });
@@ -809,7 +875,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     };
     expect(decksBody.decks.map((d) => d.name)).toEqual(["remote-public"]);
 
-    // GET /v1/decks/:deck/manifest + ETag + 304
     const manifestRes = await app.request(
       "http://localhost:4041/v1/decks/remote-public/manifest",
       { headers: authHeaders }
@@ -837,14 +902,12 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(notModified.status).toBe(304);
 
-    // Disallowed deck -> 404
     const privateManifest = await app.request(
       "http://localhost:4041/v1/decks/private-only/manifest",
       { headers: authHeaders }
     );
     expect(privateManifest.status).toBe(404);
 
-    // GET /v1/skills?q=gamma
     const skillsSearch = await app.request(
       "http://localhost:4041/v1/skills?q=gamma",
       { headers: authHeaders }
@@ -855,7 +918,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     };
     expect(skillsSearchBody.skills.map((s) => s.name)).toEqual(["gamma"]);
 
-    // GET /v1/skills/:name
     const skillDetail = await app.request(
       "http://localhost:4041/v1/skills/alpha",
       { headers: authHeaders }
@@ -868,7 +930,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(detailBody.name).toBe("alpha");
     expect(detailBody.content).toContain("# Alpha");
 
-    // GET /v1/skills/:name/files/*
     const fileRes = await app.request(
       "http://localhost:4041/v1/skills/alpha/files/references/guide.md",
       { headers: authHeaders }
@@ -877,14 +938,12 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     expect(fileRes.headers.get("content-type")).toBe("text/markdown");
     expect(await fileRes.text()).toContain("Step 1: Verify manifest.");
 
-    // Encoded path traversal -> 400
     const fileTraversal = await app.request(
       "http://localhost:4041/v1/skills/alpha/files/..%2Fbeta%2FSKILL.md",
       { headers: authHeaders }
     );
     expect(fileTraversal.status).toBe(400);
 
-    // GET /v1/blobs/:sha256
     const alphaEntry = manifest.skills.find((s) => s.name === "alpha")!;
     const guideFile = alphaEntry.files.find(
       (f) => f.path === "references/guide.md"
@@ -899,14 +958,12 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(await blobRes.text()).toContain("Step 1: Verify manifest.");
 
-    // Invalid sha256 -> 400
     const badBlob = await app.request(
       "http://localhost:4041/v1/blobs/not-a-sha",
       { headers: authHeaders }
     );
     expect(badBlob.status).toBe(400);
 
-    // Blob belonging only to disallowed private-only deck -> 404
     const privateApp = createMcpApp({
       allowedDecks: ["private-only"],
       bearerToken: STATIC_TOKEN,
@@ -925,7 +982,6 @@ describe("Plane 2 Read-Only MCP + SEP-2640 + Bundle REST server", () => {
     );
     expect(leakedBlob.status).toBe(404);
 
-    // GET /mcp is not allowed (read-only stateless POST only)
     const getMcp = await app.request("http://localhost:4041/mcp", {
       headers: authHeaders,
     });

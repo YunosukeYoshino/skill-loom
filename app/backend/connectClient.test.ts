@@ -25,11 +25,13 @@ describe("connectClient", () => {
   let catalogRoot: string;
   let nodesRoot: string;
   let targetDir: string;
+  let trashRoot: string;
   let prevCatalogDir: string | undefined;
   let prevExplicit: string | undefined;
   let prevNodesDir: string | undefined;
   let prevToken: string | undefined;
   let prevTsUser: string | undefined;
+  let prevTrashBin: string | undefined;
 
   const HUB_URL = "http://hub.internal";
 
@@ -43,16 +45,28 @@ describe("connectClient", () => {
     catalogRoot = mkdtempSync(join(tmpdir(), "skill-loom-connect-catalog-"));
     nodesRoot = mkdtempSync(join(tmpdir(), "skill-loom-connect-nodes-"));
     targetDir = mkdtempSync(join(tmpdir(), "skill-loom-connect-target-"));
+    trashRoot = mkdtempSync(join(tmpdir(), "skill-loom-connect-trash-"));
 
     prevCatalogDir = process.env.MY_SKILLS_CATALOG_DIR;
     prevExplicit = process.env.MY_SKILLS_CATALOG_EXPLICIT;
     prevNodesDir = process.env.MY_SKILLS_NODES_DIR;
     prevToken = process.env.MY_SKILLS_HUB_TOKEN;
     prevTsUser = process.env.MY_SKILLS_HUB_TAILSCALE_USER;
+    prevTrashBin = process.env.MY_SKILLS_TRASH_BIN;
+
+    const trashStubPath = join(trashRoot, "trash-stub");
+    const trashedDir = join(trashRoot, "items");
+    mkdirSync(trashedDir, { recursive: true });
+    writeFileSync(
+      trashStubPath,
+      `#!/usr/bin/env bash\nset -euo pipefail\nfor path in "$@"; do mv -- "$path" "${trashedDir}/$(basename "$path")"; done\n`
+    );
+    chmodSync(trashStubPath, 0o755);
 
     process.env.MY_SKILLS_CATALOG_DIR = catalogRoot;
     process.env.MY_SKILLS_CATALOG_EXPLICIT = "1";
     process.env.MY_SKILLS_NODES_DIR = nodesRoot;
+    process.env.MY_SKILLS_TRASH_BIN = trashStubPath;
     delete process.env.MY_SKILLS_HUB_TOKEN;
     delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
 
@@ -126,10 +140,13 @@ describe("connectClient", () => {
     if (prevTsUser === undefined)
       delete process.env.MY_SKILLS_HUB_TAILSCALE_USER;
     else process.env.MY_SKILLS_HUB_TAILSCALE_USER = prevTsUser;
+    if (prevTrashBin === undefined) delete process.env.MY_SKILLS_TRASH_BIN;
+    else process.env.MY_SKILLS_TRASH_BIN = prevTrashBin;
 
     rmSync(catalogRoot, { recursive: true, force: true });
     rmSync(nodesRoot, { recursive: true, force: true });
     rmSync(targetDir, { recursive: true, force: true });
+    rmSync(trashRoot, { recursive: true, force: true });
   });
 
   it("performs initial sync with SHA-256 verification and reports status to Hub, then skips blobs on second sync", async () => {
@@ -142,7 +159,6 @@ describe("connectClient", () => {
       return app.fetch(req);
     };
 
-    // Dry-run does not touch disk or report
     const dryRes = await applyNodeSync({
       hubUrl: HUB_URL,
       nodeId: "front-pc",
@@ -157,7 +173,6 @@ describe("connectClient", () => {
     expect(blobRequests).toBe(0);
     expect(existsSync(join(targetDir, "alpha"))).toBe(false);
 
-    // 1st real sync
     const first = await applyNodeSync({
       hubUrl: HUB_URL,
       nodeId: "front-pc",
@@ -184,7 +199,6 @@ describe("connectClient", () => {
     expect(nodeAfterFirst.driftSkills).toEqual([]);
     expect(nodeAfterFirst.lastSeenAt).toBeDefined();
 
-    // 2nd sync: all unchanged, zero blob fetches
     blobRequests = 0;
     const second = await applyNodeSync({
       hubUrl: HUB_URL,
@@ -213,14 +227,12 @@ describe("connectClient", () => {
       fetchImpl: app.fetch,
     });
 
-    // Locally edit alpha
     const localAlphaPath = join(targetDir, "alpha/SKILL.md");
     writeFileSync(
       localAlphaPath,
       "---\nname: alpha\ndescription: Alpha skill\n---\n\n# Local Edit\n"
     );
 
-    // Also update beta on Hub to verify non-drifted skill still updates cleanly
     writeFileSync(
       join(catalogRoot, "skills/core/beta/SKILL.md"),
       "---\nname: beta\ndescription: Beta skill\n---\n\n# Beta v2\n"
@@ -238,7 +250,6 @@ describe("connectClient", () => {
     expect(safeSync.applied).toBe(true);
     expect(safeSync.reportSent).toBe(true);
 
-    // Alpha keeps local edit; Beta is updated
     expect(readFileSync(localAlphaPath, "utf-8")).toContain("# Local Edit");
     expect(readFileSync(join(targetDir, "beta/SKILL.md"), "utf-8")).toContain(
       "# Beta v2"
@@ -248,7 +259,6 @@ describe("connectClient", () => {
     expect(nodeWithDrift.driftSkills).toEqual(["alpha"]);
     expect(nodeWithDrift.appliedSkills).toEqual(["beta"]);
 
-    // Force sync restores alpha from Hub and clears drift
     const forcedSync = await applyNodeSync({
       hubUrl: HUB_URL,
       nodeId: "front-pc",
@@ -268,14 +278,12 @@ describe("connectClient", () => {
   it("never overwrites or deletes unmanaged skill directories", async () => {
     const app = createHubApp();
 
-    // Unmanaged unrelated skill
     mkdirSync(join(targetDir, "personal-local"), { recursive: true });
     writeFileSync(
       join(targetDir, "personal-local/SKILL.md"),
       "---\nname: personal-local\ndescription: Local only\n---\n# Keep me\n"
     );
 
-    // Unmanaged skill whose name collides with a desired skill ("alpha")
     mkdirSync(join(targetDir, "alpha"), { recursive: true });
     writeFileSync(
       join(targetDir, "alpha/SKILL.md"),
@@ -315,7 +323,6 @@ describe("connectClient", () => {
     });
     expect(existsSync(join(targetDir, "beta"))).toBe(true);
 
-    // Drop beta from deck
     writeFileSync(
       join(catalogRoot, "project-decks/laptop.json"),
       JSON.stringify({
@@ -334,9 +341,9 @@ describe("connectClient", () => {
     expect(removedRes.plan.toRemove).toEqual(["beta"]);
     expect(removedRes.applied).toBe(true);
     expect(existsSync(join(targetDir, "beta"))).toBe(false);
+    expect(existsSync(join(trashRoot, "items", "beta", "SKILL.md"))).toBe(true);
     expect(existsSync(join(targetDir, "alpha"))).toBe(true);
 
-    // Now locally modify alpha, then drop alpha from deck -> drift protects it
     writeFileSync(join(targetDir, "alpha/SKILL.md"), "# Modified alpha\n");
     writeFileSync(
       join(catalogRoot, "project-decks/laptop.json"),
@@ -358,7 +365,6 @@ describe("connectClient", () => {
     expect(protectedRes.plan.toRemove).toEqual([]);
     expect(existsSync(join(targetDir, "alpha"))).toBe(true);
 
-    // Force removes the drifted dropped skill
     const forcedRemove = await applyNodeSync({
       hubUrl: HUB_URL,
       nodeId: "front-pc",
@@ -378,7 +384,6 @@ describe("connectClient", () => {
       const res = await app.fetch(req);
       if (new URL(req.url).pathname.startsWith("/api/blobs/")) {
         blobCalls += 1;
-        // Tamper with the 2nd blob so 1st skill's blob succeeded before failure
         if (blobCalls === 2) {
           const original = new Uint8Array(await res.arrayBuffer());
           const corrupted = new Uint8Array(original);
@@ -401,9 +406,35 @@ describe("connectClient", () => {
       })
     ).rejects.toThrow(ValueError);
 
-    // Nothing should have been applied to targetDir (no partial install, no state file)
     expect(existsSync(join(targetDir, "alpha"))).toBe(false);
     expect(existsSync(join(targetDir, "beta"))).toBe(false);
+    expect(existsSync(join(targetDir, NODE_STATE_FILENAME))).toBe(false);
+  });
+
+  it("rejects desired manifest when response nodeId mismatches requested nodeId", async () => {
+    const app = createHubApp();
+    const mismatchedFetch: FetchLike = async (req: Request) => {
+      const res = await app.fetch(req);
+      if (new URL(req.url).pathname.endsWith("/desired")) {
+        const body = (await res.json()) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({ ...body, nodeId: "different-node" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return res;
+    };
+
+    await expect(
+      applyNodeSync({
+        hubUrl: HUB_URL,
+        nodeId: "front-pc",
+        targetDir,
+        fetchImpl: mismatchedFetch,
+      })
+    ).rejects.toThrow(ValueError);
+
+    expect(existsSync(join(targetDir, "alpha"))).toBe(false);
     expect(existsSync(join(targetDir, NODE_STATE_FILENAME))).toBe(false);
   });
 });
