@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
-import type { Screen } from "e2e";
+import type { App, Screen } from "e2e";
 import type { Browser } from "@e2e-dev/web";
 import { describe, letSkillsCliSucceed, sandbox, test } from "./fixtures.ts";
+import { cornerPoints, pixelsAt } from "./pixels.ts";
 
 const source = "e2e-owner/e2e-skills";
 const previewPath = `/external-preview?source=${encodeURIComponent(source)}`;
@@ -32,6 +33,27 @@ const fetchCandidates = async (screen: Screen) => {
 
 const pickExtThree = async (screen: Screen) => {
   await screen.getByRole("checkbox", "ext-three").check();
+};
+
+const candidateListCorners = async (app: App, browser: Browser) => {
+  const list = await browser.evaluate(() => {
+    const rows = document
+      .querySelector('input[aria-label="ext-two"]')
+      ?.closest("[data-selected]")?.parentElement;
+    if (!rows) throw new Error("no candidate list");
+    const { left, right, top, bottom } = rows.getBoundingClientRect();
+    return { left, right, top, bottom };
+  });
+  const pixels = await pixelsAt(
+    app,
+    browser,
+    [1, 3, 4].flatMap((inset) => cornerPoints(list, inset))
+  );
+  return {
+    outside: pixels.slice(0, 4),
+    line: pixels.slice(4, 8),
+    focusRing: pixels.slice(8, 12),
+  };
 };
 
 const holdInstall = async (browser: Browser) => {
@@ -70,6 +92,33 @@ describe("external skills", () => {
     expect(
       await screen.getByText("Installed ·", { exact: false }).count()
     ).toBe(2);
+  });
+
+  test("keeps the rows inside the rounded corners of the candidate list", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const white = "255,255,255,255";
+    const accent = "19,95,206,255";
+    const allWhite = [white, white, white, white];
+    await app.open(previewPath);
+    await screen.getByRole("checkbox", "ext-two").waitFor();
+
+    const unselected = await candidateListCorners(app, browser);
+    expect(unselected.outside).toEqual(allWhite);
+    expect(unselected.line).not.toContain(white);
+
+    await screen.getByRole("button", "Select all").tap();
+    const selected = await candidateListCorners(app, browser);
+    expect(selected.outside).toEqual(allWhite);
+
+    await screen.getByRole("searchbox", "Filter skills…").fill("ext-two");
+    await expect(screen.getByRole("checkbox", "ext-one")).not.toBeVisible();
+    await screen.getByRole("checkbox", "ext-two").focus();
+    const focused = await candidateListCorners(app, browser);
+    expect(focused.outside).toEqual(allWhite);
+    expect(focused.focusRing).toEqual([accent, accent, accent, accent]);
   });
 
   test("explains a failed install and retries the same selection", async ({

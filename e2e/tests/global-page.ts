@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import type { Browser } from "@e2e-dev/web";
 import type { App, Screen } from "e2e";
+import { cornerPoints, pixelsAt } from "./pixels.ts";
 
 type ProjectionState = "Active" | "Archive" | "Off";
 
@@ -54,28 +54,15 @@ export async function previewRestorePrevious(screen: Screen) {
 }
 
 export async function selectedRowPixels(app: App, browser: Browser) {
-  const png = readFileSync(await app.screenshot("selected-row"), "base64");
-  return browser.evaluate(async (data: string) => {
+  const { left, right, top, bottom } = await browser.evaluate(() => {
     const row = document.querySelector('tr[data-selected="true"]');
     if (!row) throw new Error("no selected row");
-    const image = await createImageBitmap(
-      new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))])
-    );
-    const canvas = new OffscreenCanvas(image.width, image.height);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("no 2d canvas");
-    context.drawImage(image, 0, 0);
-    const color = (x: number, y: number) =>
-      context.getImageData(Math.round(x), Math.round(y), 1, 1).data.join(",");
     const { left, right, top, bottom } = row.getBoundingClientRect();
-    return {
-      corners: [
-        color(left + 1, top + 1),
-        color(left + 1, bottom - 2),
-        color(right - 2, top + 1),
-        color(right - 2, bottom - 2),
-      ],
-      leftEdge: color(left + 1, (top + bottom) / 2),
-    };
-  }, png);
+    return { left, right, top, bottom };
+  });
+  const [leftEdge, ...corners] = await pixelsAt(app, browser, [
+    { x: left + 1, y: (top + bottom) / 2 },
+    ...cornerPoints({ left, right, top, bottom }, 1),
+  ]);
+  return { corners, leftEdge };
 }
