@@ -594,11 +594,14 @@ exec rm -rf -- "$@"`
 
     await expect(importSkills(["alpha", "beta"])).rejects.toThrow();
 
-    const seen = JSON.parse(readFileSync(at("seen.json"), "utf8"));
-    expect(seen.kept[0]).toMatchObject({ name: "alpha", filesRestored: true });
     expect(readFileSync(at("seen-link"), "utf8").trim()).toBe(at("mine/alpha"));
     expect(linksOf("beta")).toEqual([at("mine/beta"), at("mine/beta")]);
 
+    const [stash] = readdirSync(at("archive/.replace"));
+    renameSync(
+      at("seen.json"),
+      at(join("archive/.replace", stash!, "journal.json"))
+    );
     rmSync(at("claude/alpha"));
     symlinkSync(at("mine/beta"), at("claude/alpha"));
     setEnv(

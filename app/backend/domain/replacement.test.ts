@@ -788,19 +788,151 @@ exit 1`);
     }
   );
 
-  test("journal を保存できない間は、残りの導入済みの退避コピーを使わない", () => {
+  const failTrashOf = (pattern: string) =>
+    writeFileSync(
+      dir("trash-stub"),
+      `#!/bin/bash\ncase "$1" in ${pattern}) exit 1;; esac\nrm -rf -- "$@"\n`
+    );
+
+  test("journal も退避所も片付けられなかった後の復旧は、導入済みのその後の配置を変えない", () => {
     place("active", "alpha", "old alpha");
     place("archive", "beta", "old beta");
-    const handle = setAsideForReplacement([], ["alpha", "beta"]);
+    const handle = setAsideForReplacement([], ["alpha", "beta", "delta"]);
     const blocker = join(handle.dir, "journal.json.tmp");
     mkdirSync(blocker);
-    expect(rollbackReplacement(handle)).toContain("EISDIR");
+    failTrashOf("*/.replace/*");
+    expect(rollbackReplacement(handle)).toContain("trash failed");
+    failTrashOf("nothing");
     rmSync(blocker, { recursive: true });
     renameSync(dir("archive", "beta"), dir("active", "beta"));
+    place("active", "delta", "installed later");
 
-    recoverPendingReplacements();
+    expect(recoverPendingReplacements()).toBe("");
 
-    expect(body("archive", "beta")).toBe("old beta");
+    expect(body("active", "alpha")).toBe("old alpha");
+    expect(body("active", "beta")).toBe("old beta");
+    expect(body("active", "delta")).toBe("installed later");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
+  test("Off の導入済みが入りかけていれば、起動時の復旧で捨てる", () => {
+    const before = installedState();
+    setAsideForReplacement([], ["beta"]);
+    place("active", "beta", "half beta");
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(installedState()).toEqual(before);
+  });
+
+  describe("別の取り込み元からの置き換えに失敗し、journal も保存できないとき", () => {
+    function unblockJournals(): void {
+      for (const stash of readdirSync(dir("archive", ".replace")))
+        rmSync(dir("archive", ".replace", stash, "journal.json.tmp"), {
+          recursive: true,
+          force: true,
+        });
+    }
+
+    async function failToReplace(): Promise<void> {
+      stubInstaller(`put alpha 'half alpha'
+put beta 'half beta'
+for stash in '${dir("archive", ".replace")}'/r-*; do mkdir "$stash/journal.json.tmp"; done
+exit 1`);
+      await expect(
+        importFrom("new/repo", ["alpha", "beta"], ["alpha", "beta"])
+      ).rejects.toThrow();
+    }
+
+    beforeEach(() => {
+      place("active", "alpha", "old alpha");
+      place("active", "beta", "old beta");
+    });
+
+    test("どの skill の中身も、その場で元の版に戻る", async () => {
+      const before = installedState().files;
+
+      await failToReplace();
+
+      expect(body("active", "alpha")).toBe("old alpha");
+      expect(body("active", "beta")).toBe("old beta");
+      expect(installedState().files).toMatchObject(before);
+    });
+
+    test("置き換えた skill の登録が、その場で Inventory Lock に戻る", async () => {
+      await failToReplace();
+
+      expect(readJsonFile(dir("skills.lock.json"))).toEqual(JSON.parse(LOCK));
+    });
+
+    test("やり直しが成功すれば、起動時の復旧の後も新しい版と登録のまま", async () => {
+      await failToReplace();
+      stubInstaller("put alpha 'new alpha'\nput beta 'new beta'");
+      await importFrom("new/repo", ["alpha", "beta"], ["alpha", "beta"]);
+      unblockJournals();
+
+      recoverPendingReplacements();
+
+      expect(body("active", "alpha")).toBe("new alpha");
+      expect(body("active", "beta")).toBe("new beta");
+      const { external } = readJsonFile(dir("skills.lock.json"));
+      expect([external.alpha.source, external.beta.source]).toEqual([
+        "new/repo",
+        "new/repo",
+      ]);
+    });
+
+    test("退避所も捨てられなくても、やり直した新しい版と登録を起動時に変えない", async () => {
+      failTrashOf("*/.replace/*");
+      await failToReplace();
+      failTrashOf("nothing");
+      stubInstaller("put alpha 'new alpha'\nput beta 'new beta'");
+      await importFrom("new/repo", ["alpha", "beta"], ["alpha", "beta"]);
+      unblockJournals();
+      const lock = readJsonFile(dir("skills.lock.json"));
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(body("active", "alpha")).toBe("new alpha");
+      expect(body("active", "beta")).toBe("new beta");
+      expect(readJsonFile(dir("skills.lock.json"))).toEqual(lock);
+      expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+    });
+
+    test("Inventory Lock も保存できなければ中身だけ戻し、登録は起動時に戻す", async () => {
+      const handle = setAsideForReplacement(["alpha", "beta"]);
+      place("active", "beta", "half beta");
+      mkdirSync(join(handle.dir, "journal.json.tmp"));
+      chmodSync(sandbox, 0o555);
+      const warning = rollbackReplacement(handle);
+      chmodSync(sandbox, 0o755);
+
+      expect(warning).toContain("EACCES");
+      expect(body("active", "alpha")).toBe("old alpha");
+      expect(body("active", "beta")).toBe("old beta");
+
+      unblockJournals();
+      writeFileSync(dir("active", "beta", "SKILL.md"), "edited later");
+      expect(recoverPendingReplacements()).toBe("");
+      expect(readJsonFile(dir("skills.lock.json"))).toEqual(JSON.parse(LOCK));
+      expect(body("active", "beta")).toBe("edited later");
+    });
+
+    test("取り込みが成功していれば、起動時に古い版へ戻さない", async () => {
+      stubInstaller(`put alpha 'new alpha'
+for stash in '${dir("archive", ".replace")}'/r-*; do mkdir "$stash/journal.json.tmp"; done`);
+
+      expect(await importFrom("new/repo", ["alpha"], ["alpha"])).toEqual([
+        0,
+        "",
+      ]);
+      unblockJournals();
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(body("active", "alpha")).toBe("new alpha");
+      const { external } = readJsonFile(dir("skills.lock.json"));
+      expect(external.alpha.source).toBe("new/repo");
+    });
   });
 
   test("失敗の後に同じ選択でやり直すと、導入済みを残したまま未導入が入る", async () => {

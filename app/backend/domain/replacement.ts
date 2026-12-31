@@ -29,6 +29,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -86,7 +87,6 @@ type LockRecord = {
   agentLinks?: AgentLinks;
   /** 一度戻そうとしたリンクは利用者のもの。起動時の復旧でも、もう戻さない。 */
   linksAttempted?: true;
-  filesRestored?: true;
 };
 
 /** 置き換える 1 件。`customEntry` は Custom を置き換えるときだけ付く。 */
@@ -102,6 +102,8 @@ type KeptRow = LockRecord & {
   upstream?: { name: string; agentLinks: AgentLinks };
   places: ReplacedState[];
 };
+
+type LockRow = LockRecord & Pick<ReplacedRow, "customEntry">;
 
 type Journal = {
   version: 1;
@@ -234,7 +236,13 @@ function setAsideCatalogSource(
   if (lock.custom?.skills) delete lock.custom.skills[name];
 }
 
+function offMarkPath(handle: ReplacementHandle, name: string): string {
+  return join(handle.dir, ".kept", "off", name);
+}
+
 function copyKept(handle: ReplacementHandle, { name, places }: KeptRow): void {
+  if (places.length === 0)
+    mkdirSync(offMarkPath(handle, name), { recursive: true });
   for (const place of places) {
     const copy = keptCopyPath(handle, place, name);
     mkdirSync(join(handle.dir, ".kept", place), { recursive: true });
@@ -272,8 +280,8 @@ export function setAsideForReplacement(
   try {
     for (const row of kept) copyKept(handle, row);
     for (const { name, state } of rows) {
-      if (state === "active") unlinkAgentSkillDirs(name);
       movePath(join(dirOf(state), name), join(handle.dir, name));
+      if (state === "active") unlinkAgentSkillDirs(name);
       if (lock.external) delete lock.external[name];
       setAsideCatalogSource(lock, handle, name);
     }
@@ -291,6 +299,27 @@ export function commitReplacement(handle: ReplacementHandle): void {
   writeJournal(handle, "committed");
 }
 
+function isStashed(handle: ReplacementHandle, { name }: LockRow): boolean {
+  return present(join(handle.dir, name));
+}
+
+/**
+ * 退避した実体や写しが残っている間だけ、その行は戻し待ち。戻すと無くなるので、
+ * journal を保存できずに古い記録が残っても、戻し済みの行を二度は戻さない。
+ */
+function awaitsRestore(
+  handle: ReplacementHandle,
+  row: ReplacedRow | KeptRow
+): boolean {
+  if ("state" in row) return isStashed(handle, row);
+  // 写しの無い行に印を残さない版の journal。
+  if (row.places.length === 0 && !row.agentLinks) return true;
+  return [
+    ...PLACES.map((place) => keptCopyPath(handle, place, row.name)),
+    offMarkPath(handle, row.name),
+  ].some(present);
+}
+
 /**
  * commit 前の失敗。新しく入りかけた分を捨て、退避した実体と lock のエントリを戻す。
  * 戻し先が既に埋まっていれば上書きせず、退避所を残して警告文を返す。途中で止まっても
@@ -300,89 +329,106 @@ export function rollbackReplacement(
   handle: ReplacementHandle,
   overwrite: LinkOverwrite = "anything"
 ): string {
-  // 戻し済みの行をもう一度戻すと、その後に利用者が有効化した skill を捨ててしまう。
-  const pending = handle.rows.filter((row) => !row.restored);
+  const rows = [...handle.rows.filter((row) => !row.restored), ...handle.kept];
+  const waiting = rows.filter((row) => awaitsRestore(handle, row));
+  const alreadyRestored = rows.filter((row) => !waiting.includes(row));
   const warnings: string[] = [];
-  const failures: string[] = [];
-  const attempt = (step: () => void) => {
+  const attempt = (step: () => void): boolean => {
     try {
       step();
+      return true;
     } catch (error) {
-      failures.push(
+      warnings.push(
         `取り込み前の状態へ戻す処理が途中で止まりました（次回起動時に再開）: ${errorMessage(error)}`
       );
+      return false;
     }
   };
-  // 戻したことを journal に残せないまま退避コピーを使うと、次の復旧で原本を失う。
-  let journalSaved = true;
-  for (const row of [...pending, ...handle.kept]) {
-    if (row.filesRestored) continue;
-    if (journalSaved)
-      attempt(() => {
-        warnings.push(restoreFiles(handle, row));
-        if (!present(join(handle.dir, row.name))) row.filesRestored = true;
-      });
-    if (!row.linksAttempted)
-      warnings.push(warningOf(() => restoreLinks(row, overwrite)));
-    // 記録の無い版の標準リンクは、実体が戻るまで張れない。
-    if (row.agentLinks || row.filesRestored) row.linksAttempted = true;
-    journalSaved = false;
-    attempt(() => {
-      writeJournal(handle, "prepared");
-      journalSaved = true;
-    });
-  }
-  if (failures.length === 0)
-    attempt(() => restoreRecords(handle, pending, warnings));
-  return [...failures, ...warnings].filter(Boolean).join("\n");
-}
 
-function restoreRecords(
-  handle: ReplacementHandle,
-  pending: ReplacedRow[],
-  warnings: string[]
-): void {
-  for (const row of handle.rows) warnings.push(restoreCatalogDir(handle, row));
-  const records: LockRecord[] = [...pending, ...handle.kept];
-  restoreLockEntries(records, pending);
-  warnings.push(
-    setCliLockEntries({
-      ...cliEntriesToDrop(records),
-      ...Object.assign(
-        {},
-        ...records.map((row) => ({
-          [row.name]: row.cliLockEntry,
-          ...row.cliLockAliases,
-        }))
-      ),
-    })
+  for (const row of handle.rows)
+    attempt(() => warnings.push(restoreCatalogDir(handle, row)));
+  // 実体が戻ると戻し待ちでなくなる。登録を先に戻し、間で落ちても登録が欠けないようにする。
+  const registered = attempt(() =>
+    restoreLockEntries(waiting, alreadyRestored)
   );
-  const leftover = handle.rows.some(
-    (row) =>
-      present(join(handle.dir, row.name)) ||
-      present(stashedCatalogDir(handle, row.name))
-  );
-  markRestored(handle);
-  if (!leftover) trashPath(handle.dir);
+  warnings.push(warningOf(() => restoreCliLockEntries(waiting)));
+  for (const row of alreadyRestored)
+    if (!row.agentLinks) warnings.push(restoreLinksOnce(row, overwrite));
+  const left = waiting.filter((row) => {
+    if (row.agentLinks) warnings.push(restoreLinksOnce(row, overwrite));
+    const moved = attempt(() => warnings.push(restoreFiles(handle, row)));
+    if (!moved || isStashed(handle, row)) return true;
+    warnings.push(restoreLinksOnce(row, overwrite));
+    return false;
+  });
+  if (registered) forgetRestored(handle, left);
+  attempt(() => saveOrDiscardStash(handle));
+  return warnings.filter(Boolean).join("\n");
 }
 
 function restoreLockEntries(
-  records: LockRecord[],
-  pending: ReplacedRow[]
+  waiting: LockRow[],
+  alreadyRestored: LockRow[]
 ): void {
   const lock = loadLock();
   const external = (lock.external ??= {});
-  for (const { name, lockEntry } of records) {
+  const isRegistered = ({ name }: LockRow) =>
+    name in external || lock.custom?.skills?.[name] !== undefined;
+  // 実体を戻し終えた後に成功した取り込みの登録を、古い登録で上書きしない。
+  const unregistered = alreadyRestored.filter((row) => !isRegistered(row));
+  for (const { name, lockEntry, customEntry } of [
+    ...waiting,
+    ...unregistered,
+  ]) {
     if (lockEntry) external[name] = lockEntry;
     else delete external[name];
-  }
-  for (const { name, customEntry } of pending) {
     if (customEntry !== undefined) {
       const custom = (lock.custom ??= {});
       (custom.skills ??= {})[name] = customEntry;
     }
   }
   saveLock(lock);
+}
+
+function restoreCliLockEntries(records: LockRecord[]): string {
+  return setCliLockEntries({
+    ...cliEntriesToDrop(records),
+    ...Object.assign(
+      {},
+      ...records.map((row) => ({
+        [row.name]: row.cliLockEntry,
+        ...row.cliLockAliases,
+      }))
+    ),
+  });
+}
+
+function restoreLinksOnce(
+  row: ReplacedRow | KeptRow,
+  overwrite: LinkOverwrite
+): string {
+  if (row.linksAttempted) return "";
+  row.linksAttempted = true;
+  return warningOf(() => restoreLinks(row, overwrite));
+}
+
+function forgetRestored(handle: ReplacementHandle, left: LockRow[]): void {
+  handle.rows = handle.rows.map((row) =>
+    left.includes(row) ? row : { ...row, restored: true }
+  );
+  handle.kept = handle.kept.filter((row) => left.includes(row));
+}
+
+function saveOrDiscardStash(handle: ReplacementHandle): void {
+  const finished =
+    handle.kept.length === 0 &&
+    handle.rows.every(
+      (row) => row.restored && !present(stashedCatalogDir(handle, row.name))
+    );
+  if (!finished) return writeJournal(handle, "prepared");
+  // 捨てるのに失敗したときのための更新なので、保存できなくても捨てる方へ進む。
+  warningOf(() => writeJournal(handle, "prepared"));
+  trashPath(handle.dir);
 }
 
 function cliEntriesToDrop(records: LockRecord[]): Record<string, null> {
@@ -408,8 +454,6 @@ function restoreReplaced(
   { name, state }: ReplacedRow
 ): string {
   const stashed = join(handle.dir, name);
-  // 退避前に止まったか、もう戻してある。いま在る実体は捨てない。
-  if (!present(stashed)) return "";
   trashPath(join(activeDir(), name));
   const target = join(dirOf(state), name);
   if (present(target))
@@ -440,24 +484,17 @@ function restoreKept(
   handle: ReplacementHandle,
   { name, places }: KeptRow
 ): void {
-  for (const place of PLACES) {
-    const path = join(dirOf(place), name);
+  for (const place of PLACES)
+    if (!places.includes(place)) trashPath(join(dirOf(place), name));
+  for (const place of places) {
     const copy = keptCopyPath(handle, place, name);
-    if (!places.includes(place)) trashPath(path);
-    else if (present(copy)) {
-      trashPath(path);
-      movePath(copy, path);
-    }
+    if (!present(copy)) continue;
+    const path = join(dirOf(place), name);
+    trashPath(path);
+    movePath(copy, path);
   }
-}
-
-/** 本体を戻せた行に印を付け、起動時の復旧では原本の戻しだけを続けさせる。 */
-function markRestored(handle: ReplacementHandle): void {
-  handle.rows = handle.rows.map((row) =>
-    present(join(handle.dir, row.name)) ? row : { ...row, restored: true }
-  );
-  handle.kept = [];
-  writeJournal(handle, "prepared");
+  const mark = offMarkPath(handle, name);
+  if (present(mark)) rmdirSync(mark);
 }
 
 /** Custom の原本を Catalog の元の場所へ戻す。戻せなければ警告文を返す。 */
@@ -512,13 +549,15 @@ export async function replaceWhileInstalling<T>(
   } catch (error) {
     throw withWarning(error, rollbackReplacement(handle));
   }
-  commitReplacement(handle);
+  // 保存できなくても新しい skill は入っている。退避所を捨てれば、起動時に巻き戻されない。
+  const unsaved = warningOf(() => commitReplacement(handle));
   try {
     return [installed, finishReplacement(handle)];
   } catch (error) {
+    const next = unsaved ? "取り込み前へ巻き戻し" : "再開";
     return [
       installed,
-      `置き換えの後始末が途中で止まりました（次回起動時に再開）: ${errorMessage(error)}`,
+      `置き換えの後始末が途中で止まりました（次回起動時に${next}）: ${[errorMessage(error), unsaved].filter(Boolean).join("\n")}`,
     ];
   }
 }
