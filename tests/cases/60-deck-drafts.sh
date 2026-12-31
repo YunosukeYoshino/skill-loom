@@ -108,10 +108,10 @@ setup_deck_fixture() {
 # ~/.claude や実 lock を巻き込まないよう、書き込み先をすべて tmp_dir へ寄せて起動する。
 # MY_SKILLS_AUTO_COMMIT=0 は drafts promote がリポジトリを commit しないようにするため。
 start_deck_ui() {
-  local tmp_dir="$1" port="$2"
+  local tmp_dir="$1"
   local catalog_args=()
-  if [ "$#" -ge 3 ]; then
-    catalog_args=(--catalog-dir "$3")
+  if [ "$#" -ge 2 ]; then
+    catalog_args=(--catalog-dir "$2")
   fi
   MY_SKILLS_LOCK_FILE="$tmp_dir/skills.lock.json" \
     MY_SKILLS_ACTIVE_DIR="$tmp_dir/active" \
@@ -123,20 +123,18 @@ start_deck_ui() {
   MY_SKILLS_IGNORE_FILE="$tmp_dir/skills-ignore.json" \
     MY_SKILLS_CATALOG_DIR="$tmp_dir" \
     MY_SKILLS_AUTO_COMMIT=0 \
-    ./skill-loom ui ${catalog_args[@]+"${catalog_args[@]}"} --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui ${catalog_args[@]+"${catalog_args[@]}"}
 }
 
 deck_get() {
   local port="$1" path="$2"
-  curl -s "http://localhost:${port}${path}" 2>/dev/null || true
+  curl -s "http://127.0.0.1:${port}${path}" 2>/dev/null || true
 }
 
 deck_post() {
   local tmp_dir="$1" port="$2" path="$3" body="$4"
   curl -s -o "$tmp_dir/response.json" -w "%{http_code}" \
-    -X POST "http://localhost:${port}${path}" \
+    -X POST "http://127.0.0.1:${port}${path}" \
     -H "Content-Type: application/json" \
     -d "$body" 2>/dev/null || echo "000"
 }
@@ -164,14 +162,14 @@ run_deck_cli() {
 
 test_project_deck_get_uses_sandboxed_paths() {
   echo "Running test_project_deck_get_uses_sandboxed_paths..."
-  local port=18830
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_deck_fixture "$tmp_dir"
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local json
     json=$(deck_get "$port" "/api/project-decks/e2e-deck")
 
@@ -216,7 +214,7 @@ test_project_deck_get_uses_sandboxed_paths() {
 
     local missing_code
     missing_code=$(curl -s -o /dev/null -w "%{http_code}" \
-      "http://localhost:${port}/api/project-decks/no-such-deck" 2>/dev/null || echo "000")
+      "http://127.0.0.1:${port}/api/project-decks/no-such-deck" 2>/dev/null || echo "000")
 
     [ "$missing_code" = "404" ] \
       && pass "test_project_deck_get_uses_sandboxed_paths: unknown deck is 404" \
@@ -232,14 +230,14 @@ test_project_deck_get_uses_sandboxed_paths() {
 
 test_project_deck_create_empty() {
   echo "Running test_project_deck_create_empty..."
-  local port=18835
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_deck_fixture "$tmp_dir"
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/project-decks" '{"name":"fresh"}')
 
@@ -292,14 +290,14 @@ test_project_deck_create_empty() {
 
 test_project_deck_save_persists_selection() {
   echo "Running test_project_deck_save_persists_selection..."
-  local port=18831
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_deck_fixture "$tmp_dir"
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/project-decks/e2e-deck/save" '{"skills":["alpha","beta"]}')
 
@@ -336,7 +334,7 @@ test_project_deck_save_persists_selection() {
 # core skill が active へ戻れば「自動 union された」ことになる。
 test_project_deck_apply_unions_core_deck() {
   echo "Running test_project_deck_apply_unions_core_deck..."
-  local port=18832
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -344,9 +342,9 @@ test_project_deck_apply_unions_core_deck() {
   local core_sample expected_count
   core_sample=$(< "$tmp_dir/core-sample")
   expected_count=$(< "$tmp_dir/apply-target-count")
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/project-decks/e2e-deck/apply" '{"skills":["alpha"]}')
 
@@ -390,16 +388,16 @@ test_project_deck_apply_unions_core_deck() {
 # apply 側と同じフィクスチャなので、archive に残るかどうかが両モードの唯一の差になる。
 test_project_deck_merge_does_not_add_core_deck() {
   echo "Running test_project_deck_merge_does_not_add_core_deck..."
-  local port=18833
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_deck_fixture "$tmp_dir"
   local core_sample
   core_sample=$(< "$tmp_dir/core-sample")
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/project-decks/e2e-deck/merge" '{"skills":["alpha"]}')
 
@@ -433,16 +431,16 @@ test_project_deck_merge_does_not_add_core_deck() {
 
 test_project_deck_action_rejects_bad_requests() {
   echo "Running test_project_deck_action_rejects_bad_requests..."
-  local port=18834
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
   setup_deck_fixture "$tmp_dir"
   local core_sample
   core_sample=$(< "$tmp_dir/core-sample")
-  start_deck_ui "$tmp_dir" "$port"
+  start_deck_ui "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/project-decks/no-such-deck/apply" '{"skills":["alpha"]}')
 
@@ -486,7 +484,7 @@ test_project_deck_action_rejects_bad_requests() {
 
 test_drafts_list_reads_selected_catalog() {
   echo "Running test_drafts_list_reads_selected_catalog..."
-  local port=18837
+  local port
   local tmp_dir catalog_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -503,11 +501,9 @@ test_drafts_list_reads_selected_catalog() {
     MY_SKILLS_GLOBAL_LOCK_FILE="$tmp_dir/.skill-lock.json" \
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude-skills" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini-skills" MY_SKILLS_AUTO_COMMIT=0 \
-    ./skill-loom ui --catalog-dir "$catalog_dir" --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui --catalog-dir "$catalog_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local json
     json=$(deck_get "$port" "/api/drafts")
     assert_contains "$json" '"name":"catalog-draft"' \
@@ -521,7 +517,7 @@ test_drafts_list_reads_selected_catalog() {
 
 test_drafts_promote_writes_selected_catalog() {
   echo "Running test_drafts_promote_writes_selected_catalog..."
-  local port=18838
+  local port
   local tmp_dir catalog_dir draft_name
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -552,11 +548,9 @@ SH
     MY_SKILLS_CLAUDE_SKILLS_DIR="$tmp_dir/claude-skills" \
     MY_SKILLS_GEMINI_SKILLS_DIR="$tmp_dir/gemini-skills" \
     MY_SKILLS_TRASH_BIN="$tmp_dir/trash-stub" MY_SKILLS_TRASH_DEST="$tmp_dir/trashed-draft" \
-    ./skill-loom ui --catalog-dir "$catalog_dir" --port "$port" > /dev/null 2>&1 &
-  UI_PIDS+=($!)
-  sleep 2
+    launch_ui --catalog-dir "$catalog_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code committed status
     http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" "{\"sources\":[\"drafts/skills/engineering/$draft_name\"]}")
     committed=$(git -C "$catalog_dir" show --name-status --format= HEAD)
@@ -580,7 +574,7 @@ SH
 
 test_drafts_action_rejects_bad_requests() {
   echo "Running test_drafts_action_rejects_bad_requests..."
-  local port=18836
+  local port
   local tmp_dir
   tmp_dir=$(mktemp -d)
   TMP_DIRS+=("$tmp_dir")
@@ -598,9 +592,9 @@ lock.custom.skills["e2e-draft-conflict"]={repoPath:"skills/engineering/e2e-draft
 fs.writeFileSync(lockFile, JSON.stringify(lock,null,2));
 ' "$tmp_dir"
 
-  start_deck_ui "$tmp_dir" "$port" "$tmp_dir"
+  start_deck_ui "$tmp_dir" "$tmp_dir"
 
-  if wait_for_port "$port"; then
+  if port=$(wait_for_ui_port "$UI_LOG"); then
     local http_code
     http_code=$(deck_post "$tmp_dir" "$port" "/api/drafts/promote" '{"sources":[]}')
 

@@ -76,14 +76,22 @@ assert_matches() {
   grep -qE "$pattern" <<< "$haystack"
 }
 
-wait_for_port() {
-  local port="$1" attempts=0
-  while [ $attempts -lt 20 ]; do
-    if curl -s -o /dev/null "http://localhost:${port}/" 2>/dev/null; then
+launch_ui() {
+  UI_LOG=$(mktemp "$TEST_SANDBOX/ui-log.XXXXXX")
+  ./skill-loom ui --port 0 "$@" > "$UI_LOG" 2>&1 &
+  UI_PIDS+=($!)
+}
+
+wait_for_ui_port() {
+  local log="$1" deadline=$((SECONDS + ${2:-12})) port
+  while [ $SECONDS -lt $deadline ]; do
+    port=$(sed -nE 's#^Skill Loom UI on http://.+:([0-9]+)$#\1#p' "$log")
+    if [ -n "$port" ]; then
+      echo "$port"
       return 0
     fi
-    sleep 0.5
-    attempts=$((attempts + 1))
+    sleep 0.1
   done
+  cat "$log" >&2
   return 1
 }
