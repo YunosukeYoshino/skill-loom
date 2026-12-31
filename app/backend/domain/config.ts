@@ -109,6 +109,13 @@ export function projectsDir(): string {
   );
 }
 
+export function nodesDir(): string {
+  return envPath(
+    "MY_SKILLS_NODES_DIR",
+    join(homedir(), ".agents", "skill-nodes")
+  );
+}
+
 // ---- deck ----
 
 export function projectDecksDir(): string {

@@ -12,6 +12,7 @@ const SANDBOX_ENV = {
   MY_SKILLS_GEMINI_SKILLS_DIR: "gemini-skills",
   MY_SKILLS_PRESETS_DIR: "skill-presets",
   MY_SKILLS_PROJECTS_DIR: "skill-projects",
+  MY_SKILLS_NODES_DIR: "skill-nodes",
   MY_SKILLS_GLOBAL_LOCK_FILE: ".skill-lock.json",
   MY_SKILLS_INSPECTIONS_DIR: "skill-inspections",
   MY_SKILLS_SKILLSPECTOR_BIN: "skillspector-not-installed",
