@@ -206,12 +206,15 @@
 }
 .nordic-global .nordic-table tr[data-selected="true"] {
   background: none;
+  border-radius: 10px;
+  box-shadow: none;
 }
 .nordic-global .nordic-table tr[data-selected="true"] td {
   background: var(--selected);
 }
 .nordic-global tr[data-selected="true"] td:first-child {
   border-radius: 10px 0 0 10px;
+  box-shadow: inset 3px 0 var(--accent);
 }
 .nordic-global tr[data-selected="true"] td:last-child {
   border-radius: 0 10px 10px 0;

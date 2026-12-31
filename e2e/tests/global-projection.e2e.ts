@@ -8,6 +8,7 @@ import {
   openRestoreAll,
   pendingChanges,
   previewRestorePrevious,
+  selectedRowPixels,
   stateRadio,
 } from "./global-page.ts";
 
@@ -172,5 +173,25 @@ describe("global projection", () => {
         .getByRole("alert")
         .getByText("Restore failed: skills CLI failed", { exact: false })
     ).toBeVisible();
+  });
+
+  test("keeps the selection line and focus ring inside the rounded row", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const white = "255,255,255,255";
+    const insideRoundedRow = {
+      corners: [white, white, white, white],
+      leftEdge: "19,95,206,255",
+    };
+    await screen.getByRole("button", "delta").tap();
+    expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
+
+    await screen
+      .getByRole("complementary", "Skill details")
+      .getByRole("radio", "Archive")
+      .focus();
+    expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
   });
 });
