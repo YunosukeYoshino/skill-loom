@@ -1287,6 +1287,116 @@ describe("片付けが残った後の復旧", () => {
     expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
   });
 
+  describe("アプリが置いたのではないファイルがあるとき", () => {
+    const strays: Array<[string, string]> = [
+      ["退避所の一覧", ""],
+      ["退避所の直下", "stash"],
+      ["steps の直下", "stash/steps"],
+      ["steps の skill のフォルダ", "stash/steps/alpha"],
+      [".kept の skill の一覧", "stash/.kept/active"],
+      [".superseded の直下", "stash/.superseded"],
+    ];
+
+    function leaveStray(stash: string, where: string): string {
+      const path = join(
+        where.startsWith("stash")
+          ? join(stash, where.slice("stash".length))
+          : dir("archive", ".replace"),
+        ".DS_Store"
+      );
+      writeFileSync(path, "finder");
+      return path;
+    }
+
+    function leftInReplaceRoot(): string[] {
+      return readdirSync(dir("archive", ".replace")).filter(
+        (name) => name !== ".DS_Store"
+      );
+    }
+
+    for (const [label, where] of strays) {
+      test(`${label}: 止まった取り込みを警告なしで元へ戻す`, () => {
+        place("active", "alpha", "old alpha");
+        place("active", "beta", "old beta");
+        const { dir: stash } = setAsideForReplacement(["beta"], ["alpha"]);
+        place("active", "beta", "half beta");
+        writeFileSync(dir("active", "alpha", "SKILL.md"), "half alpha");
+        leaveStray(stash, where);
+
+        expect(recoverPendingReplacements()).toBe("");
+
+        expect(body("active", "alpha")).toBe("old alpha");
+        expect(body("active", "beta")).toBe("old beta");
+        expect(external().beta.source).toBe("old/repo");
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+
+      test(`${label}: 確定した取り込みの後始末を警告なしで終える`, () => {
+        place("active", "alpha", "same alpha");
+        place("archive", "beta", "old beta");
+        const handle = setAsideForReplacement(["beta"], ["alpha"]);
+        place("active", "beta", "new beta");
+        commitReplacement(handle);
+        leaveStray(handle.dir, where);
+
+        expect(recoverPendingReplacements()).toBe("");
+
+        expect(body("archive", "beta")).toBe("new beta");
+        expect(body("active", "beta")).toBeNull();
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+
+      test(`${label}: 戻し残りがあっても、同じ skill をもう一度取り込める`, () => {
+        place("active", "alpha", "old alpha");
+        const { dir: stash } = setAsideForReplacement([], ["alpha"]);
+        leaveStray(stash, where);
+
+        const next = setAsideForReplacement(["alpha"]);
+        place("active", "alpha", "new alpha");
+        commitReplacement(next);
+
+        expect(finishReplacement(next)).toBe("");
+        expect(recoverPendingReplacements()).toBe("");
+        expect(body("active", "alpha")).toBe("new alpha");
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+    }
+
+    test("退避所の一覧に置かれたファイルは消さない", () => {
+      const { dir: stash } = setAsideForReplacement([]);
+      const stray = leaveStray(stash, "");
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(readFileSync(stray, "utf8")).toBe("finder");
+    });
+  });
+
+  test("記録した skill の手順を読めなければ、復旧も次の取り込みも止めて退避分を残す", () => {
+    place("active", "alpha", "old alpha");
+    const { dir: stash } = setAsideForReplacement(["alpha"]);
+    const steps = join(stash, "steps", "alpha");
+    rmSync(steps, { recursive: true });
+    writeFileSync(steps, "");
+
+    expect(() => recoverPendingReplacements()).toThrow(steps);
+    expect(() => setAsideForReplacement([], [], ["alpha"])).toThrow(steps);
+
+    expect(readFileSync(join(stash, "alpha", "SKILL.md"), "utf8")).toBe(
+      "old alpha"
+    );
+  });
+
+  test("記録を失った退避所は、中身を残して警告する", () => {
+    place("active", "alpha", "old alpha");
+    const { dir: stash } = setAsideForReplacement(["alpha"]);
+    rmSync(join(stash, "journal.json"));
+
+    expect(recoverPendingReplacements()).toContain(stash);
+
+    expect(existsSync(join(stash, "alpha", "SKILL.md"))).toBe(true);
+  });
+
   test("古い版が戻し終えた行は、その後に変わった登録とリンクを変えない", () => {
     place("active", "alpha", "old alpha");
     const handle = setAsideForReplacement(["alpha"]);

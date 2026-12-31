@@ -72,12 +72,25 @@ type FinishStep = "supersede" | "unignore" | "archive" | "unregister";
 
 export type Step = RollbackStep | FinishStep;
 
-const FINISH_STEPS: readonly string[] = [
-  "supersede",
-  "unignore",
-  "archive",
-  "unregister",
-] satisfies FinishStep[];
+const PHASE_OF_STEP: Record<Step, Phase> = {
+  files: "prepared",
+  catalog: "prepared",
+  lock: "prepared",
+  cli: "prepared",
+  links: "prepared",
+  "link.claude": "prepared",
+  "link.gemini": "prepared",
+  "upstream.claude": "prepared",
+  "upstream.gemini": "prepared",
+  supersede: "committed",
+  unignore: "committed",
+  archive: "committed",
+  unregister: "committed",
+};
+
+function isStep(name: string): name is Step {
+  return Object.hasOwn(PHASE_OF_STEP, name);
+}
 
 type Journal = {
   version: 1;
@@ -109,6 +122,7 @@ function replaceRoot(): string {
 }
 
 const PREPARING = ".preparing-";
+const READY = "r-";
 const STEPS = "steps";
 const SUPERSEDED = ".superseded";
 
@@ -217,7 +231,7 @@ export function createStash(
   };
   const dir = join(
     replaceRoot(),
-    `r-${basename(preparing).slice(PREPARING.length)}`
+    `${READY}${basename(preparing).slice(PREPARING.length)}`
   );
   try {
     writeJournal(preparing, stash);
@@ -272,9 +286,8 @@ export function completeStep(
 }
 
 export function hasPendingSteps(stash: ReplacementHandle): boolean {
-  const finishing = stash.phase === "committed";
   return [...stash.pending.values()].some((steps) =>
-    [...steps].some((step) => FINISH_STEPS.includes(step) === finishing)
+    [...steps].some((step) => PHASE_OF_STEP[step] === stash.phase)
   );
 }
 
@@ -296,16 +309,27 @@ function stepsOfOldJournal(journal: Journal): PendingSteps {
   return pending;
 }
 
-function readMarks(dir: string, done: string[]): PendingSteps {
+/**
+ * Finder の `.DS_Store` など、アプリが書かないものは読み飛ばす。記録した skill の分が
+ * フォルダでなければ壊れているので、済んだとはみなさずに投げる。
+ */
+function readMarks(
+  dir: string,
+  { rows, kept, done }: Pick<ReplacementHandle, "rows" | "kept" | "done">
+): PendingSteps {
   const root = join(dir, STEPS);
   if (!existsSync(root)) return new Map();
+  const recorded = new Set([...rows, ...kept].map(({ name }) => name));
+  const names = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() || recorded.has(entry.name))
+    .map(({ name }) => name);
   return new Map(
-    readdirSync(root).map((name) => [
+    names.map((name) => [
       name,
       new Set(
-        readdirSync(join(root, name)).filter(
-          (step) => !done.includes(join(name, step))
-        ) as Step[]
+        readdirSync(join(root, name))
+          .filter(isStep)
+          .filter((step) => !done.includes(join(name, step)))
       ),
     ])
   );
@@ -318,7 +342,7 @@ function openStash(dir: string): ReplacementHandle | null {
   if (startedAt !== undefined)
     return {
       ...{ dir, phase, rows, kept, startedAt, done },
-      pending: readMarks(dir, done),
+      pending: readMarks(dir, { rows, kept, done }),
     };
   const pending = stepsOfOldJournal(journal);
   const adopted = { dir, phase, rows, kept, startedAt: 0, done, pending };
@@ -334,7 +358,7 @@ function stashDirs(): string[] {
   const root = replaceRoot();
   if (!existsSync(root)) return [];
   return readdirSync(root)
-    .filter((entry) => !entry.startsWith(PREPARING))
+    .filter((entry) => entry.startsWith(READY))
     .map((entry) => join(root, entry));
 }
 
