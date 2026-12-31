@@ -10,6 +10,7 @@
  */
 
 import { readSync } from "node:fs";
+import type { Project, ProjectStatus } from "../shared/project-types";
 import {
   type CliCommandName,
   type GroupName,
@@ -1137,9 +1138,12 @@ function errorText(error: unknown): string {
  * EOF は空文字を返し、呼び出し側では「y ではない」= 中止になる。
  */
 // fallow-ignore-next-line complexity
-function askLine(question: string): string {
+function askLine(
+  question: string,
   // `--json` では stdout をデータ専用にするため、プロンプトは stderr へ出す。
-  (jsonMode ? process.stderr : process.stdout).write(question);
+  output: NodeJS.WritableStream = jsonMode ? process.stderr : process.stdout
+): string {
+  output.write(question);
   const byte = Buffer.alloc(1);
   let line = "";
   while (true) {
@@ -1157,8 +1161,8 @@ function askLine(question: string): string {
   return line;
 }
 
-function confirmed(question: string): boolean {
-  const answer = askLine(question).trim().toLowerCase();
+function confirmed(question: string, output?: NodeJS.WritableStream): boolean {
+  const answer = askLine(question, output).trim().toLowerCase();
   return answer === "y" || answer === "yes";
 }
 
@@ -1367,6 +1371,80 @@ function cmdPreset(argv: string[]): number {
   }
 }
 
+function confirmProjectRemovals(project: Project, removed: string[]): number {
+  console.error(
+    [
+      "Skills that are not in the deck are removed from this project. Once committed, this removes them for everyone using this repository.",
+      `Skills to remove: ${removed.join(", ")}`,
+      "Use -y to sync without this question.",
+    ].join("\n")
+  );
+  const question = `Sync ${project.name} with ${project.deck}? [y/N] `;
+  if (confirmed(question, process.stderr)) return 0;
+  console.error(jsonMode ? JSON.stringify({ aborted: true }) : "Aborted.");
+  return 1;
+}
+
+function printProjectDiff(diff: string): void {
+  if (jsonMode) console.error(diff);
+  else console.log(diff);
+}
+
+function isPersonAtTerminal(): boolean {
+  return process.stdin.isTTY && process.stderr.isTTY;
+}
+
+function removalsToApprove(
+  preview: ProjectStatus,
+  yes: boolean
+): string[] | undefined {
+  if (yes || !isPersonAtTerminal()) return undefined;
+  return preview.plan
+    .filter(({ action }) => action === "remove")
+    .map(({ name }) => name);
+}
+
+function confirmProjectSync(
+  project: Project,
+  removals: string[] | undefined,
+  yes: boolean
+): number {
+  return removals?.length
+    ? confirmProjectRemovals(project, removals)
+    : confirmedAction("Sync project", [project.name], yes);
+}
+
+function previewProjectSync(
+  name: string,
+  lock: Lock,
+  force: boolean
+): ProjectStatus {
+  const preview = syncProject(name, lock, { force, dryRun: true });
+  if (preview.review) printProjectDiff(preview.review.diff);
+  return preview;
+}
+
+function cmdProjectSync(
+  name: string,
+  options: { force: boolean; dryRun: boolean; yes: boolean }
+): ProjectStatus | number {
+  const lock = loadLock();
+  const preview = previewProjectSync(name, lock, options.force);
+  if (options.dryRun) return preview;
+  const approvedRemovals = removalsToApprove(preview, options.yes);
+  const denied = confirmProjectSync(
+    preview.project,
+    approvedRemovals,
+    options.yes
+  );
+  if (denied) return denied;
+  return syncProject(name, lock, {
+    force: options.force,
+    revision: preview.review?.revision,
+    approvedRemovals,
+  });
+}
+
 // fallow-ignore-next-line complexity
 function cmdProject(argv: string[]): number {
   const { yes, names } = parseYesArgs(argv);
@@ -1388,22 +1466,9 @@ function cmdProject(argv: string[]): number {
     } else if (action === "status" && name && !args.length)
       result = projectStatus(name, loadLock());
     else if (action === "sync" && name && !args.length) {
-      const lock = loadLock();
-      const preview = syncProject(name, lock, { force, dryRun: true });
-      if (preview.review) {
-        if (jsonMode) console.error(preview.review.diff);
-        else console.log(preview.review.diff);
-      }
-      if (!dryRun) {
-        const denied = confirmedAction("Sync project", [name], yes);
-        if (denied) return denied;
-      }
-      result = dryRun
-        ? preview
-        : syncProject(name, lock, {
-            force,
-            revision: preview.review?.revision,
-          });
+      const synced = cmdProjectSync(name, { force, dryRun, yes });
+      if (typeof synced === "number") return synced;
+      result = synced;
     } else if (action === "import" && name && args[0] && args.length <= 2) {
       const denied = confirmedAction(
         "Import project skill as draft (no promotion)",
@@ -1428,10 +1493,7 @@ function cmdProject(argv: string[]): number {
         else console.log(preview?.diff ?? `${action}: ${args[0]}`);
         return 0;
       }
-      if (preview) {
-        if (jsonMode) console.error(preview.diff);
-        else console.log(preview.diff);
-      }
+      if (preview) printProjectDiff(preview.diff);
       const denied = confirmedAction(
         `${action} project skill`,
         [name, args[0]],

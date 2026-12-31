@@ -43,7 +43,9 @@ Preview an External Skill source, change Projection state, or export a Deck as a
 
 Most state-changing commands ask for confirmation. Use `--yes` only after reviewing the selected Catalog and target names. `all --apply`, `install-deck`, `link-agents`, `preset save`, `preset delete`, and `plugin export` run without asking.
 
-In the web UI, syncing a project with its Deck asks first if the sync would remove skills, and the dialog names them. In the CLI, `project sync <name> --dry-run` prints the plan without writing anything.
+When you run `project sync` in a terminal and the sync would remove skills, the question names them. Any answer other than `y` or `yes` changes nothing and exits with code 1. Scripts and agents should pass `--yes`, because an agent that uses a pseudo-terminal gets the same question. To see the plan without writing anything, run `project sync <name> --dry-run`.
+
+The web UI also asks before a Deck sync that would remove skills from a project, and the dialog names them.
 
 If an External Skill import fails in the web UI, the page keeps your selection and offers **Retry**. The full message is on the page or under **Error details**.
 
