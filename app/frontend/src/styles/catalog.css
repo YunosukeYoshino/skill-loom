@@ -206,7 +206,6 @@
 }
 .nordic-global .nordic-table tr[data-selected="true"] {
   background: none;
-  border-radius: 10px;
   box-shadow: none;
 }
 .nordic-global .nordic-table tr[data-selected="true"] td {
@@ -226,9 +225,17 @@
   background: var(--accent);
   color: white;
 }
-.nordic-global tr:has(.skill-select:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.nordic-global .nordic-table .refined-row:focus-within {
+  position: relative;
+  outline: none;
+}
+.nordic-global .refined-row:focus-within td:last-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  pointer-events: none;
 }
 .nordic-global .catalog-origin {
   text-transform: capitalize;
