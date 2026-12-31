@@ -8,7 +8,12 @@ import {
 import { ValueError } from "./domain/errors";
 import { assertNodeId } from "./domain/nodes";
 
-export type WatchSyncTrigger = "startup" | "sse" | "reconnect" | "interval";
+export type WatchSyncTrigger =
+  | "startup"
+  | "sse"
+  | "reconnect"
+  | "interval"
+  | "retry";
 
 export type WatchEvent =
   | {
@@ -152,7 +157,7 @@ export function createSseParser(onFrame: (frame: SseFrame) => void) {
     }
     if (line.startsWith("data:")) {
       const value = parseSseFieldValue(line, "data:".length);
-      bufferedBytes += value.length;
+      bufferedBytes += value.length + 1;
       if (bufferedBytes > MAX_SSE_BUFFER_BYTES) {
         throw new ValueError("SSE event payload exceeded size limit");
       }
@@ -214,17 +219,47 @@ export function shouldTriggerSync(
 function createSyncCoordinator(params: {
   syncOptions: ApplyNodeSyncOptions;
   syncFn: (options: ApplyNodeSyncOptions) => Promise<ApplyNodeSyncResult>;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   signal?: AbortSignal;
   emit: (event: WatchEvent) => void;
 }) {
   let activeRun: Promise<void> | null = null;
   let pendingTrigger: WatchSyncTrigger | null = null;
-  let lastSucceeded = false;
+  let consecutiveSyncErrors = 0;
+  let retryController: AbortController | null = null;
+
+  const cancelRetry = () => {
+    retryController?.abort();
+    retryController = null;
+  };
+
+  const scheduleRetry = () => {
+    if (params.signal?.aborted) return;
+    cancelRetry();
+    consecutiveSyncErrors += 1;
+    const delayMs = computeBackoffMs(
+      consecutiveSyncErrors,
+      params.backoffBaseMs,
+      params.backoffMaxMs
+    );
+    const controller = new AbortController();
+    retryController = controller;
+    const waitSignal = params.signal
+      ? AbortSignal.any([params.signal, controller.signal])
+      : controller.signal;
+    void params.sleep(delayMs, waitSignal).then(() => {
+      if (retryController === controller) retryController = null;
+      if (!waitSignal.aborted) void requestSync("retry");
+    });
+  };
 
   const runOnce = async (trigger: WatchSyncTrigger): Promise<void> => {
+    cancelRetry();
     try {
       const result = await params.syncFn(params.syncOptions);
-      lastSucceeded = true;
+      consecutiveSyncErrors = 0;
       params.emit({
         type: "sync-complete",
         nodeId: params.syncOptions.nodeId,
@@ -233,7 +268,6 @@ function createSyncCoordinator(params: {
         timestamp: nowIso(),
       });
     } catch (error) {
-      lastSucceeded = false;
       params.emit({
         type: "sync-error",
         nodeId: params.syncOptions.nodeId,
@@ -241,6 +275,7 @@ function createSyncCoordinator(params: {
         error: errorMessage(error),
         timestamp: nowIso(),
       });
+      scheduleRetry();
     }
   };
 
@@ -257,21 +292,33 @@ function createSyncCoordinator(params: {
     }
   };
 
+  const startRun = (trigger: WatchSyncTrigger): Promise<void> => {
+    const run = runLoop(trigger).finally(() => {
+      activeRun = null;
+      const next = pendingTrigger;
+      pendingTrigger = null;
+      return next !== null && !params.signal?.aborted
+        ? startRun(next)
+        : undefined;
+    });
+    activeRun = run;
+    return run;
+  };
+
+  const requestSync = (trigger: WatchSyncTrigger): Promise<void> => {
+    if (params.signal?.aborted) return Promise.resolve();
+    cancelRetry();
+    if (activeRun !== null) {
+      pendingTrigger = trigger;
+      return activeRun;
+    }
+    return startRun(trigger);
+  };
+
   return {
-    requestSync(trigger: WatchSyncTrigger): Promise<void> {
-      if (params.signal?.aborted) return Promise.resolve();
-      if (activeRun !== null) {
-        pendingTrigger = trigger;
-        return activeRun;
-      }
-      const run = runLoop(trigger).finally(() => {
-        activeRun = null;
-      });
-      activeRun = run;
-      return run;
-    },
-    hasSucceeded(): boolean {
-      return lastSucceeded;
+    requestSync,
+    dispose(): void {
+      cancelRetry();
     },
     drain(): Promise<void> {
       return activeRun ?? Promise.resolve();
@@ -417,9 +464,13 @@ export async function watchNode(options: WatchNodeOptions): Promise<void> {
       token: options.token,
       force: options.force,
       dryRun: options.dryRun,
+      signal: options.signal,
       fetchImpl: fetchFn,
     },
     syncFn,
+    backoffBaseMs,
+    backoffMaxMs,
+    sleep,
     signal: options.signal,
     emit,
   });
@@ -451,9 +502,7 @@ export async function watchNode(options: WatchNodeOptions): Promise<void> {
             attempt: currentAttempt,
             timestamp: nowIso(),
           });
-          if (currentAttempt > 1 || !coordinator.hasSucceeded()) {
-            void coordinator.requestSync("reconnect");
-          }
+          void coordinator.requestSync("reconnect");
         },
         onSyncEvent: (event) => {
           consecutiveFailures = 0;
@@ -489,6 +538,7 @@ export async function watchNode(options: WatchNodeOptions): Promise<void> {
     }
   } finally {
     if (fallbackTimer !== undefined) clearInterval(fallbackTimer);
+    coordinator.dispose();
     await coordinator.drain();
     emit({
       type: "stopped",

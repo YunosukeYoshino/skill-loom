@@ -31,6 +31,7 @@ import {
 export const NODE_STATE_FILENAME = ".skill-loom-node-state.json";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 type NodeLocalState = {
   schemaVersion: 1;
@@ -50,6 +51,8 @@ export type ApplyNodeSyncOptions = {
   token?: string;
   force?: boolean;
   dryRun?: boolean;
+  signal?: AbortSignal;
+  requestTimeoutMs?: number;
   fetchImpl?: FetchLike;
 };
 
@@ -251,12 +254,22 @@ function buildAuthHeaders(
   return headers;
 }
 
+function createRequestSignal(
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS
+): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+}
+
 async function fetchBlobVerified(
   fetchFn: FetchLike,
   baseUrl: string,
   sha256: string,
   token: string | undefined,
-  label: string
+  label: string,
+  signal?: AbortSignal,
+  timeoutMs?: number
 ): Promise<Uint8Array> {
   if (!SHA256_HEX_PATTERN.test(sha256)) {
     throw new ValueError(`Invalid blob SHA-256 for ${label}: ${sha256}`);
@@ -266,6 +279,7 @@ async function fetchBlobVerified(
     new Request(url, {
       method: "GET",
       headers: buildAuthHeaders(token),
+      signal: createRequestSignal(signal, timeoutMs),
     })
   );
   if (!res.ok) {
@@ -315,11 +329,17 @@ async function fetchDesiredManifest(
   fetchFn: FetchLike,
   baseUrl: string,
   nodeId: string,
-  token?: string
+  token?: string,
+  signal?: AbortSignal,
+  timeoutMs?: number
 ): Promise<NodeDesiredResponse> {
   const url = `${baseUrl}/api/nodes/${encodeURIComponent(nodeId)}/desired`;
   const res = await fetchFn(
-    new Request(url, { method: "GET", headers: buildAuthHeaders(token) })
+    new Request(url, {
+      method: "GET",
+      headers: buildAuthHeaders(token),
+      signal: createRequestSignal(signal, timeoutMs),
+    })
   );
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
@@ -374,7 +394,9 @@ async function stageAndVerifySkills(
   skillsToWrite: SkillManifestEntry[],
   fetchFn: FetchLike,
   baseUrl: string,
-  token?: string
+  token?: string,
+  signal?: AbortSignal,
+  timeoutMs?: number
 ): Promise<void> {
   const blobCache = new Map<string, Uint8Array>();
 
@@ -392,7 +414,9 @@ async function stageAndVerifySkills(
           baseUrl,
           file.sha256,
           token,
-          `${skill.name}/${file.path}`
+          `${skill.name}/${file.path}`,
+          signal,
+          timeoutMs
         );
         blobCache.set(file.sha256, bytes);
       }
@@ -546,7 +570,9 @@ async function sendSyncReport(
   baseUrl: string,
   nodeId: string,
   reportBody: NodeReportRequest,
-  token?: string
+  token?: string,
+  signal?: AbortSignal,
+  timeoutMs?: number
 ): Promise<boolean> {
   try {
     const reportUrl = `${baseUrl}/api/nodes/${encodeURIComponent(nodeId)}/report`;
@@ -557,6 +583,7 @@ async function sendSyncReport(
           "Content-Type": "application/json",
         }),
         body: JSON.stringify(reportBody),
+        signal: createRequestSignal(signal, timeoutMs),
       })
     );
     return res.ok;
@@ -576,7 +603,9 @@ export async function applyNodeSync(
     fetchFn,
     baseUrl,
     options.nodeId,
-    options.token
+    options.token,
+    options.signal,
+    options.requestTimeoutMs
   );
   if (desired.nodeId !== options.nodeId) {
     throw new ValueError(
@@ -612,7 +641,9 @@ export async function applyNodeSync(
       skillsToWrite,
       fetchFn,
       baseUrl,
-      options.token
+      options.token,
+      options.signal,
+      options.requestTimeoutMs
     );
     appliedWrites = applyStagedWrites({
       stagingRoot,
@@ -658,7 +689,9 @@ export async function applyNodeSync(
       driftSkills: effectiveDrifted,
       appliedSkills: sortLex([...plan.unchanged, ...appliedWrites]),
     },
-    options.token
+    options.token,
+    options.signal,
+    options.requestTimeoutMs
   );
 
   return {

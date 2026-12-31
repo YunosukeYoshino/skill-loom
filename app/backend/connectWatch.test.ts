@@ -93,10 +93,18 @@ describe("connectWatch SSE parser & filter", () => {
     expect(parseNodeSyncEvent("not-json")).toBeNull();
   });
 
-  it("rejects SSE frames exceeding the buffer size cap", () => {
+  it("rejects SSE frames exceeding the buffer size cap including repeated empty data lines", () => {
     const parser = createSseParser(() => undefined);
     const oversized = "x".repeat(1024 * 1024 + 16);
     expect(() => parser.push(oversized)).toThrow(ValueError);
+
+    const emptyDataParser = createSseParser(() => undefined);
+    const chunk = "data:\n".repeat(8192);
+    expect(() => {
+      for (let i = 0; i < 129; i += 1) {
+        emptyDataParser.push(chunk);
+      }
+    }).toThrow(ValueError);
   });
 
   it("triggers sync only for deck-updated and node-registered matching the node or broadcast", () => {
@@ -315,13 +323,12 @@ describe("watchNode integration & resilience", () => {
     const triggers = events
       .filter((e) => e.type === "sync-complete")
       .map((e) => e.trigger);
-    expect(triggers).toEqual(["startup", "sse"]);
+    expect(triggers).toEqual(["startup", "reconnect", "sse"]);
     expect(events.at(-1)?.type).toBe("stopped");
   });
 
   it("applies exponential backoff on failures, resets after valid SSE event, and triggers reconnect catch-up sync", async () => {
     const events: WatchEvent[] = [];
-    const sleeps: number[] = [];
     let fetchCalls = 0;
 
     const flakyFetch: FetchLike = async (req: Request) => {
@@ -341,6 +348,7 @@ describe("watchNode integration & resilience", () => {
       });
     };
 
+    const sseSleeps: number[] = [];
     let syncCalls = 0;
     await watchNode({
       hubUrl: HUB_URL,
@@ -352,8 +360,9 @@ describe("watchNode integration & resilience", () => {
       backoffMaxMs: 500,
       maxReconnects: 3,
       fetchImpl: flakyFetch,
-      sleep: async (ms) => {
-        sleeps.push(ms);
+      sleep: async (ms, signal) => {
+        if (signal?.aborted) return;
+        sseSleeps.push(ms);
       },
       syncFn: async () => {
         syncCalls += 1;
@@ -363,7 +372,10 @@ describe("watchNode integration & resilience", () => {
       onEvent: (event) => events.push(event),
     });
 
-    expect(sleeps).toEqual([100, 200, 100]);
+    expect(
+      events.filter((e) => e.type === "disconnected").map((e) => e.retryInMs)
+    ).toEqual([100, 200, 100]);
+    expect(sseSleeps.length).toBeGreaterThanOrEqual(3);
     expect(
       events.some((e) => e.type === "sync-error" && e.trigger === "startup")
     ).toBe(true);
@@ -380,10 +392,10 @@ describe("watchNode integration & resilience", () => {
     let inFlight = 0;
     let maxConcurrent = 0;
     let syncCount = 0;
-    let releaseFirstSseSync!: () => void;
-    let firstSseSyncStarted!: () => void;
-    const firstSseStartedPromise = new Promise<void>((r) => {
-      firstSseSyncStarted = r;
+    let releaseSseSync!: () => void;
+    let sseSyncStarted!: () => void;
+    const sseStartedPromise = new Promise<void>((r) => {
+      sseSyncStarted = r;
     });
 
     const ssePayload = [1, 2, 3]
@@ -417,9 +429,9 @@ describe("watchNode integration & resilience", () => {
         maxConcurrent = Math.max(maxConcurrent, inFlight);
         try {
           if (syncCount === 2) {
-            firstSseSyncStarted();
+            sseSyncStarted();
             await new Promise<void>((r) => {
-              releaseFirstSseSync = r;
+              releaseSseSync = r;
             });
           }
           return fakeSyncResult(`rev-${syncCount}`);
@@ -434,9 +446,9 @@ describe("watchNode integration & resilience", () => {
       },
     });
 
-    await firstSseStartedPromise;
+    await sseStartedPromise;
     await new Promise((r) => setTimeout(r, 10));
-    releaseFirstSseSync();
+    releaseSseSync();
     await trailingDone;
 
     controller.abort();
@@ -579,5 +591,81 @@ describe("watchNode integration & resilience", () => {
     await watchPromise;
 
     expect(triggers).toEqual(["reconnect"]);
+  });
+
+  it("retries failed SSE sync with bounded backoff and aborts hanging sync HTTP requests on stop", async () => {
+    const controller = new AbortController();
+    const triggers: string[] = [];
+    let syncAttempts = 0;
+    let resolveRetried!: () => void;
+    const retriedReady = new Promise<void>((r) => {
+      resolveRetried = r;
+    });
+
+    const watchPromise = watchNode({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fallbackIntervalMs: 0,
+      backoffBaseMs: 5,
+      backoffMaxMs: 20,
+      signal: controller.signal,
+      fetchImpl: async (req: Request) =>
+        sseResponseFromChunks(
+          [
+            `event: deck-updated\ndata: ${JSON.stringify({
+              type: "deck-updated",
+              nodeId: "front-pc",
+              timestamp: "2026-01-01T00:00:00Z",
+            })}\n\n`,
+          ],
+          { keepOpenUntilAbort: req.signal }
+        ),
+      syncFn: async (opts) => {
+        expect(opts.signal).toBe(controller.signal);
+        syncAttempts += 1;
+        if (syncAttempts === 2 || syncAttempts === 3) {
+          throw new Error("transient sse sync failure");
+        }
+        return fakeSyncResult(`rev-${syncAttempts}`);
+      },
+      onEvent: (event) => {
+        if (event.type === "sync-complete") {
+          triggers.push(event.trigger);
+          if (event.trigger === "retry") resolveRetried();
+        }
+      },
+    });
+
+    await retriedReady;
+    controller.abort();
+    await watchPromise;
+
+    expect(triggers).toContain("retry");
+
+    const stopController = new AbortController();
+    let sawAbortableDesired = false;
+    const hangingFetch: FetchLike = (req: Request) =>
+      new Promise<Response>((_resolve, reject) => {
+        sawAbortableDesired = true;
+        req.signal.addEventListener(
+          "abort",
+          () => reject(new Error("aborted")),
+          { once: true }
+        );
+      });
+
+    const stopWatch = watchNode({
+      hubUrl: HUB_URL,
+      nodeId: "front-pc",
+      targetDir,
+      fallbackIntervalMs: 0,
+      signal: stopController.signal,
+      fetchImpl: hangingFetch,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    stopController.abort();
+    await stopWatch;
+    expect(sawAbortableDesired).toBe(true);
   });
 });
