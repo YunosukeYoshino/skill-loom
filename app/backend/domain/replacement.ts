@@ -313,16 +313,24 @@ export function rollbackReplacement(
       );
     }
   };
+  // 戻したことを journal に残せないまま退避コピーを使うと、次の復旧で原本を失う。
+  let journalSaved = true;
   for (const row of [...pending, ...handle.kept]) {
     if (row.filesRestored) continue;
-    attempt(() => {
-      warnings.push(restoreFiles(handle, row));
-      if (!present(join(handle.dir, row.name))) row.filesRestored = true;
-    });
+    if (journalSaved)
+      attempt(() => {
+        warnings.push(restoreFiles(handle, row));
+        if (!present(join(handle.dir, row.name))) row.filesRestored = true;
+      });
     if (!row.linksAttempted)
       warnings.push(warningOf(() => restoreLinks(row, overwrite)));
-    row.linksAttempted = true;
-    attempt(() => writeJournal(handle, "prepared"));
+    // 記録の無い版の標準リンクは、実体が戻るまで張れない。
+    if (row.agentLinks || row.filesRestored) row.linksAttempted = true;
+    journalSaved = false;
+    attempt(() => {
+      writeJournal(handle, "prepared");
+      journalSaved = true;
+    });
   }
   if (failures.length === 0)
     attempt(() => restoreRecords(handle, pending, warnings));

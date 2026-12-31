@@ -788,6 +788,21 @@ exit 1`);
     }
   );
 
+  test("journal を保存できない間は、残りの導入済みの退避コピーを使わない", () => {
+    place("active", "alpha", "old alpha");
+    place("archive", "beta", "old beta");
+    const handle = setAsideForReplacement([], ["alpha", "beta"]);
+    const blocker = join(handle.dir, "journal.json.tmp");
+    mkdirSync(blocker);
+    expect(rollbackReplacement(handle)).toContain("EISDIR");
+    rmSync(blocker, { recursive: true });
+    renameSync(dir("archive", "beta"), dir("active", "beta"));
+
+    recoverPendingReplacements();
+
+    expect(body("archive", "beta")).toBe("old beta");
+  });
+
   test("失敗の後に同じ選択でやり直すと、導入済みを残したまま未導入が入る", async () => {
     place("active", "alpha", "old alpha");
     stubInstaller(overwriteInstalled);

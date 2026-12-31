@@ -474,6 +474,22 @@ describe("置き換えの失敗", () => {
     expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
   });
 
+  test("古い journal で実体を戻せなかった skill は、次の復旧で実体とリンクの両方が戻る", () => {
+    const { dir } = setAsideForReplacement(["alpha"]);
+    const path = join(dir, "journal.json");
+    const journal = JSON.parse(readFileSync(path, "utf8"));
+    for (const row of journal.rows) delete row.agentLinks;
+    writeFileSync(path, JSON.stringify(journal));
+    renameSync(at("active"), at("active-away"));
+    expect(recoverPendingReplacements()).toContain("次回起動時に再開");
+    renameSync(at("active-away"), at("active"));
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(readFileSync(at("active/alpha/SKILL.md"), "utf8")).toBe("old alpha");
+    expect(linksOf("alpha")).toEqual(["../active/alpha", "../active/alpha"]);
+  });
+
   test("リンクの記録が無い古い journal は、Active に標準のリンクを張る", () => {
     const { dir } = setAsideForReplacement(["alpha"]);
     const path = join(dir, "journal.json");
