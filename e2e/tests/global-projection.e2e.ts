@@ -4,12 +4,15 @@ import { expect } from "e2e";
 import { describe, sandbox, test } from "./fixtures.ts";
 import {
   bulkOff,
+  cellWidths,
   changeState,
+  focusedRowPixels,
   openRestoreAll,
   pendingChanges,
   previewRestorePrevious,
   selectedRowPixels,
   stateRadio,
+  tabThroughRowsBothWays,
 } from "./global-page.ts";
 
 describe("global projection", () => {
@@ -194,4 +197,63 @@ describe("global projection", () => {
       .focus();
     expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
   });
+
+  const accent = "19,95,206,255";
+  const white = "255,255,255,255";
+  const unbrokenRoundedRing = {
+    corners: [white, white, white, white],
+    cornerArcs: [accent, accent, accent, accent],
+    edges: { top: [accent], bottom: [accent], left: [accent], right: [accent] },
+  };
+
+  test("draws an unbroken rounded focus ring on an unselected row", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await stateRadio(screen, "beta", "Active").press("Tab");
+    await screen.getByRole("button", "delta", { pressed: false }).waitFor();
+
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+  });
+
+  test("draws an unbroken rounded focus ring on the selected row", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await screen.getByRole("button", "delta").press("Enter");
+    await screen.getByRole("button", "delta", { pressed: true }).waitFor();
+
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+  });
+
+  test("keeps the cells in place when a row takes focus", async ({
+    browser,
+    screen,
+  }) => {
+    const unfocused = await cellWidths(browser, "delta");
+    await stateRadio(screen, "beta", "Active").press("Tab");
+
+    await expect(screen.getByRole("button", "delta")).toBeFocused();
+    expect(await cellWidths(browser, "delta")).toEqual(unfocused);
+  });
+
+  for (const width of [1440, 1200, 900, 390]) {
+    test(`keeps the focused row clear of the fixed bars at ${width}px`, async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      const everyStopVisible = { hidden: [], stops: 12 };
+      const bothWays = { down: everyStopVisible, up: everyStopVisible };
+      await browser.setViewport({ width, height: 460 });
+      await app.open("/global");
+      expect(await tabThroughRowsBothWays(browser, screen)).toEqual(bothWays);
+
+      await stateRadio(screen, "beta", "Off").check();
+      await pendingChanges(screen).waitFor();
+      expect(await tabThroughRowsBothWays(browser, screen)).toEqual(bothWays);
+    });
+  }
 });

@@ -15,6 +15,25 @@ export const cornerPoints = (
   { x: right - 1 - inset, y: bottom - 1 - inset },
 ];
 
+export const edgePoints = (
+  { left, right, top, bottom }: Box,
+  radius: number
+) => {
+  const between = (from: number, to: number) =>
+    Array.from(
+      { length: Math.ceil(to - from - 2 * radius) },
+      (_, offset) => from + radius + offset
+    );
+  const xs = between(left, right);
+  const ys = between(top, bottom);
+  return {
+    top: xs.map((x) => ({ x, y: top + 1 })),
+    bottom: xs.map((x) => ({ x, y: bottom - 2 })),
+    left: ys.map((y) => ({ x: left + 1, y })),
+    right: ys.map((y) => ({ x: right - 2, y })),
+  };
+};
+
 export async function pixelsAt(app: App, browser: Browser, points: Point[]) {
   const png = readFileSync(await app.screenshot("pixels"), "base64");
   return browser.evaluate(
