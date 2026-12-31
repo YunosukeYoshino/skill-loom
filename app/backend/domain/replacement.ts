@@ -35,7 +35,7 @@ import { join } from "node:path";
 import { resolveCatalogPath } from "./catalogPaths";
 import { activeDir, archiveDir } from "./config";
 import { customSkillRepoDir } from "./custom";
-import { ValueError } from "./errors";
+import { ValueError, withWarning } from "./errors";
 import {
   assertValidExternalSkillName,
   isArgvSafeSkillName,
@@ -55,12 +55,16 @@ import {
   saveLock,
 } from "./inventory";
 import {
+  type AgentLinks,
   archiveInstalledSkills,
   cliInstallDirName,
   deregisterFromCliLock,
   discardDeployedSkill,
+  isAgentLinks,
   linkAgentSkillDirs,
   movePath,
+  readAgentLinks,
+  restoreAgentLinks,
   setCliLockEntries,
   trashPath,
   unlinkAgentSkillDirs,
@@ -76,6 +80,8 @@ type LockRecord = {
   cliLockEntry: GlobalLockEntry | null;
   /** 同じフォルダを指す、名前の違う CLI lock の key（上流名 `X MCP guide` など）。 */
   cliLockAliases?: Record<string, GlobalLockEntry>;
+  /** 退避前のエージェントのリンク。この記録を持たない版の journal には無い。 */
+  agentLinks?: AgentLinks;
 };
 
 /** 置き換える 1 件。`customEntry` は Custom を置き換えるときだけ付く。 */
@@ -172,6 +178,7 @@ function lockRecordOf(
     name,
     lockEntry: lock.external?.[name] ?? null,
     cliLockEntry: cliLock[name] ?? null,
+    agentLinks: readAgentLinks(name),
   };
   const aliases = Object.entries(cliLock).filter(
     ([key]) => key !== name && cliInstallDirName(key) === name
@@ -279,16 +286,23 @@ export function commitReplacement(handle: ReplacementHandle): void {
 export function rollbackReplacement(handle: ReplacementHandle): string {
   // 戻し済みの行をもう一度戻すと、その後に利用者が有効化した skill を捨ててしまう。
   const pending = handle.rows.filter((row) => !row.restored);
-  const warnings = [
-    ...pending.map((row) => restoreFiles(handle, row)),
-    ...handle.rows.map((row) => restoreCatalogDir(handle, row)),
-  ];
-  for (const row of handle.kept) {
-    if (row.filesRestored) continue;
-    restoreKept(handle, row);
-    row.filesRestored = true;
-    writeJournal(handle, "prepared");
+  const pendingKept = handle.kept.filter((row) => !row.filesRestored);
+  const warnings: string[] = [];
+  try {
+    for (const row of pending) warnings.push(restoreFiles(handle, row));
+    for (const row of pendingKept) {
+      restoreKept(handle, row);
+      warnings.push(restoreLinks(row, row.places.includes("active")));
+      row.filesRestored = true;
+      writeJournal(handle, "prepared");
+    }
+  } finally {
+    for (const row of pending)
+      warnings.push(restoreLinks(row, row.state === "active"));
+    for (const row of pendingKept.filter((kept) => !kept.filesRestored))
+      warnings.push(restoreLinks(row, row.places.includes("active")));
   }
+  for (const row of handle.rows) warnings.push(restoreCatalogDir(handle, row));
   const records: LockRecord[] = [...pending, ...handle.kept];
   const lock = loadLock();
   const external = (lock.external ??= {});
@@ -344,16 +358,20 @@ function restoreFiles(handle: ReplacementHandle, row: ReplacedRow): string {
     trashPath(join(activeDir(), name));
   }
   const base = dirOf(state);
-  if (!present(stashed)) {
-    // 退避に失敗して残った Active の既存は、unlink した分を張り直す。
-    if (state === "active" && present(join(base, name)))
-      linkAgentSkillDirs(name);
-    return "";
-  }
+  if (!present(stashed)) return "";
   if (present(join(base, name)))
     return `置き換え前の ${name} を戻せませんでした（戻し先が使用中）: ${stashed}`;
   movePath(stashed, join(base, name));
-  if (state === "active") linkAgentSkillDirs(name);
+  return "";
+}
+
+function restoreLinks(
+  { name, agentLinks }: LockRecord,
+  active: boolean
+): string {
+  if (agentLinks) return restoreAgentLinks(name, agentLinks);
+  if (active) linkAgentSkillDirs(name);
+  else unlinkAgentSkillDirs(name);
   return "";
 }
 
@@ -370,8 +388,6 @@ function restoreKept(
       movePath(copy, path);
     }
   }
-  if (places.includes("active")) linkAgentSkillDirs(name);
-  else unlinkAgentSkillDirs(name);
 }
 
 /** 本体を戻せた行に印を付け、起動時の復旧では原本の戻しだけを続けさせる。 */
@@ -433,11 +449,7 @@ export async function replaceWhileInstalling<T>(
   try {
     installed = await install();
   } catch (error) {
-    const warning = rollbackReplacement(handle);
-    if (!warning) throw error;
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)} / ${warning}`
-    );
+    throw withWarning(error, rollbackReplacement(handle));
   }
   commitReplacement(handle);
   try {
@@ -477,6 +489,9 @@ export async function installExternalSelection(
   const added = new Set(
     withoutConflict.filter((name) => !alreadyInstalled.includes(name))
   );
+  const linksBefore = new Map(
+    [...added].map((name) => [name, readAgentLinks(name)])
+  );
   const install = async () => {
     if (toInstall.length === 0) return 0;
     const names = new Set(toInstall.map((row) => row.deployName));
@@ -484,12 +499,18 @@ export async function installExternalSelection(
       await runExternalInstall(source, names, toInstall);
       return registerInstalledExternalSelection(source, names, toInstall)[1];
     } catch (error) {
-      const current = loadLock();
-      for (const name of added) delete current.external?.[name];
-      saveLock(current);
-      for (const name of added) discardDeployedSkill(name);
+      const warnings: string[] = [];
+      try {
+        const current = loadLock();
+        for (const name of added) delete current.external?.[name];
+        saveLock(current);
+        for (const name of added) discardDeployedSkill(name);
+      } finally {
+        for (const [name, links] of linksBefore)
+          warnings.push(restoreAgentLinks(name, links));
+      }
       deregisterFromCliLock(added);
-      throw error;
+      throw withWarning(error, warnings.filter(Boolean).join("\n"));
     }
   };
   const [unignored, warning] =
@@ -510,18 +531,24 @@ function isValidJournalRow(row: unknown): row is ReplacedRow {
     typeof candidate.name === "string" &&
     isArgvSafeSkillName(candidate.name) &&
     (candidate.state === "active" || candidate.state === "archive") &&
-    isJournalCustomEntry(candidate.customEntry)
+    isJournalCustomEntry(candidate.customEntry) &&
+    isJournalAgentLinks(candidate.agentLinks)
   );
+}
+
+function isJournalAgentLinks(value: unknown): boolean {
+  return value === undefined || isAgentLinks(value);
 }
 
 function isValidKeptRow(row: unknown): row is KeptRow {
   if (!row || typeof row !== "object" || Array.isArray(row)) return false;
-  const { name, places } = row as Record<string, unknown>;
+  const { name, places, agentLinks } = row as Record<string, unknown>;
   return (
     typeof name === "string" &&
     isArgvSafeSkillName(name) &&
     Array.isArray(places) &&
-    places.every((place) => PLACES.includes(place))
+    places.every((place) => PLACES.includes(place)) &&
+    isJournalAgentLinks(agentLinks)
   );
 }
 

@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import type { Browser } from "@e2e-dev/web";
 import type { App, Screen } from "e2e";
+import { cornerPoints, edgePoints, pixelsAt } from "./pixels.ts";
 
 type ProjectionState = "Active" | "Archive" | "Off";
 
@@ -53,52 +53,13 @@ export async function previewRestorePrevious(screen: Screen) {
   return screen.getByRole("dialog", "Apply last active configuration");
 }
 
-async function rowPixels(app: App, browser: Browser, row: string) {
-  const png = readFileSync(await app.screenshot("row"), "base64");
-  return browser.evaluate(
-    async ({ png, row }) => {
-      const element = document.querySelector(row);
-      if (!element) throw new Error(`no row matches ${row}`);
-      const image = await createImageBitmap(
-        new Blob([Uint8Array.from(atob(png), (char) => char.charCodeAt(0))])
-      );
-      const canvas = new OffscreenCanvas(image.width, image.height);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("no 2d canvas");
-      context.drawImage(image, 0, 0);
-      const color = (x: number, y: number) =>
-        context.getImageData(Math.round(x), Math.round(y), 1, 1).data.join(",");
-      const { left, right, top, bottom } = element.getBoundingClientRect();
-      const cornersAt = (inset: number) => [
-        color(left + inset, top + inset),
-        color(left + inset, bottom - 1 - inset),
-        color(right - 1 - inset, top + inset),
-        color(right - 1 - inset, bottom - 1 - inset),
-      ];
-      const colorsAlong = (
-        from: number,
-        to: number,
-        at: (position: number) => string
-      ) => {
-        const radius = 10;
-        const colors = new Set<string>();
-        for (let p = from + radius; p < to - radius; p++) colors.add(at(p));
-        return [...colors];
-      };
-      return {
-        corners: cornersAt(1),
-        cornerArcs: cornersAt(3),
-        leftEdge: color(left + 1, (top + bottom) / 2),
-        edges: {
-          top: colorsAlong(left, right, (x) => color(x, top + 1)),
-          bottom: colorsAlong(left, right, (x) => color(x, bottom - 2)),
-          left: colorsAlong(top, bottom, (y) => color(left + 1, y)),
-          right: colorsAlong(top, bottom, (y) => color(right - 2, y)),
-        },
-      };
-    },
-    { png, row }
-  );
+function rowBox(browser: Browser, selector: string) {
+  return browser.evaluate((selector: string) => {
+    const row = document.querySelector(selector);
+    if (!row) throw new Error(`no row matches ${selector}`);
+    const { left, right, top, bottom } = row.getBoundingClientRect();
+    return { left, right, top, bottom };
+  }, selector);
 }
 
 export function cellWidths(browser: Browser, skill: string) {
@@ -113,21 +74,38 @@ export function cellWidths(browser: Browser, skill: string) {
 }
 
 export async function selectedRowPixels(app: App, browser: Browser) {
-  const { corners, leftEdge } = await rowPixels(
-    app,
-    browser,
-    'tr[data-selected="true"]'
-  );
+  const box = await rowBox(browser, 'tr[data-selected="true"]');
+  const [leftEdge, ...corners] = await pixelsAt(app, browser, [
+    { x: box.left + 1, y: (box.top + box.bottom) / 2 },
+    ...cornerPoints(box, 1),
+  ]);
   return { corners, leftEdge };
 }
 
 export async function focusedRowPixels(app: App, browser: Browser) {
-  const { corners, cornerArcs, edges } = await rowPixels(
-    app,
-    browser,
-    "tr:focus-within"
-  );
-  return { corners, cornerArcs, edges };
+  const box = await rowBox(browser, "tr:focus-within");
+  const edges = edgePoints(box, 10);
+  const pixels = await pixelsAt(app, browser, [
+    ...cornerPoints(box, 1),
+    ...cornerPoints(box, 3),
+    ...edges.top,
+    ...edges.bottom,
+    ...edges.left,
+    ...edges.right,
+  ]);
+  const nextColors = (points: unknown[]) => [
+    ...new Set(pixels.splice(0, points.length)),
+  ];
+  return {
+    corners: pixels.splice(0, 4),
+    cornerArcs: pixels.splice(0, 4),
+    edges: {
+      top: nextColors(edges.top),
+      bottom: nextColors(edges.bottom),
+      left: nextColors(edges.left),
+      right: nextColors(edges.right),
+    },
+  };
 }
 
 function hiddenEdgesOfFocusedRow(browser: Browser) {

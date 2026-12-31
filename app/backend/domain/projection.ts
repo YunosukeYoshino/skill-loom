@@ -21,13 +21,14 @@ import {
   mkdtempSync,
   rmdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
   activeDir,
@@ -43,7 +44,7 @@ import {
 } from "./config";
 import { resolveCatalogPath } from "./catalogPaths";
 import { loadDeck } from "./decks";
-import { ValueError } from "./errors";
+import { ValueError, withWarning } from "./errors";
 import { copySkillTree } from "./skill-files";
 import {
   type GlobalLockEntry,
@@ -97,9 +98,67 @@ export function trashPath(path: string): void {
   }
 }
 
+const AGENT_SKILL_DIRS = {
+  claude: claudeSkillsDir,
+  gemini: geminiSkillsDir,
+};
+
 /** エージェントが実際に読むディレクトリ。どちらも ACTIVE_DIR への symlink を張る。 */
 function agentSkillDirs(): string[] {
-  return [claudeSkillsDir(), geminiSkillsDir()];
+  return Object.values(AGENT_SKILL_DIRS).map((dir) => dir());
+}
+
+type AgentName = keyof typeof AGENT_SKILL_DIRS;
+
+/** ある名前のリンクが、エージェントごとに指していた先。リンクでなければ null。 */
+export type AgentLinks = Record<AgentName, string | null>;
+
+const AGENT_NAMES = Object.keys(AGENT_SKILL_DIRS) as AgentName[];
+
+export function isAgentLinks(value: unknown): value is AgentLinks {
+  if (!value || typeof value !== "object") return false;
+  const links = value as Record<string, unknown>;
+  return AGENT_NAMES.every(
+    (agent) => links[agent] === null || typeof links[agent] === "string"
+  );
+}
+
+function linkTarget(path: string): string | null {
+  return isSymlink(path) ? readlinkSync(path) : null;
+}
+
+export function readAgentLinks(name: string): AgentLinks {
+  const targetIn = (agent: AgentName) =>
+    linkTarget(join(AGENT_SKILL_DIRS[agent](), name));
+  return { claude: targetIn("claude"), gemini: targetIn("gemini") };
+}
+
+/**
+ * 控えたリンクへ戻す。控えたときに無かったリンクは外す。
+ * 戻せないリンクがあっても残りを続け、戻せなかった分を警告文で返す。
+ */
+export function restoreAgentLinks(name: string, links: AgentLinks): string {
+  return AGENT_NAMES.map((agent) => {
+    const link = join(AGENT_SKILL_DIRS[agent](), name);
+    try {
+      restoreLink(link, links[agent]);
+      return "";
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return `エージェントのリンクを元に戻せませんでした（元のリンク先: ${links[agent] ?? "なし"}）: ${link}（${reason}）`;
+    }
+  })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function restoreLink(link: string, target: string | null): void {
+  if (linkTarget(link) === target) return;
+  if (isSymlink(link)) unlinkSync(link);
+  if (target === null) return;
+  trashPath(link);
+  mkdirSync(dirname(link), { recursive: true });
+  symlinkSync(target, link);
 }
 
 export function linkAgentSkillDirs(name: string): void {
@@ -495,9 +554,20 @@ export function isAliasedExternal(
 
 /**
  * skills CLI は上流名から作ったフォルダへ書く。先にそのフォルダを退避し、
- * 新規 install を展開名へ移してから元のフォルダを戻す。
+ * 新規 install を展開名へ移してから、元のフォルダと上流名のリンクを戻す。
  */
 function withStashedUpstream(installSkill: string, fn: () => void): void {
+  const links = readAgentLinks(installSkill);
+  try {
+    withStashedUpstreamDir(installSkill, fn);
+  } catch (error) {
+    throw withWarning(error, restoreAgentLinks(installSkill, links));
+  }
+  const warning = restoreAgentLinks(installSkill, links);
+  if (warning) console.warn(warning);
+}
+
+function withStashedUpstreamDir(installSkill: string, fn: () => void): void {
   const srcDir = join(activeDir(), installSkill);
   if (!exists(srcDir) && !isSymlink(srcDir)) {
     fn();
@@ -515,7 +585,6 @@ function withStashedUpstream(installSkill: string, fn: () => void): void {
       const restored = join(activeDir(), installSkill);
       if (exists(restored) || isSymlink(restored)) trashPath(restored);
       movePath(stashDir, restored);
-      linkAgentSkillDirs(installSkill);
     }
     rmdirSync(stashRoot);
   }

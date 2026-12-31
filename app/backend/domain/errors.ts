@@ -18,3 +18,12 @@ export class NotFoundError extends Error {}
 export class AlreadyExistsError extends Error {}
 
 export class UnapprovedRemovalError extends Error {}
+
+/** 後始末で出た警告を、投げ直す元のエラーの文面に足す。呼び出し側が見分ける型は変えない。 */
+export function withWarning(error: unknown, warning: string): unknown {
+  if (!warning) return error;
+  if (!(error instanceof Error))
+    return new Error(`${String(error)} / ${warning}`);
+  error.message = `${error.message} / ${warning}`;
+  return error;
+}
