@@ -10,7 +10,7 @@ e2e run ─ e2e/serve.sh {port} ─ e2e/.e2e/sandbox に合成 Catalog と Proje
 
 ## 実行
 
-Node 24 以上と Bun が要る（`e2e` の CLI は Node で動き、アプリは Bun で動く）。
+Node 24.8 以上（22 系なら 22.22.3 以上）と Bun が要る（`e2e` の CLI は Node で動き、アプリは Bun で動く）。
 
 ```bash
 bun install --frozen-lockfile
@@ -22,7 +22,7 @@ E2E_TELEMETRY_DISABLED=1 node_modules/.bin/e2e run --strict-cache
 node_modules/.bin/tsc --noEmit
 ```
 
-- `serve.sh` は毎回 `app/frontend` を build してから backend を起動する。backend は `dist` の鮮度を `package.json` と `bun.lock` でしか見ないので、build しないと古い画面をテストする。
+- `serve.sh` は毎回 `app/frontend` を build してから backend を起動する。backend も起動時に `dist` を確かめ、無いとき、`src`・`public`・`app/shared`・設定ファイルなどの入力より古いとき、API の版が違うときは build し直す。
 - サンドボックスは `e2e/.e2e/sandbox`。`tests/fixtures.ts` の auto fixture が毎テストの前に `seed.sh` で作り直す。backend はリクエストごとにファイルを読み直すので、テストは互いに干渉しない。そのため `workers: 1`。
 - 利用者の `~/.agents`・`~/.claude`・GitHub の token には触れない。`serve.sh` が `HOME` と `MY_SKILLS_*` を全部サンドボックスへ向け、`GITHUB_TOKEN` / `GH_TOKEN` を消す。
 - `skills` CLI と `trash` はサンドボックスの stub。`skills` は既定で失敗し、テストが `letSkillsCliSucceed()` を呼ぶと、頼まれた skill を sandbox の `active/` に作る。`trash` はサンドボックスの中へ移すだけ。
@@ -87,5 +87,5 @@ node_modules/.bin/tsc --noEmit
 | Skill workspace の fork・編集・保存・上流の確認   | Fork と上流の確認は GitHub（サーバー発の通信）が要る。編集・保存は fork した作業コピーが前提で、まだ書いていない                                       |
 | Hermes Agent への install と一括同期              | `~/.hermes` があるときだけ出る。sandbox に Hermes の profile を作れば書けるが、まだ書いていない                                                        |
 | Custom skill の更新確認・Discover 検索            | 更新確認は git の upstream と GitHub、Discover は skills.sh。どちらもサーバー発の通信で、ブラウザの `route` では止まらない                             |
-| macOS の Trash への移動                           | `/usr/bin/trash` は macOS 専用。e2e は sandbox の trash stub（sandbox 内へ mv）を使う。本物は `deletion-safety.test.ts` が見ている                     |
+| macOS の Trash への移動                           | `/usr/bin/trash` は macOS 専用。e2e は sandbox の trash stub（sandbox 内へ mv）を使う。本物の Trash を呼ぶテストは無い                                 |
 | CLI（`./skill-loom status` など）                 | Web の外。`tests/test-skill-loom.sh` が見ている                                                                                                        |
