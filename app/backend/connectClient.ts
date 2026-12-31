@@ -279,6 +279,149 @@ function replaceSkillDirAtomically(
   }
 }
 
+async function fetchDesiredManifest(
+  fetchFn: FetchLike,
+  baseUrl: string,
+  nodeId: string,
+  token?: string
+): Promise<NodeDesiredResponse> {
+  const url = `${baseUrl}/api/nodes/${encodeURIComponent(nodeId)}/desired`;
+  const res = await fetchFn(
+    new Request(url, { method: "GET", headers: buildAuthHeaders(token) })
+  );
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(
+      `Failed to fetch desired manifest (${res.status}): ${detail}`
+    );
+  }
+  return (await res.json()) as NodeDesiredResponse;
+}
+
+function partitionSyncActions(
+  plan: NodeSyncPlan,
+  desired: NodeDesiredResponse,
+  force: boolean
+): {
+  skillsToWrite: SkillManifestEntry[];
+  deleteList: string[];
+  remainingDrifted: string[];
+} {
+  const desiredByName = new Map<string, SkillManifestEntry>(
+    desired.manifest.skills.map((skill) => [skill.name, skill])
+  );
+  const writeNames = new Set<string>([...plan.toInstall, ...plan.toUpdate]);
+  const deleteNames = new Set<string>(plan.toRemove);
+  const remainingDrifted: string[] = [];
+
+  for (const name of plan.drifted) {
+    if (!force) {
+      remainingDrifted.push(name);
+      continue;
+    }
+    if (desiredByName.has(name)) writeNames.add(name);
+    else deleteNames.add(name);
+  }
+
+  const skillsToWrite = sortLex([...writeNames]).map((name) => {
+    const entry = desiredByName.get(name);
+    if (!entry)
+      throw new ValueError(`Missing manifest entry for skill: ${name}`);
+    return entry;
+  });
+
+  return {
+    skillsToWrite,
+    deleteList: sortLex([...deleteNames]),
+    remainingDrifted: sortLex(remainingDrifted),
+  };
+}
+
+async function stageAndVerifySkills(
+  stagingRoot: string,
+  skillsToWrite: SkillManifestEntry[],
+  fetchFn: FetchLike,
+  baseUrl: string,
+  token?: string
+): Promise<void> {
+  const blobCache = new Map<string, Uint8Array>();
+
+  for (const skill of skillsToWrite) {
+    assertSkillName(skill.name);
+    const stagedSkillDir = join(stagingRoot, skill.name);
+    mkdirSync(stagedSkillDir, { recursive: true });
+
+    for (const file of skill.files) {
+      const destPath = skillFilePath(stagedSkillDir, file.path);
+      let bytes = blobCache.get(file.sha256);
+      if (!bytes) {
+        bytes = await fetchBlobVerified(
+          fetchFn,
+          baseUrl,
+          file.sha256,
+          token,
+          `${skill.name}/${file.path}`
+        );
+        blobCache.set(file.sha256, bytes);
+      }
+      mkdirSync(dirname(destPath), { recursive: true });
+      skillFilePath(stagedSkillDir, file.path);
+      writeFileSync(destPath, bytes);
+      chmodSync(destPath, (file.mode & 0o777) | 0o600);
+    }
+
+    const stagedHash = skillTreeHash(stagedSkillDir);
+    if (stagedHash !== skill.treeHash) {
+      throw new ValueError(
+        `Tree hash mismatch after staging ${skill.name}: expected ${skill.treeHash}, got ${stagedHash}`
+      );
+    }
+  }
+}
+
+function removeManagedSkills(targetDir: string, deleteList: string[]): void {
+  for (const name of deleteList) {
+    const targetSkillDir = resolveSafeSkillDir(targetDir, name);
+    if (!pathExistsNoFollow(targetSkillDir)) continue;
+    const stat = lstatSync(targetSkillDir);
+    if (stat.isSymbolicLink()) {
+      throw new ValueError(
+        `Refusing to remove symlink skill target: ${targetSkillDir}`
+      );
+    }
+    if (!stat.isDirectory()) {
+      throw new ValueError(
+        `Refusing to remove non-directory skill target: ${targetSkillDir}`
+      );
+    }
+    rmSync(targetSkillDir, { recursive: true, force: true });
+  }
+}
+
+async function sendSyncReport(
+  fetchFn: FetchLike,
+  baseUrl: string,
+  nodeId: string,
+  reportBody: NodeReportRequest,
+  token?: string
+): Promise<boolean> {
+  try {
+    const reportUrl = `${baseUrl}/api/nodes/${encodeURIComponent(nodeId)}/report`;
+    const res = await fetchFn(
+      new Request(reportUrl, {
+        method: "POST",
+        headers: buildAuthHeaders(token, {
+          "Content-Type": "application/json",
+        }),
+        body: JSON.stringify(reportBody),
+      })
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Hub から Desired Manifest と必要 Blob を取得・検証し、`targetDir` へ原子的に反映する。
  */
@@ -289,130 +432,47 @@ export async function applyNodeSync(
   const baseUrl = options.hubUrl.replace(/\/+$/, "");
   const fetchFn: FetchLike = options.fetchImpl ?? fetch;
 
-  const desiredUrl = `${baseUrl}/api/nodes/${encodeURIComponent(options.nodeId)}/desired`;
-  const desiredRes = await fetchFn(
-    new Request(desiredUrl, {
-      method: "GET",
-      headers: buildAuthHeaders(options.token),
-    })
+  const desired = await fetchDesiredManifest(
+    fetchFn,
+    baseUrl,
+    options.nodeId,
+    options.token
   );
-  if (!desiredRes.ok) {
-    const detail = await desiredRes.text().catch(() => "");
-    throw new Error(
-      `Failed to fetch desired manifest (${desiredRes.status}): ${detail}`
-    );
-  }
-  const desired = (await desiredRes.json()) as NodeDesiredResponse;
-
   const plan = planNodeSync(desired, options.targetDir);
   if (options.dryRun) {
     return { plan, applied: false, reportSent: false };
   }
 
-  const desiredByName = new Map<string, SkillManifestEntry>(
-    desired.manifest.skills.map((skill) => [skill.name, skill])
+  const { skillsToWrite, deleteList, remainingDrifted } = partitionSyncActions(
+    plan,
+    desired,
+    options.force === true
   );
 
-  const skillsToWriteNames = new Set<string>([
-    ...plan.toInstall,
-    ...plan.toUpdate,
-  ]);
-  const namesToDelete = new Set<string>(plan.toRemove);
-  const remainingDrifted: string[] = [];
-
-  for (const name of plan.drifted) {
-    if (options.force) {
-      if (desiredByName.has(name)) {
-        skillsToWriteNames.add(name);
-      } else {
-        namesToDelete.add(name);
-      }
-    } else {
-      remainingDrifted.push(name);
-    }
-  }
-
-  const skillsToWrite = sortLex([...skillsToWriteNames]).map((name) => {
-    const entry = desiredByName.get(name);
-    if (!entry) {
-      throw new ValueError(`Missing manifest entry for skill: ${name}`);
-    }
-    return entry;
-  });
-  const deleteList = sortLex([...namesToDelete]);
-
   mkdirSync(options.targetDir, { recursive: true });
-
-  // 1. 全対象スキルの Blob 取得・SHA-256 検証・展開をテンポラリへ完了させる（途中適用しない）
   const stagingRoot = mkdtempSync(
     join(options.targetDir, ".skill-loom-stage-")
   );
-  const blobCache = new Map<string, Uint8Array>();
-
   try {
+    await stageAndVerifySkills(
+      stagingRoot,
+      skillsToWrite,
+      fetchFn,
+      baseUrl,
+      options.token
+    );
     for (const skill of skillsToWrite) {
-      assertSkillName(skill.name);
-      const stagedSkillDir = join(stagingRoot, skill.name);
-      mkdirSync(stagedSkillDir, { recursive: true });
-
-      for (const file of skill.files) {
-        const destPath = skillFilePath(stagedSkillDir, file.path);
-        let bytes = blobCache.get(file.sha256);
-        if (!bytes) {
-          bytes = await fetchBlobVerified(
-            fetchFn,
-            baseUrl,
-            file.sha256,
-            options.token,
-            `${skill.name}/${file.path}`
-          );
-          blobCache.set(file.sha256, bytes);
-        }
-        mkdirSync(dirname(destPath), { recursive: true });
-        // ディレクトリ作成後にも symlink/traversal を再確認
-        skillFilePath(stagedSkillDir, file.path);
-        writeFileSync(destPath, bytes);
-        chmodSync(destPath, (file.mode & 0o777) | 0o600);
-      }
-
-      const stagedHash = skillTreeHash(stagedSkillDir);
-      if (stagedHash !== skill.treeHash) {
-        throw new ValueError(
-          `Tree hash mismatch after staging ${skill.name}: expected ${skill.treeHash}, got ${stagedHash}`
-        );
-      }
+      replaceSkillDirAtomically(
+        join(stagingRoot, skill.name),
+        resolveSafeSkillDir(options.targetDir, skill.name),
+        join(stagingRoot, `__backup_${skill.name}`)
+      );
     }
-
-    // 2. すべての検証が通ってから原子的リネームで差し替え
-    for (const skill of skillsToWrite) {
-      const stagedSkillDir = join(stagingRoot, skill.name);
-      const finalSkillDir = resolveSafeSkillDir(options.targetDir, skill.name);
-      const backupDir = join(stagingRoot, `__backup_${skill.name}`);
-      replaceSkillDirAtomically(stagedSkillDir, finalSkillDir, backupDir);
-    }
-
-    // 3. 削除対象の Managed ディレクトリを安全に削除
-    for (const name of deleteList) {
-      const targetSkillDir = resolveSafeSkillDir(options.targetDir, name);
-      if (!pathExistsNoFollow(targetSkillDir)) continue;
-      const stat = lstatSync(targetSkillDir);
-      if (stat.isSymbolicLink()) {
-        throw new ValueError(
-          `Refusing to remove symlink skill target: ${targetSkillDir}`
-        );
-      }
-      if (!stat.isDirectory()) {
-        throw new ValueError(
-          `Refusing to remove non-directory skill target: ${targetSkillDir}`
-        );
-      }
-      rmSync(targetSkillDir, { recursive: true, force: true });
-    }
+    removeManagedSkills(options.targetDir, deleteList);
   } finally {
     rmSync(stagingRoot, { recursive: true, force: true });
   }
 
-  // 4. ローカル状態ファイルを原子的更新
   const prevState = readLocalState(options.targetDir);
   const nextManaged: Record<string, { treeHash: string }> = {
     ...(prevState?.managed ?? {}),
@@ -423,43 +483,31 @@ export async function applyNodeSync(
   for (const name of deleteList) {
     delete nextManaged[name];
   }
-
-  const nextState: NodeLocalState = {
+  writeSkillJson(join(options.targetDir, NODE_STATE_FILENAME), {
     schemaVersion: 1,
     nodeId: options.nodeId,
     revision: desired.revision,
     managed: nextManaged,
+  } satisfies NodeLocalState);
+
+  const reportSent = await sendSyncReport(
+    fetchFn,
+    baseUrl,
+    options.nodeId,
+    {
+      observedRevision: desired.revision,
+      driftSkills: remainingDrifted,
+      appliedSkills: sortLex([
+        ...plan.unchanged,
+        ...skillsToWrite.map((skill) => skill.name),
+      ]),
+    },
+    options.token
+  );
+
+  return {
+    plan,
+    applied: skillsToWrite.length > 0 || deleteList.length > 0,
+    reportSent,
   };
-  writeSkillJson(join(options.targetDir, NODE_STATE_FILENAME), nextState);
-
-  // 5. Hub へ同期結果を報告
-  const appliedSkills = sortLex([
-    ...plan.unchanged,
-    ...skillsToWrite.map((skill) => skill.name),
-  ]);
-  const reportBody: NodeReportRequest = {
-    observedRevision: desired.revision,
-    driftSkills: sortLex(remainingDrifted),
-    appliedSkills,
-  };
-
-  let reportSent = false;
-  try {
-    const reportUrl = `${baseUrl}/api/nodes/${encodeURIComponent(options.nodeId)}/report`;
-    const reportRes = await fetchFn(
-      new Request(reportUrl, {
-        method: "POST",
-        headers: buildAuthHeaders(options.token, {
-          "Content-Type": "application/json",
-        }),
-        body: JSON.stringify(reportBody),
-      })
-    );
-    reportSent = reportRes.ok;
-  } catch {
-    reportSent = false;
-  }
-
-  const applied = skillsToWrite.length > 0 || deleteList.length > 0;
-  return { plan, applied, reportSent };
 }

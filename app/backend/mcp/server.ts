@@ -8,7 +8,6 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import type { SkillManifestEntry } from "../../shared/remote-types";
 import { UnknownDeckError } from "../domain/decks";
 import { NotFoundError, ValueError } from "../domain/errors";
 import {
@@ -19,6 +18,17 @@ import {
   readExposedSkillFile,
   resolveExposedBlob,
 } from "../domain/skill-manifest";
+import {
+  dispatchSep2640Method,
+  JsonRpcError,
+  optionalStringParam,
+  requireStringParam,
+} from "./sep2640";
+import {
+  DEFAULT_SEARCH_LIMIT,
+  MAX_SEARCH_LIMIT,
+  MCP_TOOLS,
+} from "./toolDefinitions";
 
 const SUPPORTED_MCP_PROTOCOL_VERSIONS = [
   "2026-07-28",
@@ -32,8 +42,6 @@ type McpProtocolVersion = (typeof SUPPORTED_MCP_PROTOCOL_VERSIONS)[number];
 const LATEST_PROTOCOL_VERSION: McpProtocolVersion = "2026-07-28";
 const DEFAULT_TTL_MS = 300_000;
 const REQUIRED_SCOPE = "skills:read";
-const DEFAULT_SEARCH_LIMIT = 50;
-const MAX_SEARCH_LIMIT = 200;
 
 export type TokenVerificationResult = {
   valid: boolean;
@@ -73,234 +81,6 @@ type JsonRpcRequest = {
   method: string;
   params?: Record<string, unknown>;
 };
-
-class JsonRpcError extends Error {
-  readonly code: number;
-  readonly data?: unknown;
-
-  constructor(code: number, message: string, data?: unknown) {
-    super(message);
-    this.code = code;
-    this.data = data;
-  }
-}
-
-const READ_ONLY_ANNOTATIONS = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-} as const;
-
-type ToolDefinition = {
-  name:
-    | "list_decks"
-    | "search_skills"
-    | "get_skill"
-    | "read_skill_file"
-    | "get_deck_manifest";
-  description: string;
-  annotations: typeof READ_ONLY_ANNOTATIONS;
-  inputSchema: Record<string, unknown>;
-  outputSchema: Record<string, unknown>;
-};
-
-/** 決定論的順序固定の Read-Only 5 Tools 定義。 */
-const MCP_TOOLS: readonly ToolDefinition[] = [
-  {
-    name: "list_decks",
-    description: "List exposed read-only skill decks available on this server.",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
-    outputSchema: {
-      type: "object",
-      properties: {
-        decks: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              name: { type: "string" },
-              kind: { type: "string", enum: ["project", "shared"] },
-              description: { type: "string" },
-              skillCount: { type: "integer" },
-            },
-            required: ["name", "kind", "description", "skillCount"],
-          },
-        },
-      },
-      required: ["decks"],
-    },
-  },
-  {
-    name: "search_skills",
-    description:
-      "Search exposed skills and return layer-1 metadata only (no SKILL.md body).",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        deck: { type: "string" },
-        query: { type: "string" },
-        limit: { type: "integer", minimum: 1, maximum: MAX_SEARCH_LIMIT },
-        cursor: { type: "string" },
-      },
-      additionalProperties: false,
-    },
-    outputSchema: {
-      type: "object",
-      properties: {
-        skills: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              name: { type: "string" },
-              description: { type: "string" },
-              deck: { type: "string" },
-              fileCount: { type: "integer" },
-              totalBytes: { type: "integer" },
-              treeHash: { type: "string" },
-            },
-            required: [
-              "name",
-              "description",
-              "deck",
-              "fileCount",
-              "totalBytes",
-              "treeHash",
-            ],
-          },
-        },
-        total: { type: "integer" },
-        nextCursor: { type: "string" },
-      },
-      required: ["skills", "total"],
-    },
-  },
-  {
-    name: "get_skill",
-    description:
-      "Fetch layer-2 skill details: full SKILL.md content and bundled file metadata.",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        skill_name: { type: "string" },
-        deck: { type: "string" },
-      },
-      required: ["skill_name"],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string" },
-        deck: { type: "string" },
-        description: { type: "string" },
-        treeHash: { type: "string" },
-        totalBytes: { type: "integer" },
-        fileCount: { type: "integer" },
-        frontmatter: { type: "object" },
-        content: { type: "string" },
-        files: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              path: { type: "string" },
-              size: { type: "integer" },
-              sha256: { type: "string" },
-              mimeType: { type: "string" },
-              binary: { type: "boolean" },
-            },
-            required: ["path", "size", "sha256", "mimeType", "binary"],
-          },
-        },
-      },
-      required: [
-        "name",
-        "deck",
-        "description",
-        "treeHash",
-        "totalBytes",
-        "fileCount",
-        "frontmatter",
-        "content",
-        "files",
-      ],
-    },
-  },
-  {
-    name: "read_skill_file",
-    description:
-      "Read a specific bundled file inside an exposed skill (layer-3 content).",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        skill_name: { type: "string" },
-        file_path: { type: "string" },
-        deck: { type: "string" },
-      },
-      required: ["skill_name", "file_path"],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      type: "object",
-      properties: {
-        skill_name: { type: "string" },
-        path: { type: "string" },
-        size: { type: "integer" },
-        sha256: { type: "string" },
-        mimeType: { type: "string" },
-        binary: { type: "boolean" },
-        text: { type: "string" },
-        base64: { type: "string" },
-      },
-      required: ["skill_name", "path", "size", "sha256", "mimeType", "binary"],
-    },
-  },
-  {
-    name: "get_deck_manifest",
-    description:
-      "Return the complete deterministic DeckManifest with revision and per-file SHA-256 digests.",
-    annotations: READ_ONLY_ANNOTATIONS,
-    inputSchema: {
-      type: "object",
-      properties: {
-        deck: { type: "string" },
-      },
-      required: ["deck"],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      type: "object",
-      properties: {
-        schemaVersion: { type: "integer" },
-        deck: { type: "string" },
-        deckKind: { type: "string", enum: ["project", "shared"] },
-        description: { type: "string" },
-        revision: { type: "string" },
-        generatedAt: { type: "string" },
-        skills: { type: "array", items: { type: "object" } },
-      },
-      required: [
-        "schemaVersion",
-        "deck",
-        "deckKind",
-        "description",
-        "revision",
-        "generatedAt",
-        "skills",
-      ],
-    },
-  },
-];
 
 function stripTrailingSlashes(value: string): string {
   return value.replace(/\/+$/, "");
@@ -355,18 +135,15 @@ function isOriginAllowed(
   if (!normalized) return false;
 
   if (allowedOrigins !== undefined) {
-    for (const allowed of allowedOrigins) {
-      const normalizedAllowed = normalizeOrigin(allowed);
-      if (normalizedAllowed && normalizedAllowed === normalized) return true;
-    }
-    return false;
+    return allowedOrigins.some(
+      (allowed) => normalizeOrigin(allowed) === normalized
+    );
   }
 
   const reqOrigin = new URL(requestUrl).origin;
   if (normalized === reqOrigin) return true;
   if (publicResourceUrl) {
-    const pubOrigin = normalizeOrigin(publicResourceUrl);
-    if (pubOrigin && normalized === pubOrigin) return true;
+    return normalizeOrigin(publicResourceUrl) === normalized;
   }
   return false;
 }
@@ -404,165 +181,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function requireStringParam(
-  params: Record<string, unknown>,
-  key: string
-): string {
-  const value = params[key];
-  if (typeof value !== "string" || value.length === 0) {
-    throw new JsonRpcError(-32602, `Missing or invalid parameter: ${key}`);
-  }
-  return value;
-}
-
-function optionalStringParam(
-  params: Record<string, unknown>,
-  key: string
-): string | undefined {
-  const value = params[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") {
-    throw new JsonRpcError(-32602, `Invalid parameter type: ${key}`);
-  }
-  return value.length > 0 ? value : undefined;
-}
-
-function parseSkillUri(
-  uri: string,
-  allowlist: ReadonlySet<string>
-): { deck: string; name: string; subPath: string } {
-  if (!uri.startsWith("skill://")) {
-    throw new JsonRpcError(-32602, `Invalid skill URI scheme: ${uri}`);
-  }
-  const body = uri.slice("skill://".length);
-  if (!body || /[\\\0]/.test(body)) {
-    throw new JsonRpcError(-32602, `Invalid skill URI: ${uri}`);
-  }
-  const rawSegments = body.split("/");
-  // 末尾スラッシュはディレクトリ指定の正規化として1つだけ許容する
-  const segments =
-    rawSegments.length > 1 && rawSegments[rawSegments.length - 1] === ""
-      ? rawSegments.slice(0, -1)
-      : rawSegments;
-  if (segments.length < 2) {
-    throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
-  }
-  for (const seg of segments) {
-    if (!seg || seg === "." || seg === "..") {
-      throw new JsonRpcError(-32602, `Invalid path segment in URI: ${uri}`);
-    }
-  }
-
-  const normalizedBody = segments.join("/");
-  // ネストされた shared-decks 名（例: team/remote）にも対応するため最長一致で照合する
-  const sortedDecks = [...allowlist].sort((a, b) => b.length - a.length);
-  for (const candidateDeck of sortedDecks) {
-    const prefix = `${candidateDeck}/`;
-    if (normalizedBody.startsWith(prefix)) {
-      const remainder = normalizedBody.slice(prefix.length).split("/");
-      const [name, ...rest] = remainder as [string, ...string[]];
-      if (!name) {
-        throw new JsonRpcError(-32602, `Incomplete skill URI: ${uri}`);
-      }
-      return { deck: candidateDeck, name, subPath: rest.join("/") };
-    }
-  }
-
-  const [deck, name, ...rest] = segments as [string, string, ...string[]];
-  return {
-    deck,
-    name,
-    subPath: rest.join("/"),
-  };
-}
-
-function formatSep2640Resources(deck: string, entry: SkillManifestEntry) {
-  return entry.files.map((f) => ({
-    uri: `skill://${deck}/${entry.name}/${f.path}`,
-    digest: `sha256:${f.sha256}`,
-    size: f.size,
-    mimeType: f.mimeType,
-  }));
-}
-
-function directoryEntriesForSkill(
-  deck: string,
-  entry: SkillManifestEntry,
-  subDir: string
-): {
-  uri: string;
-  entries: Array<{
-    name: string;
-    uri: string;
-    type: "file" | "directory";
-    size?: number;
-    mimeType?: string;
-    digest?: string;
-  }>;
-} {
-  const baseUri = subDir
-    ? `skill://${deck}/${entry.name}/${subDir}`
-    : `skill://${deck}/${entry.name}`;
-
-  if (subDir) {
-    // ファイルそのものを指定された場合はディレクトリではないため -32602
-    if (entry.files.some((f) => f.path === subDir)) {
-      throw new JsonRpcError(
-        -32602,
-        `URI refers to a file, not a directory: ${baseUri}`
-      );
-    }
-  }
-
-  const prefix = subDir ? `${subDir}/` : "";
-  const matchedFiles = subDir
-    ? entry.files.filter((f) => f.path.startsWith(prefix))
-    : entry.files;
-
-  if (subDir && matchedFiles.length === 0) {
-    throw new JsonRpcError(-32602, `Directory not found: ${baseUri}`);
-  }
-
-  const dirNames = new Set<string>();
-  const entries: Array<{
-    name: string;
-    uri: string;
-    type: "file" | "directory";
-    size?: number;
-    mimeType?: string;
-    digest?: string;
-  }> = [];
-
-  for (const file of matchedFiles) {
-    const rel = subDir ? file.path.slice(prefix.length) : file.path;
-    const slashIdx = rel.indexOf("/");
-    if (slashIdx === -1) {
-      entries.push({
-        name: rel,
-        uri: `skill://${deck}/${entry.name}/${file.path}`,
-        type: "file",
-        size: file.size,
-        mimeType: file.mimeType,
-        digest: `sha256:${file.sha256}`,
-      });
-    } else {
-      const childDir = rel.slice(0, slashIdx);
-      if (!dirNames.has(childDir)) {
-        dirNames.add(childDir);
-        const childPath = subDir ? `${subDir}/${childDir}` : childDir;
-        entries.push({
-          name: childDir,
-          uri: `skill://${deck}/${entry.name}/${childPath}`,
-          type: "directory",
-        });
-      }
-    }
-  }
-
-  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { uri: baseUri, entries };
-}
-
 function handleDomainRestError(c: Context, error: unknown): Response {
   if (error instanceof ValueError) {
     return c.json({ error: error.message }, 400);
@@ -571,6 +189,18 @@ function handleDomainRestError(c: Context, error: unknown): Response {
     return c.json({ error: error.message }, 404);
   }
   return c.json({ error: "Internal server error" }, 500);
+}
+
+function buildCapabilities() {
+  return {
+    tools: {},
+    resources: { subscribe: false },
+    extensions: {
+      "io.modelcontextprotocol/skills": {
+        directoryRead: true,
+      },
+    },
+  };
 }
 
 /**
@@ -609,16 +239,14 @@ export function createMcpApp(options: McpServerOptions): Hono {
     "/.well-known/oauth-protected-resource/mcp",
     protectedResourceHandler
   );
-
   app.get("/health", (c) => c.json({ ok: true, mode: "read-only" }));
 
   // ---- Origin 検証 + Bearer / OAuth 2.1 認証ミドルウェア ----
 
   const authMiddleware: MiddlewareHandler = async (c, next) => {
-    const originHeader = c.req.header("origin");
     if (
       !isOriginAllowed(
-        originHeader,
+        c.req.header("origin"),
         c.req.url,
         publicResourceUrl,
         allowedOrigins
@@ -634,16 +262,7 @@ export function createMcpApp(options: McpServerOptions): Hono {
     };
 
     const token = parseBearerToken(c.req.header("authorization"));
-    if (!token) {
-      if (allowAnonymous) {
-        await next();
-        return;
-      }
-      return unauthorized();
-    }
-
-    // 認証手段が1つも設定されていない場合は fail-closed（allowAnonymous 除く）
-    if (!bearerToken && !verifyToken) {
+    if (!token || (!bearerToken && !verifyToken)) {
       if (allowAnonymous) {
         await next();
         return;
@@ -677,35 +296,15 @@ export function createMcpApp(options: McpServerOptions): Hono {
   app.use("/mcp", authMiddleware);
   app.use("/v1/*", authMiddleware);
 
-  // ---- MCP JSON-RPC 2.0 ハンドラ ----
+  // ---- Read-Only 5 Tools 実行 ----
 
-  function buildCapabilities() {
-    return {
-      tools: {},
-      resources: { subscribe: false },
-      extensions: {
-        "io.modelcontextprotocol/skills": {
-          directoryRead: true,
-        },
-      },
-    };
-  }
-
-  function callTool(
-    toolName: string,
-    args: Record<string, unknown>
-  ): {
-    content: Array<{ type: "text"; text: string }>;
-    structuredContent?: Record<string, unknown>;
-    isError?: boolean;
-  } {
+  function callTool(toolName: string, args: Record<string, unknown>) {
     const ok = (structured: Record<string, unknown>) => ({
       content: [
         { type: "text" as const, text: JSON.stringify(structured, null, 2) },
       ],
       structuredContent: structured,
     });
-
     const fail = (message: string) => ({
       content: [{ type: "text" as const, text: message }],
       isError: true,
@@ -713,10 +312,8 @@ export function createMcpApp(options: McpServerOptions): Hono {
 
     try {
       switch (toolName) {
-        case "list_decks": {
-          const decks = listAvailableDecks(allowlist);
-          return ok({ decks });
-        }
+        case "list_decks":
+          return ok({ decks: listAvailableDecks(allowlist) });
         case "search_skills": {
           const deck = optionalStringParam(args, "deck");
           const query = optionalStringParam(args, "query");
@@ -834,6 +431,8 @@ export function createMcpApp(options: McpServerOptions): Hono {
     }
   }
 
+  // ---- MCP JSON-RPC 2.0 ディスパッチ ----
+
   function dispatchJsonRpc(req: JsonRpcRequest): {
     result: unknown;
     protocolVersion?: McpProtocolVersion;
@@ -894,165 +493,15 @@ export function createMcpApp(options: McpServerOptions): Hono {
         return { result: callTool(name, rawArgs ?? {}) };
       }
 
-      // ---- SEP-2640: io.modelcontextprotocol/skills ----
-
-      case "skills/list": {
-        const deck = optionalStringParam(params, "deck");
-        try {
-          const exposed = listExposedSkills({ allowlist, deck, includeCore });
-          const skills = exposed.map(({ deck: d, entry }) => ({
-            uri: `skill://${d}/${entry.name}/SKILL.md`,
-            name: entry.name,
-            description: entry.description,
-            frontmatter: entry.frontmatter,
-            resources: formatSep2640Resources(d, entry),
-          }));
-          return {
-            result: {
-              skills,
-              ttlMs: DEFAULT_TTL_MS,
-              cacheScope: "private",
-            },
-          };
-        } catch (error) {
-          if (
-            error instanceof NotFoundError ||
-            error instanceof ValueError ||
-            error instanceof UnknownDeckError
-          ) {
-            throw new JsonRpcError(-32602, error.message);
-          }
-          throw error;
-        }
-      }
-
-      case "skills/get": {
-        const uri = requireStringParam(params, "uri");
-        const { deck, name, subPath } = parseSkillUri(uri, allowlist);
-        if (subPath !== "" && subPath !== "SKILL.md") {
-          throw new JsonRpcError(
-            -32602,
-            `skills/get URI must target a skill or SKILL.md: ${uri}`
-          );
-        }
-        try {
-          const { entry, content } = readExposedSkill(name, {
-            allowlist,
-            deck,
-            includeCore,
-          });
-          return {
-            result: {
-              uri: `skill://${deck}/${entry.name}/SKILL.md`,
-              name: entry.name,
-              description: entry.description,
-              frontmatter: entry.frontmatter,
-              content,
-              resources: formatSep2640Resources(deck, entry),
-            },
-          };
-        } catch (error) {
-          if (
-            error instanceof NotFoundError ||
-            error instanceof ValueError ||
-            error instanceof UnknownDeckError
-          ) {
-            throw new JsonRpcError(-32602, error.message);
-          }
-          throw error;
-        }
-      }
-
-      case "resources/read": {
-        const uri = requireStringParam(params, "uri");
-        const { deck, name, subPath } = parseSkillUri(uri, allowlist);
-        if (!subPath) {
-          throw new JsonRpcError(
-            -32602,
-            `resources/read URI must include a file path: ${uri}`
-          );
-        }
-        try {
-          const { file, data, text } = readExposedSkillFile(name, subPath, {
-            allowlist,
-            deck,
-            includeCore,
-          });
-          return {
-            result: {
-              contents: [
-                text !== undefined
-                  ? { uri, mimeType: file.mimeType, text }
-                  : {
-                      uri,
-                      mimeType: file.mimeType,
-                      blob: Buffer.from(data).toString("base64"),
-                    },
-              ],
-            },
-          };
-        } catch (error) {
-          if (
-            error instanceof NotFoundError ||
-            error instanceof ValueError ||
-            error instanceof UnknownDeckError
-          ) {
-            throw new JsonRpcError(-32602, error.message);
-          }
-          throw error;
-        }
-      }
-
-      case "resources/directory/read": {
-        const uri = requireStringParam(params, "uri");
-        const { deck, name, subPath } = parseSkillUri(uri, allowlist);
-        try {
-          const found = listExposedSkills({
-            allowlist,
-            deck,
-            includeCore,
-          }).find((item) => item.entry.name === name);
-          if (!found) {
-            throw new JsonRpcError(
-              -32602,
-              `Skill not found in exposed deck: ${uri}`
-            );
-          }
-          return {
-            result: directoryEntriesForSkill(deck, found.entry, subPath),
-          };
-        } catch (error) {
-          if (error instanceof JsonRpcError) throw error;
-          if (
-            error instanceof NotFoundError ||
-            error instanceof ValueError ||
-            error instanceof UnknownDeckError
-          ) {
-            throw new JsonRpcError(-32602, error.message);
-          }
-          throw error;
-        }
-      }
-
-      case "resources/list": {
-        const exposed = listExposedSkills({ allowlist, includeCore });
-        const resources = exposed.flatMap(({ deck, entry }) =>
-          entry.files.map((f) => ({
-            uri: `skill://${deck}/${entry.name}/${f.path}`,
-            name: `${entry.name}/${f.path}`,
-            mimeType: f.mimeType,
-            size: f.size,
-          }))
-        );
-        return { result: { resources } };
-      }
-
-      case "resources/subscribe":
-      case "resources/unsubscribe":
+      default: {
+        const sep = dispatchSep2640Method(req.method, params, {
+          allowlist,
+          includeCore,
+          ttlMs: DEFAULT_TTL_MS,
+        });
+        if (sep.handled) return { result: sep.result };
         throw new JsonRpcError(-32601, `Method not found: ${req.method}`);
-
-      default:
-        throw new JsonRpcError(-32601, `Method not found: ${req.method}`);
+      }
     }
   }
 
@@ -1091,7 +540,6 @@ export function createMcpApp(options: McpServerOptions): Hono {
       );
     }
 
-    // Notification（`id` なし）は HTTP 202 Accepted
     if (!("id" in payload) || payload.id === undefined) {
       return c.body(null, 202);
     }
@@ -1106,9 +554,7 @@ export function createMcpApp(options: McpServerOptions): Hono {
 
     try {
       const { result, protocolVersion } = dispatchJsonRpc(req);
-      if (protocolVersion) {
-        c.header("MCP-Protocol-Version", protocolVersion);
-      }
+      if (protocolVersion) c.header("MCP-Protocol-Version", protocolVersion);
       return c.json({ jsonrpc: "2.0", id, result }, 200);
     } catch (error) {
       if (error instanceof JsonRpcError) {
@@ -1143,16 +589,13 @@ export function createMcpApp(options: McpServerOptions): Hono {
 
   // ---- Read-Only REST API（Muse VM 同期 / Bundle 配信） ----
 
-  app.get("/v1/decks", (c) => {
-    return c.json({ decks: listAvailableDecks(allowlist) });
-  });
+  app.get("/v1/decks", (c) => c.json({ decks: listAvailableDecks(allowlist) }));
 
   app.get("/v1/decks/:deck/manifest", (c) => {
     const deck = c.req.param("deck");
     try {
       const manifest = buildDeckManifest(deck, { allowlist, includeCore });
-      const etag = `"${manifest.revision}"`;
-      c.header("ETag", etag);
+      c.header("ETag", `"${manifest.revision}"`);
       if (etagMatches(c.req.header("if-none-match"), manifest.revision)) {
         return c.body(null, 304);
       }
@@ -1195,11 +638,7 @@ export function createMcpApp(options: McpServerOptions): Hono {
         deck: foundDeck,
         entry,
         content,
-      } = readExposedSkill(name, {
-        allowlist,
-        deck,
-        includeCore,
-      });
+      } = readExposedSkill(name, { allowlist, deck, includeCore });
       return c.json({
         name: entry.name,
         deck: foundDeck,
@@ -1221,10 +660,9 @@ export function createMcpApp(options: McpServerOptions): Hono {
     const deck = c.req.query("deck") || undefined;
     const rawPathname = new URL(c.req.url).pathname;
     const prefixMatch = /^\/v1\/skills\/[^/]+\/files\/(.*)$/.exec(rawPathname);
-    const rawFilePath = prefixMatch?.[1] ?? "";
     let filePath: string;
     try {
-      filePath = decodeURIComponent(rawFilePath);
+      filePath = decodeURIComponent(prefixMatch?.[1] ?? "");
     } catch {
       return c.json({ error: "Invalid file path encoding" }, 400);
     }
@@ -1257,10 +695,7 @@ export function createMcpApp(options: McpServerOptions): Hono {
       if (etagMatches(c.req.header("if-none-match"), blob.sha256)) {
         return new Response(null, {
           status: 304,
-          headers: {
-            ETag: etag,
-            "Cache-Control": cacheControl,
-          },
+          headers: { ETag: etag, "Cache-Control": cacheControl },
         });
       }
       return new Response(new Uint8Array(blob.data), {
