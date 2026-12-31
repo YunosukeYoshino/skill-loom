@@ -356,7 +356,7 @@ const en = {
   "nodes.mcp.auth": "Auth & Discovery",
   "nodes.mcp.allowHeading": "Deck Allowlist (MY_SKILLS_MCP_DECKS)",
   "nodes.mcp.allowDesc":
-    "Only explicitly allowlisted decks are exposed to remote agents (fail-closed).",
+    "Only explicitly allowlisted decks are exposed to remote agents (fail-closed). Toggles below update the launch command preview.",
   "nodes.mcp.toggleDeck": "Allow {deck} on Remote MCP",
   "nodes.mcp.draftsBlocked":
     "Unpromoted drafts and symlink escapes are blocked unconditionally (CWE-22).",
@@ -817,7 +817,7 @@ const ja: MessageCatalog = {
   "nodes.mcp.auth": "認証・ディスカバリ",
   "nodes.mcp.allowHeading": "公開許可 Deck (MY_SKILLS_MCP_DECKS)",
   "nodes.mcp.allowDesc":
-    "明示的に許可した Deck のみ外部エージェントへ公開されます（fail-closed）。",
+    "明示的に許可した Deck のみ外部エージェントへ公開されます（fail-closed）。下のトグルで起動コマンドのプレビューを切り替えます。",
   "nodes.mcp.toggleDeck": "{deck} を Remote MCP へ公開",
   "nodes.mcp.draftsBlocked":
     "未昇格の下書きと symlink 逸脱は常にブロックされます（CWE-22）。",

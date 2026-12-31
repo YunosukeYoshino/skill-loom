@@ -96,12 +96,16 @@ export function countExposedSkills(
   return total;
 }
 
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 export function buildConnectWatchCommand(
   hubOrigin: string,
   nodeId: string
 ): string {
   const cleanOrigin = hubOrigin.replace(/\/+$/, "");
-  return `./skill-loom connect watch --hub ${cleanOrigin} --node ${nodeId}`;
+  return `./skill-loom connect watch --hub ${shellQuote(cleanOrigin)} --node ${shellQuote(nodeId)}`;
 }
 
 export function buildConnectSyncCommand(
@@ -111,18 +115,15 @@ export function buildConnectSyncCommand(
 ): string {
   const cleanOrigin = hubOrigin.replace(/\/+$/, "");
   const suffix = force ? " --force" : "";
-  return `./skill-loom connect sync --hub ${cleanOrigin} --node ${nodeId}${suffix}`;
+  return `./skill-loom connect sync --hub ${shellQuote(cleanOrigin)} --node ${shellQuote(nodeId)}${suffix}`;
 }
 
 export function buildMcpLaunchCommand(
   selectedDecks: readonly string[],
   port: number
 ): string {
-  const deckCsv =
-    selectedDecks.length > 0
-      ? [...selectedDecks].sort().join(",")
-      : "<none: fail-closed>";
-  return `MY_SKILLS_MCP_DECKS="${deckCsv}" ./skill-loom mcp --port ${port}`;
+  const deckCsv = [...selectedDecks].sort().join(",");
+  return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} ./skill-loom mcp --port ${port}`;
 }
 
 export function buildClientSnippet(

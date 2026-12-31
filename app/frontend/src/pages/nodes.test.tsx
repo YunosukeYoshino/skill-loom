@@ -20,6 +20,7 @@ import {
   countExposedSkills,
   hubAuthLabel,
   nodeSyncState,
+  shellQuote,
   summarizeNodes,
 } from "./nodes-model";
 
@@ -139,19 +140,25 @@ describe("nodes-model", () => {
     });
   });
 
-  test("builds CLI, MCP launch commands, and client snippets", () => {
+  test("builds POSIX-quoted CLI, MCP launch commands, and client snippets", () => {
+    expect(shellQuote("a'b$(whoami)")).toBe("'a'\\''b$(whoami)'");
     expect(buildConnectWatchCommand("https://hub.ts.net/", "mbp-main")).toBe(
-      "./skill-loom connect watch --hub https://hub.ts.net --node mbp-main"
+      "./skill-loom connect watch --hub 'https://hub.ts.net' --node 'mbp-main'"
     );
     expect(
       buildConnectSyncCommand("https://hub.ts.net", "win-work", true)
     ).toBe(
-      "./skill-loom connect sync --hub https://hub.ts.net --node win-work --force"
+      "./skill-loom connect sync --hub 'https://hub.ts.net' --node 'win-work' --force"
     );
     expect(buildMcpLaunchCommand(["remote-muse", "core"], 4041)).toBe(
-      'MY_SKILLS_MCP_DECKS="core,remote-muse" ./skill-loom mcp --port 4041'
+      "MY_SKILLS_MCP_DECKS='core,remote-muse' ./skill-loom mcp --port 4041"
     );
-    expect(buildMcpLaunchCommand([], 4041)).toContain("fail-closed");
+    expect(buildMcpLaunchCommand(["$(id)"], 4041)).toBe(
+      "MY_SKILLS_MCP_DECKS='$(id)' ./skill-loom mcp --port 4041"
+    );
+    expect(buildMcpLaunchCommand([], 4041)).toBe(
+      "MY_SKILLS_MCP_DECKS='' ./skill-loom mcp --port 4041"
+    );
 
     expect(
       countExposedSkills(SAMPLE_OVERVIEW.decks, new Set(["remote-muse"]))
@@ -192,11 +199,18 @@ describe("NodesPage", () => {
       expect(populatedHtml).toContain("Drift (1)");
       expect(populatedHtml).toContain("Tailscale ID");
       expect(populatedHtml).toContain(
-        "./skill-loom connect watch --hub https://skill-loom.tailnet.ts.net --node mbp-main"
+        "./skill-loom connect watch --hub &#x27;https://skill-loom.tailnet.ts.net&#x27; --node &#x27;mbp-main&#x27;"
       );
       expect(populatedHtml).toContain('role="region"');
       expect(populatedHtml).toContain('scope="col"');
       expect(populatedHtml).toContain('scope="row"');
+
+      const missingDeckHtml = await renderNodesPage(
+        [{ ...SAMPLE_NODES[0]!, deck: "removed-deck" }],
+        { ...SAMPLE_OVERVIEW, decks: [] }
+      );
+      expect(missingDeckHtml).toContain('value="removed-deck"');
+      expect(missingDeckHtml).toContain("disabled");
     } finally {
       if (storage) Object.defineProperty(globalThis, "localStorage", storage);
       else Reflect.deleteProperty(globalThis, "localStorage");

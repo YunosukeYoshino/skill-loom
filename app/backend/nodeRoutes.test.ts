@@ -398,6 +398,33 @@ describe("nodeRoutes", () => {
       expect(body.mcp.allowedDecks).toEqual(["workstation"]);
       expect(body.mcp.authMode).toBe("static-bearer");
       expect(body.mcp.publicResourceUrl).toBe("https://mcp.example.com/mcp");
+
+      const tsOnlyApp = createNodeRoutes({
+        allowedTailscaleUser: "alice@example.com",
+      });
+      const tsOnlyRes = await tsOnlyApp.request("/remote-overview", {
+        headers: { "Tailscale-User-Login": "alice@example.com" },
+      });
+      expect(tsOnlyRes.status).toBe(200);
+      expect(
+        ((await tsOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("tailscale-id");
+
+      const bearerOnlyApp = createNodeRoutes({ hubToken: "only-bearer" });
+      const bearerOnlyRes = await bearerOnlyApp.request("/remote-overview", {
+        headers: { Authorization: "Bearer only-bearer" },
+      });
+      expect(bearerOnlyRes.status).toBe(200);
+      expect(
+        ((await bearerOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("bearer");
+
+      const localOnlyApp = createNodeRoutes();
+      const localOnlyRes = await localOnlyApp.request("/remote-overview");
+      expect(localOnlyRes.status).toBe(200);
+      expect(
+        ((await localOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("local-only");
     } finally {
       if (prevMcpDecks === undefined) delete process.env.MY_SKILLS_MCP_DECKS;
       else process.env.MY_SKILLS_MCP_DECKS = prevMcpDecks;
