@@ -1,12 +1,16 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type {
+  DeckSummary,
+  HubAuthMode,
   NodeRecord,
   NodeReportRequest,
   NodeSyncEvent,
   RegisterNodeRequest,
+  RemoteOverviewDeck,
+  RemoteOverviewResponse,
 } from "../shared/remote-types";
-import { UnknownDeckError } from "./domain/decks";
+import { loadDeck, UnknownDeckError } from "./domain/decks";
 import { AlreadyExistsError, NotFoundError, ValueError } from "./domain/errors";
 import {
   assignNodeDeck,
@@ -18,12 +22,19 @@ import {
   subscribeNodeEvents,
   unregisterNode,
 } from "./domain/nodes";
-import { resolveExposedBlob } from "./domain/skill-manifest";
+import {
+  buildDeckManifest,
+  listAvailableDecks,
+  resolveExposedBlob,
+} from "./domain/skill-manifest";
+import { loadMcpRuntimeConfig } from "./mcp/entry";
+import { isLocalHost } from "./requestGuard";
 
 export type NodeRoutesOptions = {
   hubToken?: string;
   allowedTailscaleUser?: string;
   includeCore?: boolean;
+  trustLocalhost?: boolean;
 };
 
 const ACTIVE_BROWSER_MIME_TYPES = new Set([
@@ -103,8 +114,31 @@ function checkBearerToken(
   return undefined;
 }
 
+function isTrustedLocalRequest(
+  c: Context,
+  options?: NodeRoutesOptions
+): boolean {
+  if (!options?.trustLocalhost) return false;
+  if (
+    c.req.header("x-forwarded-for") ||
+    c.req.header("forwarded") ||
+    c.req.header("tailscale-user-login")
+  ) {
+    return false;
+  }
+  try {
+    return isLocalHost(new URL(c.req.url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function createAuthGuard(options?: NodeRoutesOptions): MiddlewareHandler {
   return async (c, next) => {
+    if (isTrustedLocalRequest(c, options)) {
+      await next();
+      return;
+    }
     const tailscaleFailure = checkTailscaleUser(c, options);
     if (tailscaleFailure) return tailscaleFailure;
     const bearerFailure = checkBearerToken(c, options);
@@ -209,6 +243,76 @@ async function readJsonObjectBody(
   return body as Record<string, unknown>;
 }
 
+function resolveHubAuthMode(options?: NodeRoutesOptions): HubAuthMode {
+  const hasTs = Boolean(resolveAllowedTailscaleUser(options));
+  const hasBearer = Boolean(resolveExpectedHubToken(options));
+  if (hasTs && hasBearer) return "tailscale-and-bearer";
+  if (hasTs) return "tailscale-id";
+  if (hasBearer) return "bearer";
+  return "local-only";
+}
+
+function loadOverviewDeck(
+  deck: DeckSummary,
+  includeCore?: boolean
+): RemoteOverviewDeck {
+  let skills: string[] = [];
+  try {
+    const [, rawSkills] = loadDeck(
+      deck.name,
+      new Set(),
+      deck.kind === "project"
+    );
+    skills = [...rawSkills];
+  } catch {
+    // Keep empty skills list if deck cannot be read.
+  }
+
+  let revision: string | undefined;
+  try {
+    revision = buildDeckManifest(deck.name, { includeCore }).revision;
+  } catch {
+    // Keep overview resilient when one deck references a missing skill.
+  }
+
+  return {
+    ...deck,
+    skills,
+    ...(revision ? { revision } : {}),
+  };
+}
+
+function loadCoreSkillNames(): string[] {
+  try {
+    const [, coreSkills] = loadDeck("core", new Set(), false);
+    return [...coreSkills];
+  } catch {
+    return [];
+  }
+}
+
+function buildRemoteOverview(
+  options?: NodeRoutesOptions
+): RemoteOverviewResponse {
+  const mcpConfig = loadMcpRuntimeConfig();
+  return {
+    hubAuthMode: resolveHubAuthMode(options),
+    decks: listAvailableDecks().map((deck) =>
+      loadOverviewDeck(deck, options?.includeCore)
+    ),
+    coreSkills: loadCoreSkillNames(),
+    mcp: {
+      port: mcpConfig.port,
+      authMode: mcpConfig.authMode,
+      ...(mcpConfig.options.publicResourceUrl
+        ? { publicResourceUrl: mcpConfig.options.publicResourceUrl }
+        : {}),
+      allowedDecks: [...mcpConfig.options.allowedDecks],
+      includeCore: Boolean(mcpConfig.options.includeCore),
+    },
+  };
+}
+
 export function createNodeRoutes(options?: NodeRoutesOptions) {
   const app = new Hono();
 
@@ -220,6 +324,9 @@ export function createNodeRoutes(options?: NodeRoutesOptions) {
   app.use("/nodes", authGuard);
   app.use("/nodes/*", authGuard);
   app.use("/blobs/*", authGuard);
+  app.use("/remote-overview", authGuard);
+
+  app.get("/remote-overview", (c) => c.json(buildRemoteOverview(options)));
 
   app.post("/nodes/register", async (c) => {
     const body = await readJsonObjectBody(c);

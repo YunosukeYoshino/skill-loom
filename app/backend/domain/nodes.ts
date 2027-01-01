@@ -287,6 +287,10 @@ export function assignNodeDeck(id: string, deck: string): NodeRecord {
     deck: nextDeck,
     updatedAt: now,
   };
+  if (nextDeck !== existing.deck) {
+    delete updated.observedRevision;
+    delete updated.lastError;
+  }
 
   writeSkillJson(nodeRecordPath(id), updated);
   publishNodeEvent({

@@ -21,6 +21,11 @@ import type {
   ProjectPreview,
   ProjectStatus,
 } from "@shared/project-types";
+import type {
+  NodeRecord,
+  RegisterNodeRequest,
+  RemoteOverviewResponse,
+} from "@shared/remote-types";
 import { recordInspections } from "./inspections";
 
 export class ApiError extends Error {
@@ -141,6 +146,22 @@ export const api = {
       { method: "POST", body: JSON.stringify({ category }) }
     ),
   projects: () => request<ProjectList>("/api/projects"),
+  nodes: () => request<{ nodes: NodeRecord[] }>("/api/nodes"),
+  remoteOverview: () => request<RemoteOverviewResponse>("/api/remote-overview"),
+  registerNode: (input: RegisterNodeRequest) =>
+    request<NodeRecord>("/api/nodes/register", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  assignNodeDeck: (id: string, deck: string) =>
+    request<NodeRecord>(`/api/nodes/${encodeURIComponent(id)}/deck`, {
+      method: "PUT",
+      body: JSON.stringify({ deck }),
+    }),
+  unregisterNode: (id: string) =>
+    request<{ removed: string }>(`/api/nodes/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   pickProjectFolder: () =>
     request<{ path: string | null }>("/api/projects/pick-folder", {
       method: "POST",

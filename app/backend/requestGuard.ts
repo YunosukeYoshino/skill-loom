@@ -1,12 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 
-function localHost(host: string): boolean {
+export function isLocalHost(host: string): boolean {
+  const normalized = host.toLowerCase();
   return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "[::1]" ||
-    host.endsWith(".localhost")
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "[::1]" ||
+    normalized === "::1" ||
+    normalized.endsWith(".localhost")
   );
 }
 
@@ -23,7 +25,7 @@ function allowedTailscaleHost(host: string): boolean {
 }
 
 function allowedHost(host: string): boolean {
-  return localHost(host) || allowedTailscaleHost(host);
+  return isLocalHost(host) || allowedTailscaleHost(host);
 }
 
 function isAllowedTailscaleUpgrade(parsed: URL, url: URL): boolean {

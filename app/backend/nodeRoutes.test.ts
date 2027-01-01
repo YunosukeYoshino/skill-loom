@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { NodeDesiredResponse, NodeRecord } from "../shared/remote-types";
+import type {
+  NodeDesiredResponse,
+  NodeRecord,
+  RemoteOverviewResponse,
+} from "../shared/remote-types";
 import { publishNodeEvent } from "./domain/nodes";
 import { createNodeRoutes } from "./nodeRoutes";
 
@@ -354,6 +358,123 @@ describe("nodeRoutes", () => {
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
       expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
       expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    }
+  });
+
+  it("serves GET /remote-overview behind authGuard without leaking secrets", async () => {
+    const prevMcpDecks = process.env.MY_SKILLS_MCP_DECKS;
+    const prevMcpToken = process.env.MY_SKILLS_MCP_BEARER_TOKEN;
+    const prevMcpUrl = process.env.MY_SKILLS_MCP_PUBLIC_URL;
+    process.env.MY_SKILLS_MCP_DECKS = "workstation";
+    process.env.MY_SKILLS_MCP_BEARER_TOKEN = "mcp-top-secret-value";
+    process.env.MY_SKILLS_MCP_PUBLIC_URL = "https://mcp.example.com/mcp";
+
+    try {
+      const app = createNodeRoutes({
+        hubToken: "hub-top-secret-value",
+        allowedTailscaleUser: "alice@example.com",
+      });
+
+      const unauth = await app.request("/remote-overview");
+      expect(unauth.status).toBe(403);
+
+      const okRes = await app.request("/remote-overview", {
+        headers: {
+          "Tailscale-User-Login": "alice@example.com",
+          Authorization: "Bearer hub-top-secret-value",
+        },
+      });
+      expect(okRes.status).toBe(200);
+      const raw = await okRes.text();
+      expect(raw).not.toContain("hub-top-secret-value");
+      expect(raw).not.toContain("mcp-top-secret-value");
+
+      const body = JSON.parse(raw) as RemoteOverviewResponse;
+      expect(body.hubAuthMode).toBe("tailscale-and-bearer");
+      expect(body.decks.map((d) => d.name)).toEqual([
+        "server-bot",
+        "workstation",
+      ]);
+      expect(body.decks.find((d) => d.name === "workstation")?.skills).toEqual([
+        "alpha",
+      ]);
+      expect(
+        body.decks.find((d) => d.name === "workstation")?.revision
+      ).toBeTruthy();
+      expect(body.coreSkills).toEqual([]);
+      expect(body.mcp.allowedDecks).toEqual(["workstation"]);
+      expect(body.mcp.authMode).toBe("static-bearer");
+      expect(body.mcp.publicResourceUrl).toBe("https://mcp.example.com/mcp");
+
+      const localTrustApp = createNodeRoutes({
+        hubToken: "hub-top-secret-value",
+        allowedTailscaleUser: "alice@example.com",
+        trustLocalhost: true,
+      });
+      const localNodesRes = await localTrustApp.request(
+        "http://localhost:8765/nodes"
+      );
+      expect(localNodesRes.status).toBe(200);
+      const localOverviewRes = await localTrustApp.request(
+        "http://127.0.0.1:8765/remote-overview"
+      );
+      expect(localOverviewRes.status).toBe(200);
+
+      const forwardedLocalRes = await localTrustApp.request(
+        "http://localhost:8765/remote-overview",
+        { headers: { "X-Forwarded-For": "203.0.113.10" } }
+      );
+      expect(forwardedLocalRes.status).toBe(403);
+
+      const tailnetUnauthRes = await localTrustApp.request(
+        "https://hub.tailnet.ts.net/remote-overview"
+      );
+      expect(tailnetUnauthRes.status).toBe(403);
+      const tailnetAuthedRes = await localTrustApp.request(
+        "https://hub.tailnet.ts.net/remote-overview",
+        {
+          headers: {
+            "Tailscale-User-Login": "alice@example.com",
+            Authorization: "Bearer hub-top-secret-value",
+          },
+        }
+      );
+      expect(tailnetAuthedRes.status).toBe(200);
+
+      const tsOnlyApp = createNodeRoutes({
+        allowedTailscaleUser: "alice@example.com",
+      });
+      const tsOnlyRes = await tsOnlyApp.request("/remote-overview", {
+        headers: { "Tailscale-User-Login": "alice@example.com" },
+      });
+      expect(tsOnlyRes.status).toBe(200);
+      expect(
+        ((await tsOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("tailscale-id");
+
+      const bearerOnlyApp = createNodeRoutes({ hubToken: "only-bearer" });
+      const bearerOnlyRes = await bearerOnlyApp.request("/remote-overview", {
+        headers: { Authorization: "Bearer only-bearer" },
+      });
+      expect(bearerOnlyRes.status).toBe(200);
+      expect(
+        ((await bearerOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("bearer");
+
+      const localOnlyApp = createNodeRoutes();
+      const localOnlyRes = await localOnlyApp.request("/remote-overview");
+      expect(localOnlyRes.status).toBe(200);
+      expect(
+        ((await localOnlyRes.json()) as RemoteOverviewResponse).hubAuthMode
+      ).toBe("local-only");
+    } finally {
+      if (prevMcpDecks === undefined) delete process.env.MY_SKILLS_MCP_DECKS;
+      else process.env.MY_SKILLS_MCP_DECKS = prevMcpDecks;
+      if (prevMcpToken === undefined)
+        delete process.env.MY_SKILLS_MCP_BEARER_TOKEN;
+      else process.env.MY_SKILLS_MCP_BEARER_TOKEN = prevMcpToken;
+      if (prevMcpUrl === undefined) delete process.env.MY_SKILLS_MCP_PUBLIC_URL;
+      else process.env.MY_SKILLS_MCP_PUBLIC_URL = prevMcpUrl;
     }
   });
 });

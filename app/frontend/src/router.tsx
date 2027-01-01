@@ -20,12 +20,19 @@ import { useT } from "@/settings/react";
 import { searchText, validateListViewSearch } from "./router-search";
 import { SkillWorkspacePage } from "@/pages/skill-workspace";
 import { ProjectsPage } from "@/pages/projects";
+import { NodesPage } from "@/pages/nodes";
+
+const NAV_PREFIXES: readonly [prefix: string, current: string][] = [
+  ["/projects", "projects"],
+  ["/nodes", "nodes"],
+  ["/settings", "settings"],
+  ["/drafts", "drafts"],
+  ["/external-sources", "external-sources"],
+];
 
 function navCurrentFromPath(pathname: string): string {
-  if (pathname.startsWith("/projects")) return "projects";
-  if (pathname.startsWith("/settings")) return "settings";
-  if (pathname.startsWith("/drafts")) return "drafts";
-  if (pathname.startsWith("/external-sources")) return "external-sources";
+  const matched = NAV_PREFIXES.find(([prefix]) => pathname.startsWith(prefix));
+  if (matched) return matched[1];
   if (pathname.startsWith("/project-decks/")) {
     return `project:${pathname.split("/")[2] || ""}`;
   }
@@ -171,6 +178,12 @@ const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
+const nodesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nodes",
+  component: NodesPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   globalRoute,
@@ -182,6 +195,7 @@ const routeTree = rootRoute.addChildren([
   externalPreviewRoute,
   settingsRoute,
   projectsRoute,
+  nodesRoute,
 ]);
 
 export const router = createRouter({

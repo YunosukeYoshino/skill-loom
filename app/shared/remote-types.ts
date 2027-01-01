@@ -100,3 +100,27 @@ export type NodeSyncEvent = {
   revision?: string;
   timestamp: string;
 };
+
+export type HubAuthMode =
+  | "tailscale-and-bearer"
+  | "tailscale-id"
+  | "bearer"
+  | "local-only";
+
+export type RemoteOverviewDeck = DeckSummary & {
+  revision?: string;
+  skills: string[];
+};
+
+export type RemoteOverviewResponse = {
+  hubAuthMode: HubAuthMode;
+  decks: RemoteOverviewDeck[];
+  coreSkills: string[];
+  mcp: {
+    port: number;
+    authMode: "static-bearer" | "none (fail-closed)";
+    publicResourceUrl?: string;
+    allowedDecks: string[];
+    includeCore: boolean;
+  };
+};
