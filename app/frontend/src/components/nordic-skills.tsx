@@ -1,4 +1,11 @@
-import { useMemo, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { api } from "@/api/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -6,8 +13,9 @@ import type { SkillRow, Tristate } from "@shared/api-types";
 import { isValidSkillName } from "@shared/skill-name";
 import { skillWorkspaceApi } from "@/api/skill-workspace";
 import { useT, useUiSettings } from "@/settings/react";
+import { useDismissOnOutside } from "./catalog-maintenance";
 import { useLoomFilter } from "./lists";
-import { Button, Message } from "./ui";
+import { Button, Message, Modal } from "./ui";
 import { useConfirm } from "./dialog";
 import { HermesBulkSync, HermesInstallTarget } from "./hermes-install-target";
 import { useWorkbenchMetadata } from "./workbench-metadata";
@@ -29,6 +37,349 @@ type Props = {
   presets: ReactNode;
 };
 
+function BulkOffDisclosure({
+  busy,
+  hasManagedActive,
+  onBulkOff,
+  onToggle,
+  onClose,
+  l,
+}: {
+  busy?: boolean;
+  hasManagedActive?: boolean;
+  onBulkOff?: () => void;
+  onToggle: () => void;
+  onClose: () => void;
+  l: (ja: string, en: string) => string;
+}) {
+  const confirm = useConfirm();
+  if (!onBulkOff) return null;
+  return (
+    <details name="global-tools" onToggle={onToggle}>
+      <summary className="cursor-pointer">
+        {l("一括操作", "Bulk actions")}
+      </summary>
+      <div className="catalog-tool-panel catalog-tool-panel-compact">
+        <Button
+          disabled={busy || !hasManagedActive}
+          onClick={async () => {
+            onClose();
+            if (
+              await confirm({
+                title: l("すべて Off にする", "Turn all skills off"),
+                body: l(
+                  "管理対象の Active スキルをすべて Off にします。",
+                  "Turn all managed active skills off."
+                ),
+                confirmLabel: l("すべて Off", "Turn all off"),
+                tone: "danger",
+              })
+            )
+              onBulkOff();
+          }}
+        >
+          {l("すべて Off", "Turn all off")}
+        </Button>
+      </div>
+    </details>
+  );
+}
+
+function CatalogTableFooter({
+  visibleCount,
+  filteredCount,
+  loadMore,
+  inspectorRef,
+  dirty,
+  busy,
+  onReset,
+  l,
+}: {
+  visibleCount: number;
+  filteredCount: number;
+  loadMore?: () => void;
+  inspectorRef: RefObject<HTMLElement | null>;
+  dirty: boolean;
+  busy?: boolean;
+  onReset: () => void;
+  l: (ja: string, en: string) => string;
+}) {
+  const t = useT();
+  return (
+    <>
+      {filteredCount > 0 ? (
+        <div className="catalog-progress">
+          <span role="status">
+            {visibleCount} {l("/", "of")} {filteredCount}
+          </span>
+          {loadMore ? (
+            <button
+              type="button"
+              ref={(node) => observeMore(node, loadMore, inspectorRef)}
+              onClick={loadMore}
+            >
+              {l("もっと見る", "Load more")}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="nordic-empty">
+          {l("一致するスキルがありません", "No matching skills")}
+        </p>
+      )}
+      {dirty ? (
+        <div className="nordic-global-tools" role="status">
+          <span>{l("未反映の変更あり", "Unsynced changes")}</span>
+          <Button type="submit" variant="primary" disabled={busy}>
+            {t("global.sync")}
+          </Button>
+          <Button disabled={busy} onClick={onReset}>
+            {l("リセット", "Reset")}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function SkillMobileSheet({
+  open,
+  selected,
+  state,
+  control,
+  onClose,
+  l,
+}: {
+  open: boolean;
+  selected?: SkillRow;
+  state?: Tristate;
+  control: ReactNode;
+  onClose: () => void;
+  l: (ja: string, en: string) => string;
+}) {
+  return (
+    <Modal
+      open={open && Boolean(selected)}
+      onClose={onClose}
+      labelledBy="mobile-skill-sheet-title"
+    >
+      {selected && state ? (
+        <div className="catalog-inspector catalog-mobile-sheet !border-0 !bg-[var(--surface)]">
+          <div className="catalog-mobile-sheet-handle" aria-hidden />
+          <header>
+            <h3 id="mobile-skill-sheet-title">
+              {l("スキル詳細", "Skill details")}
+            </h3>
+            <button
+              type="button"
+              aria-label={l("閉じる", "Close details")}
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </header>
+          <SkillInspector
+            key={`sheet:${selected.name}`}
+            row={selected}
+            state={state}
+            control={control}
+            l={l}
+          />
+        </div>
+      ) : null}
+    </Modal>
+  );
+}
+
+function useToolbarMenuDismiss() {
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolOpen, setToolOpen] = useState(false);
+  const closeTools = useCallback(() => {
+    toolsRef.current
+      ?.querySelectorAll("details[open]")
+      .forEach((el) => el.removeAttribute("open"));
+    setToolOpen(false);
+  }, []);
+  useDismissOnOutside(toolsRef, toolOpen, closeTools);
+  const onToolToggle = useCallback(() => {
+    setToolOpen(Boolean(toolsRef.current?.querySelector("details[open]")));
+  }, []);
+  return { toolsRef, closeTools, onToolToggle };
+}
+
+function SkillInspectorAside({
+  selected,
+  state,
+  control,
+  inspectorRef,
+  onClose,
+  l,
+}: {
+  selected?: SkillRow;
+  state?: Tristate;
+  control: ReactNode;
+  inspectorRef: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  l: (ja: string, en: string) => string;
+}) {
+  if (!selected || !state) return null;
+  return (
+    <aside
+      ref={inspectorRef}
+      className="catalog-inspector catalog-inspector-inline"
+      tabIndex={-1}
+      aria-label={l("スキル詳細", "Skill details")}
+    >
+      <header>
+        <h3>{l("スキル詳細", "Skill details")}</h3>
+        <button
+          type="button"
+          aria-label={l("閉じる", "Close details")}
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </header>
+      <SkillInspector
+        key={selected.name}
+        row={selected}
+        state={state}
+        control={control}
+        l={l}
+      />
+    </aside>
+  );
+}
+
+function buildSkillColumns({
+  states,
+  busy,
+  onChange,
+  t,
+  l,
+}: {
+  states: Record<string, Tristate>;
+  busy?: boolean;
+  onChange: (name: string, value: Tristate) => void;
+  t: ReturnType<typeof useT>;
+  l: (ja: string, en: string) => string;
+}) {
+  return [
+    {
+      label: l("ソース", "Source"),
+      width: "16%",
+      className: "catalog-origin",
+      render: (row: SkillRow) => row.source,
+    },
+    {
+      label: l("投影", "Projection"),
+      width: "18%",
+      render: (row: SkillRow) => (
+        <div className="catalog-projection">
+          <span>{t(`tristate.${states[row.name]}`)}</span>
+          <NordicSkillState
+            name={row.name}
+            groupLabel={`${row.name} ${l("状態", "state")}`}
+            state={states[row.name]}
+            busy={busy}
+            canActivate={row.can_activate}
+            onChange={(value) => onChange(row.name, value)}
+          />
+        </div>
+      ),
+    },
+  ];
+}
+
+function CatalogToolbar({
+  catalog,
+  all,
+  initial,
+  busy,
+  hasManagedActive,
+  onBulkOff,
+  presets,
+  l,
+}: {
+  catalog: ReturnType<typeof useCatalog>;
+  all: SkillRow[];
+  initial: Record<string, Tristate>;
+  busy?: boolean;
+  hasManagedActive?: boolean;
+  onBulkOff?: () => void;
+  presets: ReactNode;
+  l: (ja: string, en: string) => string;
+}) {
+  const t = useT();
+  const { toolsRef, closeTools, onToolToggle } = useToolbarMenuDismiss();
+  return (
+    <div
+      className="catalog-toolbar"
+      aria-label={l("Global 操作", "Global actions")}
+      role="group"
+    >
+      <CatalogFilters catalog={catalog} all={all} states={initial} l={l} />
+      <div ref={toolsRef} className="catalog-toolbar-secondary">
+        <BulkOffDisclosure
+          busy={busy}
+          hasManagedActive={hasManagedActive}
+          onBulkOff={onBulkOff}
+          onToggle={onToolToggle}
+          onClose={closeTools}
+          l={l}
+        />
+        <details name="global-tools" onToggle={onToolToggle}>
+          <summary>{t("preset.title")}</summary>
+          <div className="catalog-tool-panel">{presets}</div>
+        </details>
+        <CatalogSourceFilter catalog={catalog} all={all} l={l} />
+      </div>
+    </div>
+  );
+}
+
+function SkillDetailStateControl({
+  row,
+  state,
+  busy,
+  onChange,
+  l,
+}: {
+  row?: SkillRow;
+  state?: Tristate;
+  busy?: boolean;
+  onChange: (name: string, value: Tristate) => void;
+  l: (ja: string, en: string) => string;
+}) {
+  if (!row || !state) return null;
+  return (
+    <NordicSkillState
+      name={"detail:" + row.name}
+      groupLabel={`${row.name}${l(" 詳細", " details")} ${l("状態", "state")}`}
+      state={state}
+      busy={busy}
+      canActivate={row.can_activate}
+      onChange={(value) => onChange(row.name, value)}
+    />
+  );
+}
+
+function SkillSortButton({
+  descending,
+  onToggle,
+  label,
+}: {
+  descending: boolean;
+  onToggle: () => void;
+  label: string;
+}) {
+  return (
+    <button type="button" onClick={onToggle}>
+      {label} {descending ? "↓" : "↑"}
+    </button>
+  );
+}
+
 export function NordicSkills({
   rows,
   archivedRows,
@@ -41,7 +392,6 @@ export function NordicSkills({
   const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
-  const confirm = useConfirm();
   const metadata = useWorkbenchMetadata().data;
   const all = useMemo(() => [...rows, ...archivedRows], [rows, archivedRows]);
   const { initial, states, setChanges, dirty } = useProjectionChanges(all);
@@ -50,185 +400,107 @@ export function NordicSkills({
   const { descending, setDescending, filtered, visible, selected, loadMore } =
     catalog;
   const [closed, setClosed] = useState(false);
-  function renderState(row: SkillRow, detail = false) {
-    return (
-      <NordicSkillState
-        name={detail ? "detail:" + row.name : row.name}
-        groupLabel={`${row.name}${detail ? l(" 詳細", " details") : ""} ${l("状態", "state")}`}
-        state={states[row.name]}
-        busy={busy}
-        canActivate={row.can_activate}
-        onChange={(value) =>
-          setChanges((current) => ({ ...current, [row.name]: value }))
-        }
-      />
-    );
-  }
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const activeSelected = closed ? undefined : selected;
+  const updateState = (name: string, value: Tristate) =>
+    setChanges((current) => ({ ...current, [name]: value }));
+  const selectedState = selected ? states[selected.name] : undefined;
+  const selectedControl = (
+    <SkillDetailStateControl
+      row={selected}
+      state={selectedState}
+      busy={busy}
+      onChange={updateState}
+      l={l}
+    />
+  );
+  const columns = buildSkillColumns({
+    states,
+    busy,
+    onChange: updateState,
+    t,
+    l,
+  });
 
-  function renderBulkOff() {
-    return onBulkOff ? (
-      <details name="global-tools">
-        <summary className="cursor-pointer">
-          {l("一括操作", "Bulk actions")}
-        </summary>
-        <div className="catalog-tool-panel">
-          <Button
-            disabled={busy || !hasManagedActive}
-            onClick={async () => {
-              if (
-                await confirm({
-                  title: l("すべて Off にする", "Turn all skills off"),
-                  body: l(
-                    "管理対象の Active スキルをすべて Off にします。",
-                    "Turn all managed active skills off."
-                  ),
-                  confirmLabel: l("すべて Off", "Turn all off"),
-                  tone: "danger",
-                })
-              )
-                onBulkOff();
-            }}
-          >
-            {l("すべて Off", "Turn all off")}
-          </Button>
-        </div>
-      </details>
-    ) : null;
-  }
+  const handleSelect = (name: string) => {
+    setClosed(false);
+    selectSkill(name);
+    if (window.matchMedia("(max-width:767px)").matches) {
+      setMobileSheetOpen(true);
+    }
+  };
 
-  function renderTableFooter() {
-    return (
-      <>
-        {filtered.length > 0 && (
-          <div className="catalog-progress">
-            <span role="status">
-              {visible.length} {l("/", "of")} {filtered.length}
-            </span>
-            {loadMore && (
-              <button
-                type="button"
-                ref={(node) => observeMore(node, loadMore, inspectorRef)}
-                onClick={loadMore}
-              >
-                {l("もっと見る", "Load more")}
-              </button>
-            )}
-          </div>
-        )}
-        {!filtered.length ? (
-          <p className="nordic-empty">
-            {l("一致するスキルがありません", "No matching skills")}
-          </p>
-        ) : null}
-        {dirty ? (
-          <div className="nordic-global-tools" role="status">
-            <span>{l("未反映の変更あり", "Unsynced changes")}</span>
-            <Button type="submit" variant="primary" disabled={busy}>
-              {t("global.sync")}
-            </Button>
-            <Button disabled={busy} onClick={() => setChanges({})}>
-              {l("リセット", "Reset")}
-            </Button>
-          </div>
-        ) : null}
-      </>
-    );
-  }
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (dirty && !busy) onApply(states);
+  };
+
   return (
     <>
-      <div
-        className="catalog-tools"
-        aria-label={l("Global 操作", "Global actions")}
-        role="group"
-      >
-        {renderBulkOff()}
-        <details name="global-tools">
-          <summary>{t("preset.title")}</summary>
-          <div className="catalog-tool-panel">{presets}</div>
-        </details>
-      </div>
-      <CatalogFilters catalog={catalog} all={all} states={initial} l={l} />
+      <CatalogToolbar
+        catalog={catalog}
+        all={all}
+        initial={initial}
+        busy={busy}
+        hasManagedActive={hasManagedActive}
+        onBulkOff={onBulkOff}
+        presets={presets}
+        l={l}
+      />
       <form
         id="global-projection"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (dirty && !busy) onApply(states);
-        }}
+        className="catalog-form"
+        onSubmit={handleSubmit}
       >
-        <div className="nordic-skill-body">
-          <div>
+        <div
+          className={`nordic-skill-body ${activeSelected ? "" : "no-inspector"}`}
+        >
+          <div className="catalog-list-pane">
             <NordicSkillList
               rows={visible}
               icon={skillIcon}
               label={l("Global スキル", "Global skills")}
               skillLabel={
-                <button
-                  type="button"
-                  onClick={() => setDescending(!descending)}
-                >
-                  {l("スキル", "SKILL")} {descending ? "↓" : "↑"}
-                </button>
+                <SkillSortButton
+                  descending={descending}
+                  onToggle={() => setDescending(!descending)}
+                  label={l("スキル", "SKILL")}
+                />
               }
-              selected={closed ? undefined : selected?.name}
-              onSelect={(name) => {
-                setClosed(false);
-                selectSkill(name);
-                if (window.matchMedia("(max-width:1079px)").matches)
-                  requestAnimationFrame(() => {
-                    inspectorRef.current?.focus({ preventScroll: true });
-                    inspectorRef.current?.scrollIntoView({ block: "start" });
-                  });
-              }}
+              selected={activeSelected?.name}
+              onSelect={handleSelect}
               state={(row) => states[row.name]}
-              columns={[
-                {
-                  label: l("ソース", "Source"),
-                  width: "17.4%",
-                  className: "catalog-origin",
-                  render: (row) => row.source,
-                },
-                {
-                  label: l("投影", "Projection"),
-                  width: "19.3%",
-                  render: (row) => (
-                    <div className="catalog-projection">
-                      <span>{t(`tristate.${states[row.name]}`)}</span>
-                      {renderState(row)}
-                    </div>
-                  ),
-                },
-              ]}
+              columns={columns}
             />
-            {renderTableFooter()}
+            <CatalogTableFooter
+              visibleCount={visible.length}
+              filteredCount={filtered.length}
+              loadMore={loadMore}
+              inspectorRef={inspectorRef}
+              dirty={dirty}
+              busy={busy}
+              onReset={() => setChanges({})}
+              l={l}
+            />
           </div>
-          {selected && !closed && (
-            <aside
-              ref={inspectorRef}
-              className="catalog-inspector"
-              tabIndex={-1}
-              aria-label={l("スキル詳細", "Skill details")}
-            >
-              <header>
-                <h3>{l("スキル詳細", "Skill details")}</h3>
-                <button
-                  type="button"
-                  aria-label={l("閉じる", "Close details")}
-                  onClick={() => setClosed(true)}
-                >
-                  ×
-                </button>
-              </header>
-              <SkillInspector
-                key={selected.name}
-                row={selected}
-                state={states[selected.name]}
-                control={renderState(selected, true)}
-                l={l}
-              />
-            </aside>
-          )}
+          <SkillInspectorAside
+            selected={activeSelected}
+            state={selectedState}
+            control={selectedControl}
+            inspectorRef={inspectorRef}
+            onClose={() => setClosed(true)}
+            l={l}
+          />
         </div>
       </form>
+      <SkillMobileSheet
+        open={mobileSheetOpen}
+        selected={selected}
+        state={selectedState}
+        control={selectedControl}
+        onClose={() => setMobileSheetOpen(false)}
+        l={l}
+      />
       <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
     </>
   );
@@ -245,12 +517,12 @@ function CatalogFilters({
   states: Record<string, Tristate>;
   l: (ja: string, en: string) => string;
 }) {
-  const { tab, setTab, source, setSource } = catalog;
+  const { tab, setTab } = catalog;
   const tabCounts = projectionTabCounts(all, states);
   const t = useT();
   return (
     <div
-      className="nordic-tabs"
+      className="catalog-toolbar-pills"
       aria-label={l("状態で絞り込む", "Filter by state")}
     >
       {(["all", "active", "off", "archive"] as const).map((value) => (
@@ -263,34 +535,49 @@ function CatalogFilters({
           {t(`tristate.${value}`)} {tabCounts[value]}
         </button>
       ))}
-      <label className="catalog-filter">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 18 18"
-          stroke="currentColor"
-          fill="white"
-          aria-hidden
-        >
-          <path d="M2 5h14M2 13h14" />
-          <circle cx="11" cy="5" r="2" />
-          <circle cx="7" cy="13" r="2" />
-        </svg>
-        {source || l("絞り込み", "Filter")}
-        <select
-          aria-label={l("ソースで絞り込み", "Filter by source")}
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-        >
-          <option value="">{l("全ソース", "All sources")}</option>
-          {Array.from(new Set(all.map((row) => row.source))).map((kind) => (
-            <option key={kind} value={kind}>
-              {kind}
-            </option>
-          ))}
-        </select>
-      </label>
     </div>
+  );
+}
+
+function CatalogSourceFilter({
+  catalog,
+  all,
+  l,
+}: {
+  catalog: ReturnType<typeof useCatalog>;
+  all: SkillRow[];
+  l: (ja: string, en: string) => string;
+}) {
+  const { source, setSource } = catalog;
+  return (
+    <label className="catalog-filter">
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 18 18"
+        stroke="currentColor"
+        fill="none"
+        strokeWidth="1.4"
+        aria-hidden
+      >
+        <path d="M2 5h14M2 13h14" />
+        <circle cx="11" cy="5" r="2" fill="var(--surface)" />
+        <circle cx="7" cy="13" r="2" fill="var(--surface)" />
+      </svg>
+      {source || l("全ソース", "All sources")}
+      <select
+        aria-label={l("ソースで絞り込み", "Filter by source")}
+        value={source}
+        onChange={(e) => setSource(e.target.value)}
+      >
+        <option value="">{l("全ソース", "All sources")}</option>
+        {Array.from(new Set(all.map((row) => row.source))).map((kind) => (
+          <option key={kind} value={kind}>
+            {kind}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

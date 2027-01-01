@@ -1,95 +1,127 @@
+/* Shared v3 controls — compact desktop density, touch-friendly on coarse pointers */
 .refined-button {
   display: inline-flex;
-  min-height: 44px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 10px 14px;
+  gap: 6px;
+  padding: 5px 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  font: 600 15px/21px var(--font-body);
+  border-radius: var(--radius-control);
+  font-family: var(--font-body);
+  font-size: var(--text-label);
+  font-weight: var(--weight-control);
+  line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 100ms ease-out,
-    border-color 100ms ease-out;
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
 }
+
 .refined-button-primary {
-  background: #18202e;
-  color: #fff;
+  background: var(--ink);
+  color: var(--surface);
 }
+
 .refined-button-primary:hover:not(:disabled) {
-  background: #31415a;
+  background: #2b384e;
 }
+
 .refined-button-primary:active:not(:disabled) {
-  background: #090f1a;
+  background: #0c121e;
 }
+
 .refined-button-secondary {
-  background: #fff;
-  color: #18202e;
-  border-color: #dde3eb;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
 }
+
 .refined-button-secondary:hover:not(:disabled) {
-  background: #f4f6f9;
-  border-color: #b1bdce;
+  background: var(--color-canvas);
+  border-color: var(--border-strong);
 }
+
 .refined-button-secondary:active:not(:disabled) {
-  background: #dfe4eb;
-  border-color: #8996a9;
+  background: var(--color-control-track);
+  border-color: var(--color-status-idle);
 }
+
 .refined-button-danger {
   background: transparent;
   color: var(--color-danger);
-  border-color: var(--color-rule);
+  border-color: var(--border);
 }
+
 .refined-button-danger:hover:not(:disabled) {
   background: var(--color-danger-soft);
   border-color: var(--color-danger);
 }
+
 .refined-button:focus-visible {
-  outline: 2px solid #135fce;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px var(--surface);
 }
+
 .refined-button:disabled {
   cursor: not-allowed;
-  color: #69778b;
-  background: #f4f6f9;
-  border-color: #dde3eb;
+  color: var(--muted);
+  background: var(--color-canvas);
+  border-color: var(--border);
+  opacity: 0.72;
 }
+
 .refined-button-primary:disabled {
-  background: #dfe4eb;
+  background: var(--color-control-track);
   border-color: transparent;
+  color: var(--muted);
 }
+
 .refined-row {
-  background: #fff;
-  border-bottom: 1px solid #dde3eb;
+  background: var(--surface);
+  border-bottom: 1px solid var(--color-row-rule);
 }
+
 .refined-row:hover {
-  background: #f4f6f9;
+  background: var(--color-paper-2);
 }
+
 .refined-row[data-selected="true"],
 .refined-row[aria-selected="true"] {
-  background: #e6efff;
-  box-shadow: inset 3px 0 #135fce;
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
+
 .refined-row:focus-within {
-  outline: 2px solid #135fce;
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
 .refined-detail-panel {
   min-width: 0;
-  padding: 28px;
-  border-left: 1px solid #dde3eb;
-  background: #fff;
-  color: #18202e;
+  padding: 20px;
+  border-left: 1px solid var(--border);
+  background: var(--color-paper-2);
+  color: var(--ink);
 }
-@media (max-width: 767px) {
-  .refined-detail-panel {
-    padding: 20px;
-    border-left: 0;
-    border-top: 1px solid #dde3eb;
+
+@media (pointer: coarse) {
+  .refined-button {
+    min-height: 38px;
   }
 }
+
+@media (max-width: 767px) {
+  .refined-detail-panel {
+    padding: 18px;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .refined-button {
     transition: none;

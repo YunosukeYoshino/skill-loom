@@ -1,8 +1,7 @@
 import { useState, type RefObject } from "react";
 import type { SkillRow } from "@shared/api-types";
 import { useT, useUiSettings } from "@/settings/react";
-import { useListViewSearch } from "@/router-search";
-import { filterSelection, SearchField, useLoomFilter } from "./lists";
+import { filterSelection, useLoomFilter } from "./lists";
 import { DraftPreview } from "./draft-preview";
 import { NordicSkillList, useNordicSkillInspector } from "./nordic-skill-list";
 import { Button, pendingLabel } from "./ui";
@@ -47,8 +46,7 @@ export const DraftsReview = ({
   const { checked, setChecked, selectedSource, inspectorRef, selectSkill } =
     useDraftSelection(rows);
   const checkedSources = new Set(checked);
-  const [filter, setFilter] = useLoomFilter();
-  const [, setUrlSearch] = useListViewSearch();
+  const [filter] = useLoomFilter();
   const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(
       rows,
@@ -62,15 +60,6 @@ export const DraftsReview = ({
 
   return (
     <div className="drafts-review" aria-busy={busy}>
-      <div className="mb-4 flex min-w-0 md:hidden">
-        <SearchField
-          value={filter}
-          onChange={(next) => {
-            setFilter(next);
-            setUrlSearch({ q: next || undefined });
-          }}
-        />
-      </div>
       <DraftToolbar
         checked={checked}
         busy={busy}

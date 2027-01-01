@@ -8,6 +8,7 @@ import {
   NordicSkillList,
   useNordicSkillInspector,
 } from "@/components/nordic-skill-list";
+import { useOptionalConfirm } from "@/components/dialog";
 import { Button, Message } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 
@@ -169,33 +170,39 @@ export async function applyProjectSkillSelection(
   return failures;
 }
 
-export function ProjectSkillPicker({
-  status,
-  inventory,
-  busy,
-  onApply,
-  ...actions
-}: {
-  status: ProjectStatus;
-  inventory: string[];
-  busy: boolean;
-  onApply: (selection: ProjectSkillSelection) => Promise<Map<string, string>>;
-} & SkillActions) {
-  const t = useT();
-  const { settings } = useUiSettings();
-  const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
-  const [search, setSearch] = useState("");
-  const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
-  const [installedOnly, setInstalledOnly] = useState(false);
-  const [selection, setSelection] = useState<Map<string, boolean>>(new Map());
-  const [failures, setFailures] = useState<Map<string, string>>(new Map());
-  const catalog = useQuery({
-    queryKey: ["global", true],
-    queryFn: () => api.global(true),
-  });
-  const metadata = new Map(catalog.data?.rows.map((row) => [row.name, row]));
-  const projectSkills = new Map(status.skills.map((row) => [row.name, row]));
-  const rows = [...new Set([...inventory, ...projectSkills.keys()])]
+async function confirmProjectRemoval(
+  confirm: ReturnType<typeof useOptionalConfirm>,
+  remove: string[],
+  l: (ja: string, en: string) => string
+): Promise<boolean> {
+  if (!remove.length) return true;
+  const title = l(
+    `${remove.join("、")} を削除しますか？`,
+    `Remove ${remove.join(", ")}?`
+  );
+  const body = l(
+    "コミットすると全員のリポジトリから削除されます。",
+    "Once committed, this removes these skills for everyone using this repository."
+  );
+  if (confirm) {
+    return confirm({
+      title,
+      body,
+      confirmLabel: l("削除", "Remove"),
+      tone: "danger",
+    });
+  }
+  return window.confirm(`${title} ${body}`);
+}
+
+function buildProjectSkillRows(
+  inventory: string[],
+  statusSkills: ProjectStatus["skills"],
+  catalogRows: SkillRow[] = []
+) {
+  const metadata = new Map(catalogRows.map((row) => [row.name, row]));
+  const projectSkills = new Map(statusSkills.map((row) => [row.name, row]));
+  return [...new Set([...inventory, ...projectSkills.keys()])]
     .sort()
     .map((name) => {
       const skill = projectSkills.get(name);
@@ -214,6 +221,15 @@ export function ProjectSkillPicker({
         editable: canEditProjectSkill(installed, skill),
       };
     });
+}
+
+function derivePickerState(
+  rows: ReturnType<typeof buildProjectSkillRows>,
+  selection: Map<string, boolean>,
+  installedOnly: boolean,
+  search: string,
+  selectedName?: string
+) {
   const changed = rows.filter(
     (row) =>
       row.editable &&
@@ -231,20 +247,51 @@ export function ProjectSkillPicker({
     rows.find((row) => row.name === selectedName) ||
     filtered.find((row) => row.installed) ||
     filtered[0];
+  return { changed, add, remove, filtered, selected };
+}
+
+export function ProjectSkillPicker({
+  status,
+  inventory,
+  busy,
+  onApply,
+  ...actions
+}: {
+  status: ProjectStatus;
+  inventory: string[];
+  busy: boolean;
+  onApply: (selection: ProjectSkillSelection) => Promise<Map<string, string>>;
+} & SkillActions) {
+  const t = useT();
+  const confirm = useOptionalConfirm();
+  const { settings } = useUiSettings();
+  const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
+  const [search, setSearch] = useState("");
+  const { selectedName, inspectorRef, selectSkill } = useNordicSkillInspector();
+  const [installedOnly, setInstalledOnly] = useState(false);
+  const [selection, setSelection] = useState<Map<string, boolean>>(new Map());
+  const [failures, setFailures] = useState<Map<string, string>>(new Map());
+  const catalog = useQuery({
+    queryKey: ["global", true],
+    queryFn: () => api.global(true),
+  });
+  const rows = buildProjectSkillRows(
+    inventory,
+    status.skills,
+    catalog.data?.rows
+  );
+  const { changed, add, remove, filtered, selected } = derivePickerState(
+    rows,
+    selection,
+    installedOnly,
+    search,
+    selectedName
+  );
   const heading = l("プロジェクトのスキル", "Project skills");
 
   async function applySelection() {
     if (busy || changed.length === 0) return;
-    if (
-      remove.length &&
-      !window.confirm(
-        l(
-          `${remove.join("、")} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
-          `Remove ${remove.join(", ")}? Once committed, this removes these skills for everyone using this repository.`
-        )
-      )
-    )
-      return;
+    if (!(await confirmProjectRemoval(confirm, remove, l))) return;
     const failed = await onApply({ project: status.project.name, add, remove });
     setFailures(failed);
     setSelection(new Map());

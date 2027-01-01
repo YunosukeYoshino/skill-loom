@@ -7,7 +7,6 @@ import { errMessage, renderApiMessage } from "@/api/messages";
 import { ButtonIcon } from "@/components/button-icon";
 import {
   ExternalImportForm,
-  SearchField,
   SkillLink,
   filterSelection,
   useLoomFilter,
@@ -99,6 +98,7 @@ const DeckEditor = ({
   return (
     <WorkbenchShell
       title={t("deck.title", { deck: deckName })}
+      count={data.skillNames.length}
       current={`project:${deckName}`}
       decks={data.decks}
       searchable
@@ -320,41 +320,40 @@ const DeckSkillsSelection = ({
   const t = useT();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
-  const [filter, setFilter] = useLoomFilter();
+  const [filter] = useLoomFilter();
   const { filtered, filteredKeys, allFilteredSelected, someFilteredSelected } =
     filterSelection(rows, filter, (name) => selected.includes(name));
   return (
     <>
-      <div className="deck-selection-toolbar">
-        <SearchField value={filter} onChange={setFilter} />
-        <Button
-          disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
-          onClick={() =>
-            setSelected((previous) =>
-              Array.from(new Set([...previous, ...filteredKeys]))
-            )
-          }
-        >
-          {t("common.selectAll")}
-        </Button>
-        <Button
-          disabled={busy || !someFilteredSelected}
-          onClick={() =>
-            setSelected((previous) =>
-              previous.filter((name) => !filteredKeys.includes(name))
-            )
-          }
-        >
-          {t("common.clearAll")}
-        </Button>
-      </div>
       <div className="deck-list-heading">
         <span>
           {l("スキル", "Skills")} / {filtered.length}
         </span>
-        <span role="status">
-          {selected.length} {l("選択中", "selected")}
-        </span>
+        <div className="deck-list-actions">
+          <span role="status">
+            {selected.length} {l("選択中", "selected")}
+          </span>
+          <Button
+            disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
+            onClick={() =>
+              setSelected((previous) =>
+                Array.from(new Set([...previous, ...filteredKeys]))
+              )
+            }
+          >
+            {t("common.selectAll")}
+          </Button>
+          <Button
+            disabled={busy || !someFilteredSelected}
+            onClick={() =>
+              setSelected((previous) =>
+                previous.filter((name) => !filteredKeys.includes(name))
+              )
+            }
+          >
+            {t("common.clearAll")}
+          </Button>
+        </div>
       </div>
       <div className="deck-skill-list" aria-busy={busy}>
         {filtered.map((row) => (

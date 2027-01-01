@@ -1,54 +1,108 @@
-/* Apple-inspired · system blue refined · designed-as-app
- * Motion: critically damped defaults; bounce only for momentum gestures.
- * Motif: "loom" — warp/weave crosshatch texture, thread indicators, film grain.
+/* Skill Loom v3 — Unified Workbench Design Tokens
+ * Single paper-and-ink palette, refined system-blue accent, sans-serif EN/JA
+ * typography with optical calibration under html[lang="ja"].
  */
 :root {
-  /* Colour — light paper + system blue */
-  --color-paper: oklch(98.5% 0.005 250);
-  --color-paper-2: oklch(96% 0.008 250);
-  --color-paper-3: oklch(93.5% 0.01 250);
-  --color-ink: oklch(20% 0.02 260);
-  --color-ink-2: oklch(45% 0.02 255);
-  --color-rule: oklch(88% 0.01 250);
-  --color-rule-strong: oklch(78% 0.015 250);
+  /* Core palette (single source of truth across all routes) */
+  --color-canvas: #f4f6f9;
+  --color-paper: var(--color-canvas);
+  --color-paper-2: #f7f9fb;
+  --color-paper-3: #edf1f7;
+  --surface: #ffffff;
+  --surface-hover: var(--color-paper-2);
+  --surface-muted: var(--color-paper-3);
 
-  /* Structural chrome (frosted, not opaque graphite) */
-  --color-chrome: oklch(100% 0 0 / 0.72);
-  --color-chrome-border: oklch(100% 0 0 / 0.55);
-  --color-chrome-ink: var(--color-ink);
-  --color-chrome-muted: var(--color-ink-2);
+  --ink: #18202e;
+  --muted: #59677b;
+  --border: #dde3eb;
+  --border-strong: #c8d3e1;
 
-  /* System blue refined — 真の青へ寄せ、白地の小テキストでも ~6:1 を維持 */
-  --color-accent: oklch(52% 0.175 255);
-  --color-accent-hover: oklch(46% 0.165 255);
-  --color-accent-soft: oklch(94.5% 0.032 255);
-  --color-accent-ink: oklch(99% 0 0);
-  /* soft 背景の上に置く文字用 (soft 上で 4.5:1+) */
-  --color-accent-text: oklch(42% 0.16 255);
-  --color-focus: oklch(52% 0.175 255);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--muted);
+  --color-rule: var(--border);
+  --color-rule-strong: var(--border-strong);
+  --color-row-rule: #eef0f3;
+  --color-field: #f4f7fb;
+  --color-icon-tile: #f2f5f9;
+  --color-control-track: #e5eaf1;
+  --color-meter-track: #ccd5e2;
+  --color-status-idle: #8995a7;
+  --color-scrim: rgb(15 23 42 / 0.38);
 
-  --color-success: oklch(55% 0.14 145);
-  --color-success-soft: oklch(96% 0.03 145);
-  --color-warn: oklch(70% 0.14 75);
-  --color-warn-soft: oklch(97% 0.03 85);
-  /* warn はアイコン/罫線用。soft 背景のテキストは warn-text (4.5:1+) */
-  --color-warn-text: oklch(46% 0.11 70);
-  --color-danger: oklch(55% 0.2 25);
-  --color-danger-soft: oklch(96% 0.03 25);
-  --color-draft: oklch(48% 0.04 250);
-  --color-draft-soft: oklch(96% 0.015 250);
+  /* Chrome */
+  --color-chrome: rgb(255 255 255 / 0.92);
+  --color-chrome-border: var(--border);
+  --color-chrome-ink: var(--ink);
+  --color-chrome-muted: var(--muted);
 
-  /* Type — display は編集的な Fraunces、UI は Instrument Sans、
-   * スキル名・数値は IBM Plex Mono (tabular)。フォールバックは従来のプラットフォーム字体。
-   */
+  /* Refined system blue */
+  --accent: #135fce;
+  --accent-hover: #0f4ea9;
+  --selected: #e6efff;
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--selected);
+  --color-accent-ink: #ffffff;
+  --color-accent-strong: #124ea8;
+  --color-accent-text: var(--color-accent-strong);
+  --color-nav-current: #dfebff;
+  --color-focus: var(--accent);
+
+  /* Semantic status */
+  --color-success: #0f7b5f;
+  --color-success-soft: #ecfdf5;
+  --color-warn: #d0901e;
+  --color-warn-soft: #fef4df;
+  --color-warn-text: #7e4b00;
+  --color-danger: #cc272e;
+  --color-danger-soft: #fff1f2;
+  --color-draft: #59677b;
+  --color-draft-soft: #f2f5f9;
+
+  /* Legacy status aliases */
+  --bg: var(--color-canvas);
+  --accent-soft: var(--selected);
+  --success: var(--color-success);
+  --success-soft: var(--color-success-soft);
+  --warn: var(--color-warn);
+  --warn-soft: var(--color-warn-soft);
+  --danger: var(--color-danger);
+  --danger-soft: var(--color-danger-soft);
+  --draft: var(--color-draft);
+  --draft-soft: var(--color-draft-soft);
+  --promoted: #4c5d73;
+  --promoted-soft: #edf1f7;
+  --promoted-border: #c8d3e1;
+
+  /* Typography — T3 Code-inspired crisp sans-serif + mono */
   --font-display:
-    "Fraunces", -apple-system, blinkmacsystemfont, "SF Pro Display", system-ui,
-    serif;
+    "Inter", "Instrument Sans Variable", -apple-system, blinkmacsystemfont,
+    "SF Pro Display", system-ui, sans-serif;
   --font-body:
-    "Instrument Sans", -apple-system, blinkmacsystemfont, "SF Pro Text",
-    "Segoe UI", system-ui, sans-serif;
+    "Inter", "Instrument Sans Variable", -apple-system, blinkmacsystemfont,
+    "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-mono:
     "IBM Plex Mono", ui-monospace, "SF Mono", menlo, consolas, monospace;
+
+  /* Type scale (EN baseline) */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-body: 13px;
+  --text-label: 13px;
+  --text-heading: 18px;
+  --text-title: 18px;
+  --text-lg: 18px;
+
+  --weight-body: 400;
+  --weight-nav: 500;
+  --weight-control: 500;
+  --weight-heading: 600;
+  --tracking-title: -0.02em;
+  --tracking-section: 0.09em;
+  --section-transform: uppercase;
+  --leading-body: 1.55;
+  --leading-compact: 1.4;
 
   /* Space (4pt) */
   --space-3xs: 0.25rem;
@@ -59,85 +113,72 @@
   --space-lg: 2rem;
   --space-xl: 3rem;
 
-  /* Type scale */
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-md: 0.9375rem;
-  --text-lg: 1.375rem;
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 7px;
+  --radius-control: 8px;
+  --radius-tile: 9px;
+  --radius-lg: 10px;
+  --radius-panel: 14px;
+  --radius-pill: 999px;
 
-  /* Motion — Apple critically damped feel */
+  /* Motion */
   --ease-out: cubic-bezier(0.25, 0.1, 0.25, 1);
   --ease-in: cubic-bezier(0.42, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
   --ease-soft: cubic-bezier(0.2, 0, 0, 1);
   --dur-micro: 100ms;
-  --dur-short: 200ms;
-  --dur-enter: 320ms;
-  --stagger: 40ms;
-
-  /* Continuous corner radii */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-
-  --shadow-lift:
-    0 1px 2px oklch(20% 0.02 260 / 0.04), 0 8px 24px oklch(20% 0.02 260 / 0.06);
-  --blur-chrome: blur(20px) saturate(180%);
-
-  /* Button faces — single source for primary/secondary gradients and edge shadows.
-   * A2: primary は ink 面 (領域ごとに 1 つ)。accent は選択・インジケータ・フォーカスに残す。 */
-  --btn-primary-face: linear-gradient(
-    180deg,
-    oklch(30% 0.02 260),
-    var(--color-ink)
-  );
-  --btn-primary-edge:
-    0 2px 6px oklch(20% 0.02 260 / 0.22), inset 0 1px 0 oklch(100% 0 0 / 0.14);
-  --btn-secondary-face: linear-gradient(
-    180deg,
-    oklch(100% 0 0),
-    oklch(97.5% 0.006 255)
-  );
-  --btn-secondary-edge:
-    0 1px 2px oklch(20% 0.02 260 / 0.05), inset 0 1px 0 oklch(100% 0 0 / 0.7);
-
-  /* Legacy aliases */
-  --bg: var(--color-paper);
-  --surface: oklch(100% 0 0);
-  --surface-hover: var(--color-paper-2);
-  --surface-muted: var(--color-paper-3);
-  --border: var(--color-rule);
-  --border-strong: var(--color-rule-strong);
-  --ink: var(--color-ink);
-  --muted: var(--color-ink-2);
-  --accent: var(--color-accent);
-  --accent-hover: var(--color-accent-hover);
-  --accent-soft: var(--color-accent-soft);
-  --success: var(--color-success);
-  --success-soft: var(--color-success-soft);
-  --warn: var(--color-warn);
-  --warn-soft: var(--color-warn-soft);
-  --danger: var(--color-danger);
-  --danger-soft: var(--color-danger-soft);
-  --draft: var(--color-draft);
-  --draft-soft: var(--color-draft-soft);
-  --promoted: oklch(42% 0.04 230);
-  --promoted-soft: oklch(95% 0.015 230);
-  --promoted-border: oklch(78% 0.03 230);
+  --dur-short: 180ms;
+  --dur-enter: 260ms;
   --duration-press: var(--dur-micro);
   --duration-ui: var(--dur-short);
   --duration-enter: var(--dur-enter);
 
-  /* Legacy graphite names → chrome */
-  --color-graphite: oklch(22% 0.02 260);
-  --color-graphite-2: oklch(30% 0.02 260);
-  --color-graphite-ink: var(--color-chrome-ink);
-  --color-graphite-muted: var(--color-chrome-muted);
+  /* Elevation */
+  --shadow-lift:
+    0 1px 3px rgb(15 23 42 / 0.05), 0 4px 12px rgb(15 23 42 / 0.04);
+  --shadow-popover:
+    0 2px 6px rgb(15 23 42 / 0.06), 0 12px 28px rgb(15 23 42 / 0.12);
+  --blur-chrome: blur(16px) saturate(160%);
+
+  /* Shell layout metrics */
+  --sidebar-width: 236px;
+  --header-height: 56px;
+  --toolbar-height: 46px;
+  --inspector-width: 368px;
+}
+
+/* Japanese optical calibration — CJK characters fill more of the em-square,
+ * so step down slightly in size, lighten regular weight, relax line-height,
+ * and avoid cramped negative tracking or over-spaced uppercase overlines. */
+html[lang="ja"] {
+  --font-display:
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Inter",
+    -apple-system, blinkmacsystemfont, system-ui, sans-serif;
+  --font-body:
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Inter",
+    -apple-system, blinkmacsystemfont, system-ui, sans-serif;
+  --text-sm: 11.5px;
+  --text-md: 12.5px;
+  --text-body: 12.5px;
+  --text-label: 12.5px;
+  --text-heading: 16px;
+  --text-title: 16px;
+  --text-lg: 16px;
+  --weight-body: 400;
+  --weight-nav: 400;
+  --weight-control: 500;
+  --weight-heading: 600;
+  --tracking-title: -0.005em;
+  --tracking-section: 0.05em;
+  --section-transform: none;
+  --leading-body: 1.68;
+  --leading-compact: 1.5;
 }
 
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --color-chrome: oklch(100% 0 0);
+    --color-chrome: #ffffff;
     --blur-chrome: none;
   }
 }

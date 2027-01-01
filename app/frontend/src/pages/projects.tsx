@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
+import { useConfirm } from "@/components/dialog";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import "@/styles/projects.css";
@@ -126,6 +127,7 @@ function projectChangeReason(
 // fallow-ignore-next-line complexity
 export function ProjectsPage() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
@@ -273,6 +275,7 @@ export function ProjectsPage() {
   return (
     <WorkbenchShell
       title={l("プロジェクト", "Projects")}
+      count={projects.length}
       current="projects"
       decks={list.data?.decks ?? []}
       projectNavigation={navigation}
@@ -491,15 +494,17 @@ export function ProjectsPage() {
                 onPreview={(skill) => preview.mutate(skill)}
                 onImport={(skill) => importSkill.mutate(skill)}
                 onRemove={(skill) => {
-                  if (
-                    window.confirm(
-                      l(
-                        `${skill} を削除しますか？コミットすると全員のリポジトリから削除されます。`,
-                        `Remove ${skill}? Once committed, this removes the skill for everyone using this repository.`
-                      )
-                    )
-                  )
-                    change.mutate({ action: "remove", skill });
+                  void confirm({
+                    title: l(`${skill} を削除しますか？`, `Remove ${skill}?`),
+                    body: l(
+                      "コミットすると全員のリポジトリから削除されます。",
+                      "Once committed, this removes the skill for everyone using this repository."
+                    ),
+                    confirmLabel: l("削除", "Remove"),
+                    tone: "danger",
+                  }).then((ok) => {
+                    if (ok) change.mutate({ action: "remove", skill });
+                  });
                 }}
               />
               {review ? (

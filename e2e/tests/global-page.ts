@@ -41,7 +41,7 @@ export async function bulkOff(
 }
 
 export async function openRestoreAll(screen: Screen) {
-  await screen.getByRole("banner").getByText("Settings").tap();
+  await screen.getByRole("button", "Maintenance").tap();
   await screen.getByRole("button", "Restore all").tap();
   return screen.getByRole("dialog", "Restore all tracked skills?");
 }

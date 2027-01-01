@@ -1,149 +1,195 @@
+/* Projects screen — v3 unified shell */
 .workbench:has(.projects-navigation-heading) .workbench-stage {
-  padding: 28px;
+  padding: 20px;
 }
+
 .projects-navigation-heading {
-  min-height: 44px;
+  min-height: 28px;
   padding-inline: 8px;
 }
+
 .workbench-stage .workbench-project-row {
-  min-height: 44px;
+  min-height: 36px;
   border-radius: var(--radius-sm);
 }
+
 .projects-checkout {
-  padding: 18px;
-  border: 1px solid var(--color-rule);
-  border-radius: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--color-paper-2);
 }
+
 .projects-checkout h2 {
   font-family: var(--font-mono);
-  font-size: 17px;
-  font-weight: 500;
+  font-size: 14.5px;
+  font-weight: 600;
 }
+
 .projects-checkout p {
-  margin-top: 6px;
+  margin: 4px 0 0;
 }
+
 .projects-commit-note {
-  margin-block: 20px 12px;
-  color: var(--color-ink-2);
-  font-size: var(--text-md);
-  line-height: 1.6;
+  margin-block: 14px 10px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
 }
+
 .projects-force-option {
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
-  min-height: 44px;
-  margin-bottom: 16px;
-  color: var(--color-ink-2);
+  min-height: 32px;
+  margin-bottom: 12px;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
+
 .projects-skill-picker {
-  border-block: 1px solid var(--color-rule);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: clip;
 }
+
 .projects-skill-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px 20px;
-  padding-block: 18px;
-  border-bottom: 1px solid var(--color-rule);
-}
-.projects-skill-toolbar input[type="search"] {
-  height: 44px;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
   background: var(--color-paper-2);
-  border-radius: 8px;
 }
+
+.projects-skill-toolbar input[type="search"] {
+  height: 32px;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+}
+
 .projects-skill-toolbar label {
-  min-height: 44px;
+  min-height: 32px;
 }
+
 .projects-workspace input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-accent);
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
 }
+
 .projects-skill-picker .nordic-project-skill-body {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
+  grid-template-columns: minmax(0, 1fr) var(--inspector-width);
 }
+
 .projects-skill-list {
   min-width: 0;
-  max-height: 65vh;
+  max-height: clamp(200px, calc(100dvh - 300px), 480px);
   overflow: auto;
+  scrollbar-width: thin;
 }
+
 .projects-skill-picker .nordic-table {
-  min-width: 510px;
+  min-width: 480px;
 }
+
 .projects-skill-picker td {
-  height: 78px;
-  padding-block: 12px;
+  height: 58px;
+  padding-block: 10px;
 }
+
 .projects-skill-picker .nordic-project-skill-action {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
   padding: 0;
 }
+
 .projects-skill-picker .refined-detail-panel {
   max-height: none;
   overflow: visible;
-  padding-bottom: 0;
 }
+
 .projects-eyebrow,
 .projects-selection-review h3 {
-  color: var(--color-ink-2);
-  font: 500 11px/1.5 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: var(--tracking-section);
+  text-transform: var(--section-transform);
 }
+
+html[lang="ja"] .projects-eyebrow,
+html[lang="ja"] .projects-selection-review h3 {
+  font-family: var(--font-body);
+}
+
 .projects-skill-picker h2 {
-  margin-block: 16px;
-  font: 500 22px/1.4 var(--font-mono);
+  margin-block: 10px 6px;
+  font-family: var(--font-mono);
+  font-size: var(--text-heading);
+  line-height: 24px;
+  font-weight: 600;
 }
+
 .projects-skill-picker .nordic-skill-full-description {
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
+
 .projects-selection-apply {
   position: sticky;
   bottom: 0;
-  padding-block: 8px 20px;
+  padding-block: 10px 4px;
   background: inherit;
 }
+
 .projects-selection-review ul {
   display: grid;
-  gap: 8px;
-  margin-block: 16px 8px;
+  gap: 6px;
+  margin-block: 10px 8px;
   list-style: none;
   padding: 0;
   font-family: var(--font-mono);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
+
 .projects-selection-apply button {
   width: 100%;
   justify-content: center;
 }
+
 .projects-deck-sync {
-  border-top: 1px solid var(--color-rule);
-  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  padding-top: 18px;
 }
+
 .projects-deck-sync h3 {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   font-weight: 600;
 }
-@media (max-width: 1200px) {
+
+@media (max-width: 1180px) {
   .projects-skill-picker .nordic-project-skill-body {
     grid-template-columns: minmax(0, 1fr);
   }
   .projects-skill-picker .refined-detail-panel {
     border-left: 0;
-    border-top: 1px solid var(--color-rule);
+    border-top: 1px solid var(--border);
   }
 }
-@media (max-width: 600px) {
+
+@media (max-width: 767px) {
   .workbench:has(.projects-navigation-heading) .workbench-stage {
-    padding: 16px;
+    padding: 14px;
   }
   .projects-checkout {
-    padding: 14px;
+    padding: 12px 14px;
   }
 }
