@@ -107,9 +107,15 @@ export type HubAuthMode =
   | "bearer"
   | "local-only";
 
+export type RemoteOverviewDeck = DeckSummary & {
+  revision?: string;
+  skills: string[];
+};
+
 export type RemoteOverviewResponse = {
   hubAuthMode: HubAuthMode;
-  decks: DeckSummary[];
+  decks: RemoteOverviewDeck[];
+  coreSkills: string[];
   mcp: {
     port: number;
     authMode: "static-bearer" | "none (fail-closed)";

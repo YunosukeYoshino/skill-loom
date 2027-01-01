@@ -1,14 +1,16 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type {
+  DeckSummary,
   HubAuthMode,
   NodeRecord,
   NodeReportRequest,
   NodeSyncEvent,
   RegisterNodeRequest,
+  RemoteOverviewDeck,
   RemoteOverviewResponse,
 } from "../shared/remote-types";
-import { UnknownDeckError } from "./domain/decks";
+import { loadDeck, UnknownDeckError } from "./domain/decks";
 import { AlreadyExistsError, NotFoundError, ValueError } from "./domain/errors";
 import {
   assignNodeDeck,
@@ -21,15 +23,18 @@ import {
   unregisterNode,
 } from "./domain/nodes";
 import {
+  buildDeckManifest,
   listAvailableDecks,
   resolveExposedBlob,
 } from "./domain/skill-manifest";
 import { loadMcpRuntimeConfig } from "./mcp/entry";
+import { isLocalHost } from "./requestGuard";
 
 export type NodeRoutesOptions = {
   hubToken?: string;
   allowedTailscaleUser?: string;
   includeCore?: boolean;
+  trustLocalhost?: boolean;
 };
 
 const ACTIVE_BROWSER_MIME_TYPES = new Set([
@@ -109,8 +114,24 @@ function checkBearerToken(
   return undefined;
 }
 
+function isTrustedLocalRequest(
+  c: Context,
+  options?: NodeRoutesOptions
+): boolean {
+  if (!options?.trustLocalhost) return false;
+  try {
+    return isLocalHost(new URL(c.req.url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function createAuthGuard(options?: NodeRoutesOptions): MiddlewareHandler {
   return async (c, next) => {
+    if (isTrustedLocalRequest(c, options)) {
+      await next();
+      return;
+    }
     const tailscaleFailure = checkTailscaleUser(c, options);
     if (tailscaleFailure) return tailscaleFailure;
     const bearerFailure = checkBearerToken(c, options);
@@ -224,13 +245,55 @@ function resolveHubAuthMode(options?: NodeRoutesOptions): HubAuthMode {
   return "local-only";
 }
 
+function loadOverviewDeck(
+  deck: DeckSummary,
+  includeCore?: boolean
+): RemoteOverviewDeck {
+  let skills: string[] = [];
+  try {
+    const [, rawSkills] = loadDeck(
+      deck.name,
+      new Set(),
+      deck.kind === "project"
+    );
+    skills = [...rawSkills];
+  } catch {
+    // Keep empty skills list if deck cannot be read.
+  }
+
+  let revision: string | undefined;
+  try {
+    revision = buildDeckManifest(deck.name, { includeCore }).revision;
+  } catch {
+    // Keep overview resilient when one deck references a missing skill.
+  }
+
+  return {
+    ...deck,
+    skills,
+    ...(revision ? { revision } : {}),
+  };
+}
+
+function loadCoreSkillNames(): string[] {
+  try {
+    const [, coreSkills] = loadDeck("core", new Set(), false);
+    return [...coreSkills];
+  } catch {
+    return [];
+  }
+}
+
 function buildRemoteOverview(
   options?: NodeRoutesOptions
 ): RemoteOverviewResponse {
   const mcpConfig = loadMcpRuntimeConfig();
   return {
     hubAuthMode: resolveHubAuthMode(options),
-    decks: listAvailableDecks(),
+    decks: listAvailableDecks().map((deck) =>
+      loadOverviewDeck(deck, options?.includeCore)
+    ),
+    coreSkills: loadCoreSkillNames(),
     mcp: {
       port: mcpConfig.port,
       authMode: mcpConfig.authMode,

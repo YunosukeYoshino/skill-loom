@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 
-function localHost(host: string): boolean {
+export function isLocalHost(host: string): boolean {
   return (
     host === "localhost" ||
     host === "127.0.0.1" ||
@@ -23,7 +23,7 @@ function allowedTailscaleHost(host: string): boolean {
 }
 
 function allowedHost(host: string): boolean {
-  return localHost(host) || allowedTailscaleHost(host);
+  return isLocalHost(host) || allowedTailscaleHost(host);
 }
 
 function isAllowedTailscaleUpgrade(parsed: URL, url: URL): boolean {

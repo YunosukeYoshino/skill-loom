@@ -31,15 +31,20 @@ const SAMPLE_OVERVIEW: RemoteOverviewResponse = {
       name: "workstation",
       kind: "project",
       description: "Main desktop deck",
-      skillCount: 12,
+      skillCount: 2,
+      revision: "920eea3d12345678",
+      skills: ["alpha", "beta"],
     },
     {
       name: "remote-muse",
       kind: "project",
       description: "Safe remote agent skills",
-      skillCount: 5,
+      skillCount: 2,
+      revision: "aaaabbbbccccdddd",
+      skills: ["alpha", "gamma"],
     },
   ],
+  coreSkills: ["beta", "core-only"],
   mcp: {
     port: 4041,
     authMode: "static-bearer",
@@ -108,27 +113,35 @@ async function renderNodesPage(
   });
   await router.load();
 
-  return renderToStaticMarkup(
-    <QueryClientProvider client={queryClient}>
-      <UiSettingsProvider>
-        <ConfirmProvider>
-          <RouterProvider router={router} />
-        </ConfirmProvider>
-      </UiSettingsProvider>
-    </QueryClientProvider>
-  );
+  try {
+    return renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <UiSettingsProvider>
+          <ConfirmProvider>
+            <RouterProvider router={router} />
+          </ConfirmProvider>
+        </UiSettingsProvider>
+      </QueryClientProvider>
+    );
+  } finally {
+    queryClient.clear();
+  }
 }
 
 describe("nodes-model", () => {
-  test("classifies node states and summarizes KPI counts", () => {
-    expect(nodeSyncState(SAMPLE_NODES[0]!)).toBe("synced");
+  test("classifies node states against desired revision and summarizes KPI counts", () => {
+    expect(nodeSyncState(SAMPLE_NODES[0]!, "920eea3d12345678")).toBe("synced");
+    expect(nodeSyncState(SAMPLE_NODES[0]!, "different-rev")).toBe("pending");
     expect(nodeSyncState(SAMPLE_NODES[1]!)).toBe("drift");
     expect(nodeSyncState(SAMPLE_NODES[2]!)).toBe("pending");
     expect(nodeSyncState({ ...SAMPLE_NODES[0]!, lastError: "HTTP 500" })).toBe(
       "error"
     );
 
-    const summary = summarizeNodes(SAMPLE_NODES);
+    const summary = summarizeNodes(
+      SAMPLE_NODES,
+      new Map([["workstation", "920eea3d12345678"]])
+    );
     expect(summary).toEqual({
       total: 3,
       synced: 1,
@@ -138,9 +151,16 @@ describe("nodes-model", () => {
       remoteCount: 1,
       firstDriftedLabel: "win-work · imozuru",
     });
+
+    const staleSummary = summarizeNodes(
+      SAMPLE_NODES,
+      new Map([["workstation", "newer-revision"]])
+    );
+    expect(staleSummary.synced).toBe(0);
+    expect(staleSummary.pending).toBe(2);
   });
 
-  test("builds POSIX-quoted CLI, MCP launch commands, and client snippets", () => {
+  test("builds POSIX-quoted CLI, MCP launch commands, deduplicated skill counts, and client snippets", () => {
     expect(shellQuote("a'b$(whoami)")).toBe("'a'\\''b$(whoami)'");
     expect(buildConnectWatchCommand("https://hub.ts.net/", "mbp-main")).toBe(
       "./skill-loom connect watch --hub 'https://hub.ts.net' --node 'mbp-main'"
@@ -150,19 +170,34 @@ describe("nodes-model", () => {
     ).toBe(
       "./skill-loom connect sync --hub 'https://hub.ts.net' --node 'win-work' --force"
     );
-    expect(buildMcpLaunchCommand(["remote-muse", "core"], 4041)).toBe(
-      "MY_SKILLS_MCP_DECKS='core,remote-muse' ./skill-loom mcp --port 4041"
+    expect(buildMcpLaunchCommand(["remote-muse", "core"], 5055)).toBe(
+      "MY_SKILLS_MCP_DECKS='core,remote-muse' MY_SKILLS_MCP_PORT=5055 ./skill-loom mcp"
     );
     expect(buildMcpLaunchCommand(["$(id)"], 4041)).toBe(
-      "MY_SKILLS_MCP_DECKS='$(id)' ./skill-loom mcp --port 4041"
+      "MY_SKILLS_MCP_DECKS='$(id)' MY_SKILLS_MCP_PORT=4041 ./skill-loom mcp"
     );
     expect(buildMcpLaunchCommand([], 4041)).toBe(
-      "MY_SKILLS_MCP_DECKS='' ./skill-loom mcp --port 4041"
+      "MY_SKILLS_MCP_DECKS='' MY_SKILLS_MCP_PORT=4041 ./skill-loom mcp"
     );
 
     expect(
-      countExposedSkills(SAMPLE_OVERVIEW.decks, new Set(["remote-muse"]))
-    ).toBe(5);
+      countExposedSkills(
+        SAMPLE_OVERVIEW.decks,
+        new Set(["workstation", "remote-muse"])
+      )
+    ).toBe(3);
+    expect(
+      countExposedSkills(SAMPLE_OVERVIEW.decks, new Set(["remote-muse"]), {
+        includeCore: true,
+        coreSkills: SAMPLE_OVERVIEW.coreSkills,
+      })
+    ).toBe(4);
+    expect(
+      countExposedSkills(SAMPLE_OVERVIEW.decks, new Set(), {
+        includeCore: true,
+        coreSkills: SAMPLE_OVERVIEW.coreSkills,
+      })
+    ).toBe(0);
     expect(hubAuthLabel("tailscale-and-bearer")).toBe("Tailscale ID + Bearer");
 
     expect(buildClientSnippet("grok", "https://mcp.example.com")).toContain(

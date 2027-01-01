@@ -37,9 +37,15 @@ export function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function NodeStatusPill({ node }: { node: NodeRecord }) {
+export function NodeStatusPill({
+  node,
+  desiredRevision,
+}: {
+  node: NodeRecord;
+  desiredRevision?: string;
+}) {
   const t = useT();
-  const state = nodeSyncState(node);
+  const state = nodeSyncState(node, desiredRevision);
 
   if (state === "error") {
     return (

@@ -1,8 +1,8 @@
 import type {
-  DeckSummary,
   HubAuthMode,
   NodeKind,
   NodeRecord,
+  RemoteOverviewDeck,
 } from "@shared/remote-types";
 
 export type NodeSyncState = "synced" | "drift" | "error" | "pending";
@@ -25,14 +25,33 @@ export type NodesKpiSummary = {
   firstDriftedLabel: string | null;
 };
 
-export function nodeSyncState(node: NodeRecord): NodeSyncState {
+export function nodeSyncState(
+  node: NodeRecord,
+  desiredRevision?: string
+): NodeSyncState {
   if (node.lastError) return "error";
   if (node.driftSkills.length > 0) return "drift";
-  if (node.observedRevision) return "synced";
-  return "pending";
+  if (!node.observedRevision) return "pending";
+  if (desiredRevision && node.observedRevision !== desiredRevision) {
+    return "pending";
+  }
+  return "synced";
 }
 
-export function summarizeNodes(nodes: readonly NodeRecord[]): NodesKpiSummary {
+export function deckRevisionMap(
+  decks: readonly RemoteOverviewDeck[]
+): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  for (const deck of decks) {
+    if (deck.revision) map.set(deck.name, deck.revision);
+  }
+  return map;
+}
+
+export function summarizeNodes(
+  nodes: readonly NodeRecord[],
+  desiredRevisions?: ReadonlyMap<string, string>
+): NodesKpiSummary {
   let synced = 0;
   let drifted = 0;
   let pending = 0;
@@ -44,7 +63,7 @@ export function summarizeNodes(nodes: readonly NodeRecord[]): NodesKpiSummary {
     if (node.kind === "local-machine") localCount += 1;
     else remoteCount += 1;
 
-    const state = nodeSyncState(node);
+    const state = nodeSyncState(node, desiredRevisions?.get(node.deck));
     if (state === "synced") synced += 1;
     else if (state === "drift") {
       drifted += 1;
@@ -86,14 +105,21 @@ export function hubAuthLabel(mode: HubAuthMode): string {
 }
 
 export function countExposedSkills(
-  decks: readonly DeckSummary[],
-  selectedDecks: ReadonlySet<string>
+  decks: readonly RemoteOverviewDeck[],
+  selectedDecks: ReadonlySet<string>,
+  options?: { includeCore?: boolean; coreSkills?: readonly string[] }
 ): number {
-  let total = 0;
+  const unique = new Set<string>();
+  let matchedDecks = 0;
   for (const deck of decks) {
-    if (selectedDecks.has(deck.name)) total += deck.skillCount;
+    if (!selectedDecks.has(deck.name)) continue;
+    matchedDecks += 1;
+    for (const skill of deck.skills) unique.add(skill);
   }
-  return total;
+  if (matchedDecks > 0 && options?.includeCore && options.coreSkills) {
+    for (const skill of options.coreSkills) unique.add(skill);
+  }
+  return unique.size;
 }
 
 export function shellQuote(value: string): string {
@@ -123,7 +149,7 @@ export function buildMcpLaunchCommand(
   port: number
 ): string {
   const deckCsv = [...selectedDecks].sort().join(",");
-  return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} ./skill-loom mcp --port ${port}`;
+  return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} MY_SKILLS_MCP_PORT=${port} ./skill-loom mcp`;
 }
 
 export function buildClientSnippet(

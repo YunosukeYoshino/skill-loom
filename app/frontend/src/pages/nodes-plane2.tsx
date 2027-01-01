@@ -29,7 +29,10 @@ export function Plane2RemoteMcpPanel({
   const decks = overview?.decks ?? [];
   const selectedList = selectedOverride ?? overview?.mcp.allowedDecks ?? [];
   const selectedSet = new Set(selectedList);
-  const exposedSkills = countExposedSkills(decks, selectedSet);
+  const exposedSkills = countExposedSkills(decks, selectedSet, {
+    includeCore: overview?.mcp.includeCore,
+    coreSkills: overview?.coreSkills,
+  });
   const mcpPort = overview?.mcp.port ?? 4041;
   const mcpEndpoint =
     overview?.mcp.publicResourceUrl ?? "https://mcp.example.com/mcp";

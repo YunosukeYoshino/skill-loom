@@ -10,6 +10,7 @@ import type {
 import {
   buildConnectSyncCommand,
   buildConnectWatchCommand,
+  deckRevisionMap,
   hubAuthLabel,
   NODE_KINDS,
   shortRevision,
@@ -24,7 +25,11 @@ function NodeRegisterForm({
 }: {
   decks: readonly DeckSummary[];
   busy: boolean;
-  onSubmit: (input: { name: string; kind: NodeKind; deck: string }) => void;
+  onSubmit: (input: {
+    name: string;
+    kind: NodeKind;
+    deck: string;
+  }) => Promise<unknown>;
 }) {
   const t = useT();
   const nameId = useId();
@@ -35,11 +40,15 @@ function NodeRegisterForm({
   const [deck, setDeck] = useState(decks[0]?.name ?? "");
   const effectiveDeck = deck || decks[0]?.name || "";
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim() || !effectiveDeck) return;
-    onSubmit({ name: name.trim(), kind, deck: effectiveDeck });
-    setName("");
+    try {
+      await onSubmit({ name: name.trim(), kind, deck: effectiveDeck });
+      setName("");
+    } catch {
+      // Keep user inputs intact so failed registration can be corrected and retried.
+    }
   };
 
   return (
@@ -99,11 +108,13 @@ function NodeRegisterForm({
 
 function NodeInspector({
   node,
+  desiredRevision,
   hubOrigin,
   busy,
   onUnregister,
 }: {
   node: NodeRecord;
+  desiredRevision?: string;
   hubOrigin: string;
   busy: boolean;
   onUnregister: (node: NodeRecord) => void;
@@ -125,7 +136,7 @@ function NodeInspector({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <NodeStatusPill node={node} />
+          <NodeStatusPill node={node} desiredRevision={desiredRevision} />
           <Button
             type="button"
             variant="danger"
@@ -198,6 +209,7 @@ function NodeDeckSelect({
 function NodesTable({
   nodes,
   decks,
+  desiredRevisions,
   selectedId,
   busy,
   onSelect,
@@ -205,6 +217,7 @@ function NodesTable({
 }: {
   nodes: readonly NodeRecord[];
   decks: readonly DeckSummary[];
+  desiredRevisions: ReadonlyMap<string, string>;
   selectedId: string;
   busy: boolean;
   onSelect: (id: string) => void;
@@ -295,7 +308,10 @@ function NodesTable({
                   {shortRevision(node.observedRevision)}
                 </td>
                 <td className="nodes-cell" data-label={t("nodes.table.status")}>
-                  <NodeStatusPill node={node} />
+                  <NodeStatusPill
+                    node={node}
+                    desiredRevision={desiredRevisions.get(node.deck)}
+                  />
                 </td>
               </tr>
             );
@@ -309,12 +325,14 @@ function NodesTable({
 function Plane1KpiGrid({
   nodes,
   overview,
+  desiredRevisions,
 }: {
   nodes: readonly NodeRecord[];
   overview: RemoteOverviewResponse | undefined;
+  desiredRevisions: ReadonlyMap<string, string>;
 }) {
   const t = useT();
-  const summary = summarizeNodes(nodes);
+  const summary = summarizeNodes(nodes, desiredRevisions);
 
   return (
     <div className="nodes-kpi-grid">
@@ -401,17 +419,26 @@ export function Plane1NodesPanel({
   busy: boolean;
   selectedId: string;
   onSelect: (id: string) => void;
-  onRegister: (input: { name: string; kind: NodeKind; deck: string }) => void;
+  onRegister: (input: {
+    name: string;
+    kind: NodeKind;
+    deck: string;
+  }) => Promise<unknown>;
   onAssignDeck: (nodeId: string, deck: string) => void;
   onUnregister: (node: NodeRecord) => void;
 }) {
   const [showRegister, setShowRegister] = useState(false);
   const decks = overview?.decks ?? [];
+  const desiredRevisions = deckRevisionMap(decks);
   const activeNode = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
 
   return (
     <div className="nodes-panel-body">
-      <Plane1KpiGrid nodes={nodes} overview={overview} />
+      <Plane1KpiGrid
+        nodes={nodes}
+        overview={overview}
+        desiredRevisions={desiredRevisions}
+      />
 
       <section className="nodes-card">
         <Plane1CardHeader
@@ -423,8 +450,8 @@ export function Plane1NodesPanel({
           <NodeRegisterForm
             decks={decks}
             busy={busy}
-            onSubmit={(input) => {
-              onRegister(input);
+            onSubmit={async (input) => {
+              await onRegister(input);
               setShowRegister(false);
             }}
           />
@@ -433,6 +460,7 @@ export function Plane1NodesPanel({
         <NodesTable
           nodes={nodes}
           decks={decks}
+          desiredRevisions={desiredRevisions}
           selectedId={activeNode?.id ?? ""}
           busy={busy}
           onSelect={onSelect}
@@ -442,6 +470,7 @@ export function Plane1NodesPanel({
         {activeNode ? (
           <NodeInspector
             node={activeNode}
+            desiredRevision={desiredRevisions.get(activeNode.deck)}
             hubOrigin={hubOrigin}
             busy={busy}
             onUnregister={onUnregister}

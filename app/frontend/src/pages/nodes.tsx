@@ -195,10 +195,16 @@ export function NodesPage() {
   const [selectedNodeId, setSelectedNodeId] = useState("");
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
-  const nodesQuery = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const isBrowser = typeof window !== "undefined";
+  const nodesQuery = useQuery({
+    queryKey: ["nodes"],
+    queryFn: api.nodes,
+    refetchInterval: isBrowser ? 5_000 : false,
+  });
   const overviewQuery = useQuery({
     queryKey: ["remote-overview"],
     queryFn: api.remoteOverview,
+    refetchInterval: isBrowser ? 15_000 : false,
   });
   const mutations = useNodesMutations(
     selectedNodeId,
@@ -254,7 +260,7 @@ export function NodesPage() {
             busy={mutations.busy}
             selectedId={selectedNodeId}
             onSelect={setSelectedNodeId}
-            onRegister={(input) => mutations.register.mutate(input)}
+            onRegister={(input) => mutations.register.mutateAsync(input)}
             onAssignDeck={(nodeId, deck) =>
               mutations.assignDeck.mutate({ nodeId, deck })
             }

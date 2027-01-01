@@ -464,7 +464,7 @@ app.use("/api/*", localRequestGuard);
 app.route("/api/skill", createSkillRoutes());
 app.route("/api/projects", createProjectRoutes());
 app.route("/api/hermes", createHermesRoutes());
-app.route("/api", createNodeRoutes());
+app.route("/api", createNodeRoutes({ trustLocalhost: true }));
 
 // ---- 移植済みルート ----
 

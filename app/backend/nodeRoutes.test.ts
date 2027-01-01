@@ -395,9 +395,45 @@ describe("nodeRoutes", () => {
         "server-bot",
         "workstation",
       ]);
+      expect(body.decks.find((d) => d.name === "workstation")?.skills).toEqual([
+        "alpha",
+      ]);
+      expect(
+        body.decks.find((d) => d.name === "workstation")?.revision
+      ).toBeTruthy();
+      expect(body.coreSkills).toEqual([]);
       expect(body.mcp.allowedDecks).toEqual(["workstation"]);
       expect(body.mcp.authMode).toBe("static-bearer");
       expect(body.mcp.publicResourceUrl).toBe("https://mcp.example.com/mcp");
+
+      const localTrustApp = createNodeRoutes({
+        hubToken: "hub-top-secret-value",
+        allowedTailscaleUser: "alice@example.com",
+        trustLocalhost: true,
+      });
+      const localNodesRes = await localTrustApp.request(
+        "http://localhost:8765/nodes"
+      );
+      expect(localNodesRes.status).toBe(200);
+      const localOverviewRes = await localTrustApp.request(
+        "http://127.0.0.1:8765/remote-overview"
+      );
+      expect(localOverviewRes.status).toBe(200);
+
+      const tailnetUnauthRes = await localTrustApp.request(
+        "https://hub.tailnet.ts.net/remote-overview"
+      );
+      expect(tailnetUnauthRes.status).toBe(403);
+      const tailnetAuthedRes = await localTrustApp.request(
+        "https://hub.tailnet.ts.net/remote-overview",
+        {
+          headers: {
+            "Tailscale-User-Login": "alice@example.com",
+            Authorization: "Bearer hub-top-secret-value",
+          },
+        }
+      );
+      expect(tailnetAuthedRes.status).toBe(200);
 
       const tsOnlyApp = createNodeRoutes({
         allowedTailscaleUser: "alice@example.com",
