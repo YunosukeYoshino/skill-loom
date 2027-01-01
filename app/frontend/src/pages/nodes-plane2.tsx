@@ -36,7 +36,11 @@ export function Plane2RemoteMcpPanel({
   const mcpPort = overview?.mcp.port ?? 4041;
   const mcpEndpoint =
     overview?.mcp.publicResourceUrl ?? "https://mcp.example.com/mcp";
-  const launchCmd = buildMcpLaunchCommand(selectedList, mcpPort);
+  const launchCmd = buildMcpLaunchCommand(
+    selectedList,
+    mcpPort,
+    overview?.mcp.includeCore ?? false
+  );
   const snippet = buildClientSnippet(activeClient, mcpEndpoint);
 
   const toggleDeck = (name: string) => {

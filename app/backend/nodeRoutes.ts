@@ -119,6 +119,13 @@ function isTrustedLocalRequest(
   options?: NodeRoutesOptions
 ): boolean {
   if (!options?.trustLocalhost) return false;
+  if (
+    c.req.header("x-forwarded-for") ||
+    c.req.header("forwarded") ||
+    c.req.header("tailscale-user-login")
+  ) {
+    return false;
+  }
   try {
     return isLocalHost(new URL(c.req.url).hostname.toLowerCase());
   } catch {

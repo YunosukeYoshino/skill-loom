@@ -170,14 +170,14 @@ describe("nodes-model", () => {
     ).toBe(
       "./skill-loom connect sync --hub 'https://hub.ts.net' --node 'win-work' --force"
     );
-    expect(buildMcpLaunchCommand(["remote-muse", "core"], 5055)).toBe(
-      "MY_SKILLS_MCP_DECKS='core,remote-muse' MY_SKILLS_MCP_PORT=5055 ./skill-loom mcp"
+    expect(buildMcpLaunchCommand(["remote-muse", "core"], 5055, true)).toBe(
+      "MY_SKILLS_MCP_DECKS='core,remote-muse' MY_SKILLS_MCP_PORT=5055 MY_SKILLS_MCP_INCLUDE_CORE=1 ./skill-loom mcp"
     );
     expect(buildMcpLaunchCommand(["$(id)"], 4041)).toBe(
-      "MY_SKILLS_MCP_DECKS='$(id)' MY_SKILLS_MCP_PORT=4041 ./skill-loom mcp"
+      "MY_SKILLS_MCP_DECKS='$(id)' MY_SKILLS_MCP_PORT=4041 MY_SKILLS_MCP_INCLUDE_CORE=0 ./skill-loom mcp"
     );
     expect(buildMcpLaunchCommand([], 4041)).toBe(
-      "MY_SKILLS_MCP_DECKS='' MY_SKILLS_MCP_PORT=4041 ./skill-loom mcp"
+      "MY_SKILLS_MCP_DECKS='' MY_SKILLS_MCP_PORT=4041 MY_SKILLS_MCP_INCLUDE_CORE=0 ./skill-loom mcp"
     );
 
     expect(

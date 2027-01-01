@@ -420,6 +420,12 @@ describe("nodeRoutes", () => {
       );
       expect(localOverviewRes.status).toBe(200);
 
+      const forwardedLocalRes = await localTrustApp.request(
+        "http://localhost:8765/remote-overview",
+        { headers: { "X-Forwarded-For": "203.0.113.10" } }
+      );
+      expect(forwardedLocalRes.status).toBe(403);
+
       const tailnetUnauthRes = await localTrustApp.request(
         "https://hub.tailnet.ts.net/remote-overview"
       );

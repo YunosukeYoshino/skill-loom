@@ -146,10 +146,11 @@ export function buildConnectSyncCommand(
 
 export function buildMcpLaunchCommand(
   selectedDecks: readonly string[],
-  port: number
+  port: number,
+  includeCore = false
 ): string {
   const deckCsv = [...selectedDecks].sort().join(",");
-  return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} MY_SKILLS_MCP_PORT=${port} ./skill-loom mcp`;
+  return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} MY_SKILLS_MCP_PORT=${port} MY_SKILLS_MCP_INCLUDE_CORE=${includeCore ? 1 : 0} ./skill-loom mcp`;
 }
 
 export function buildClientSnippet(

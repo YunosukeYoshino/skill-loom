@@ -109,7 +109,11 @@ import {
 import { fetchOgp } from "./ogp";
 import { searchSkillsSh } from "./skillssh";
 import { createSkillRoutes } from "./skillRoutes";
-import { localRequestGuard, requestOriginError } from "./requestGuard";
+import {
+  isLocalHost,
+  localRequestGuard,
+  requestOriginError,
+} from "./requestGuard";
 import { recoverSkillApplications } from "./domain/skill-apply";
 import { shutdownAllSkillCodexSessions } from "./infrastructure/skill-codex";
 import {
@@ -464,7 +468,7 @@ app.use("/api/*", localRequestGuard);
 app.route("/api/skill", createSkillRoutes());
 app.route("/api/projects", createProjectRoutes());
 app.route("/api/hermes", createHermesRoutes());
-app.route("/api", createNodeRoutes({ trustLocalhost: true }));
+app.route("/api", createNodeRoutes({ trustLocalhost: isLocalHost(args.host) }));
 
 // ---- 移植済みルート ----
 

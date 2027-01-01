@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui";
 import { useT } from "@/settings/react";
 import type {
@@ -377,9 +377,11 @@ function Plane1KpiGrid({
 
 function Plane1CardHeader({
   showRegister,
+  busy,
   onToggleRegister,
 }: {
   showRegister: boolean;
+  busy: boolean;
   onToggleRegister: () => void;
 }) {
   const t = useT();
@@ -394,7 +396,12 @@ function Plane1CardHeader({
           <span className="nodes-pill-dot" aria-hidden="true" />
           {t("nodes.plane1.sseLive")}
         </span>
-        <Button type="button" variant="secondary" onClick={onToggleRegister}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={onToggleRegister}
+        >
           {showRegister ? t("common.cancel") : t("nodes.form.open")}
         </Button>
       </div>
@@ -428,9 +435,15 @@ export function Plane1NodesPanel({
   onUnregister: (node: NodeRecord) => void;
 }) {
   const [showRegister, setShowRegister] = useState(false);
+  const formSessionRef = useRef(0);
   const decks = overview?.decks ?? [];
   const desiredRevisions = deckRevisionMap(decks);
   const activeNode = nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null;
+
+  const toggleRegister = () => {
+    formSessionRef.current += 1;
+    setShowRegister((prev) => !prev);
+  };
 
   return (
     <div className="nodes-panel-body">
@@ -443,7 +456,8 @@ export function Plane1NodesPanel({
       <section className="nodes-card">
         <Plane1CardHeader
           showRegister={showRegister}
-          onToggleRegister={() => setShowRegister((prev) => !prev)}
+          busy={busy}
+          onToggleRegister={toggleRegister}
         />
 
         {showRegister ? (
@@ -451,8 +465,9 @@ export function Plane1NodesPanel({
             decks={decks}
             busy={busy}
             onSubmit={async (input) => {
+              const session = formSessionRef.current;
               await onRegister(input);
-              setShowRegister(false);
+              if (formSessionRef.current === session) setShowRegister(false);
             }}
           />
         ) : null}
