@@ -19,6 +19,7 @@ import { workbenchMetadata } from "./workbench";
 import { createProjectRoutes } from "./projectRoutes";
 import { createHermesRoutes } from "./hermesRoutes";
 import { createNodeRoutes } from "./nodeRoutes";
+import { publishNodeEvent } from "./domain/nodes";
 import { isFrontendBuildFresh } from "./frontendBuild";
 import { inspectDeployments } from "./inspectDeployments";
 import { APPLY_BUSY_MESSAGE, releaseApply, tryAcquireApply } from "./applyLock";
@@ -1458,6 +1459,11 @@ app.post("/api/project-decks/:deckName/:action", async (c) => {
         projectDeckPayload(loadLock(), deckName)
       );
     }
+    publishNodeEvent({
+      type: "deck-updated",
+      deck: deckName,
+      timestamp: new Date().toISOString(),
+    });
     return jsonResponse(
       projectDeckPayload(
         loadLock(),

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { parseConnectArgs, runConnectRegister } from "./connectCli";
+import {
+  formatWatchEventText,
+  parseConnectArgs,
+  runConnectRegister,
+  runConnectWatch,
+} from "./connectCli";
 
 describe("connectCli", () => {
   it("validates --kind against allowed node kinds", () => {
@@ -227,5 +232,88 @@ describe("connectCli", () => {
         expect(parsed.error).toContain(`Missing value for ${testCase.flag}`);
       }
     }
+  });
+
+  it("parses connect watch arguments and validates --interval bounds", () => {
+    const defaultParsed = parseConnectArgs(
+      ["watch", "--hub", "https://hub.example.ts.net", "--node", "front-pc"],
+      "/tmp/skills",
+      {}
+    );
+    expect(defaultParsed.ok).toBe(true);
+    if (defaultParsed.ok) {
+      expect(defaultParsed.value.action).toBe("watch");
+      expect(defaultParsed.value.intervalSeconds).toBe(300);
+    }
+
+    const disabledInterval = parseConnectArgs(
+      [
+        "watch",
+        "--hub",
+        "https://hub.example.ts.net",
+        "--node",
+        "front-pc",
+        "--interval",
+        "0",
+      ],
+      "/tmp/skills",
+      {}
+    );
+    expect(disabledInterval.ok).toBe(true);
+    if (disabledInterval.ok) {
+      expect(disabledInterval.value.intervalSeconds).toBe(0);
+    }
+
+    for (const badInterval of ["abc", "4", "86401", "-10"]) {
+      const parsed = parseConnectArgs(
+        [
+          "watch",
+          "--hub",
+          "https://hub.example.ts.net",
+          "--node",
+          "front-pc",
+          "--interval",
+          badInterval,
+        ],
+        "/tmp/skills",
+        {}
+      );
+      expect(parsed.ok).toBe(false);
+    }
+  });
+
+  it("requires --node for connect watch and formats watch events", async () => {
+    const parsed = parseConnectArgs(
+      ["watch", "--hub", "https://hub.example.ts.net"],
+      "/tmp/skills",
+      {}
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const missingNode = await runConnectWatch(parsed.value);
+    expect(missingNode.ok).toBe(false);
+    if (!missingNode.ok) {
+      expect(missingNode.error).toContain("--node");
+    }
+
+    expect(
+      formatWatchEventText({
+        type: "connected",
+        nodeId: "front-pc",
+        attempt: 1,
+        timestamp: "2026-01-01T00:00:00Z",
+      })
+    ).toContain("connected node=front-pc");
+
+    expect(
+      formatWatchEventText({
+        type: "sync-error",
+        nodeId: "front-pc",
+        trigger: "sse",
+        error: "boom",
+        timestamp: "2026-01-01T00:00:00Z",
+      })
+    ).toContain("sync-error (sse)");
   });
 });
