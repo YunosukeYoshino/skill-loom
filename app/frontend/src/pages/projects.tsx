@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
 import { useConfirm } from "@/components/dialog";
@@ -128,6 +133,41 @@ function projectChangeReason(
   return t(projectReasonKeys[reason as keyof typeof projectReasonKeys]);
 }
 
+export function resolveSelectedProject({
+  selected,
+  adding,
+  projects,
+  isFetching,
+}: {
+  selected: string;
+  adding: boolean;
+  projects: Project[];
+  isFetching: boolean;
+}): string {
+  const first = !adding && projects.length > 0 ? projects[0]!.name : "";
+  if (!selected) return first;
+  if (projects.some((p) => p.name === selected) || isFetching) return selected;
+  return first;
+}
+
+export async function applyProjectRegistration(
+  qc: QueryClient,
+  project: Project
+): Promise<void> {
+  await qc.cancelQueries({ queryKey: ["projects"] });
+  qc.setQueryData<ProjectList>(["projects"], (current) => {
+    const existing = current?.projects ?? [];
+    const next = [
+      ...existing.filter((item) => item.name !== project.name),
+      project,
+    ].sort((a, b) => a.name.localeCompare(b.name));
+    return current
+      ? { ...current, projects: next }
+      : { projects: next, inventory: [], decks: [] };
+  });
+  await qc.invalidateQueries({ queryKey: ["projects"] });
+}
+
 // fallow-ignore-next-line complexity
 export function ProjectsPage() {
   const t = useT();
@@ -146,17 +186,17 @@ export function ProjectsPage() {
   const [imported, setImported] = useState("");
   const list = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const projects = list.data?.projects ?? [];
-  const validSelected =
-    selected && projects.some((p) => p.name === selected) ? selected : "";
+  const activeProject = resolveSelectedProject({
+    selected,
+    adding,
+    projects,
+    isFetching: list.isFetching,
+  });
   useEffect(() => {
-    if (!validSelected && !adding && projects.length > 0) {
-      setSelected(projects[0]!.name);
-    } else if (selected && !validSelected && !list.isFetching) {
-      setSelected("");
+    if (activeProject !== selected) {
+      setSelected(activeProject);
     }
-  }, [selected, validSelected, adding, projects, list.isFetching]);
-  const activeProject =
-    validSelected || (!adding && projects.length > 0 ? projects[0]!.name : "");
+  }, [activeProject, selected]);
   const status = useQuery({
     queryKey: ["project", activeProject],
     queryFn: () => api.project(activeProject),
@@ -164,21 +204,13 @@ export function ProjectsPage() {
   });
   const registration = useMutation({
     mutationFn: () => api.registerProject(name, path, deck || undefined),
-    onSuccess: (p) => {
-      qc.setQueryData<ProjectList>(["projects"], (current) => {
-        if (!current) return current;
-        const next = [
-          ...current.projects.filter((item) => item.name !== p.name),
-          p,
-        ].sort((a, b) => a.name.localeCompare(b.name));
-        return { ...current, projects: next };
-      });
+    onSuccess: async (p) => {
       selectProject(p.name);
       setName("");
       setPath("");
       setManualPath(false);
       setAdding(false);
-      qc.invalidateQueries({ queryKey: ["projects"] });
+      await applyProjectRegistration(qc, p);
     },
   });
   const folderPicker = useMutation({
@@ -248,7 +280,8 @@ export function ProjectsPage() {
       await api.unregisterProject(target);
       return target;
     },
-    onSuccess: (removed) => {
+    onSuccess: async (removed) => {
+      await qc.cancelQueries({ queryKey: ["projects"] });
       qc.setQueryData<ProjectList>(["projects"], (current) =>
         current
           ? {
@@ -259,7 +292,7 @@ export function ProjectsPage() {
       );
       qc.removeQueries({ queryKey: ["project", removed] });
       selectProject("");
-      qc.invalidateQueries({ queryKey: ["projects"] });
+      await qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
   const importSkill = useMutation({
