@@ -89,7 +89,7 @@ html[lang="ja"] .catalog-inspector h3 {
 .catalog-toolbar-secondary {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -98,14 +98,39 @@ html[lang="ja"] .catalog-inspector h3 {
 }
 
 .catalog-toolbar-secondary summary {
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
   font-size: var(--text-sm);
   font-weight: var(--weight-nav);
   white-space: nowrap;
+  list-style: none;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out);
 }
 
+.catalog-toolbar-secondary summary::-webkit-details-marker {
+  display: none;
+}
+
+.catalog-toolbar-secondary summary::after {
+  content: "▾";
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 1px;
+}
+
+.catalog-toolbar-secondary details[open] summary,
 .catalog-toolbar-secondary summary:hover {
-  color: var(--ink);
+  background: var(--color-paper-2);
+  border-color: var(--border-strong);
 }
 
 .catalog-tool-panel {
@@ -142,15 +167,32 @@ html[lang="ja"] .catalog-inspector h3 {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   font-size: var(--text-sm);
-  color: var(--muted);
+  font-weight: var(--weight-nav);
+  color: var(--ink);
   text-transform: capitalize;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out);
+}
+
+.catalog-filter::after {
+  content: "▾";
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 1px;
 }
 
 .catalog-filter:hover {
-  color: var(--ink);
+  background: var(--color-paper-2);
+  border-color: var(--border-strong);
 }
 
 .catalog-filter select {

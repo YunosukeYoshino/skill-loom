@@ -25,12 +25,22 @@
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--color-paper-2);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.drafts-review-toolbar[data-has-selection="true"] {
+  background: var(--selected);
 }
 
 .drafts-review-toolbar > span {
-  color: var(--color-accent-strong);
+  color: var(--muted);
   font: 500 11.5px var(--font-mono);
   margin-right: 4px;
+}
+
+.drafts-review-toolbar[data-has-selection="true"] > span {
+  color: var(--color-accent-strong);
+  font-weight: 600;
 }
 
 .drafts-review-actions {
@@ -38,6 +48,11 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
+  transition: opacity var(--dur-micro) var(--ease-out);
+}
+
+.drafts-review-toolbar:not([data-has-selection="true"]) .drafts-review-actions {
+  opacity: 0.55;
 }
 
 .drafts-review-body {

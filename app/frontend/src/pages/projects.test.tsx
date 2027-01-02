@@ -85,9 +85,10 @@ test("Projects starts with folder selection and keeps manual path entry availabl
     ]);
     expect(registered).toContain('title="/repos/studio"');
     expect(registered).toContain(">studio</span>");
+    expect(registered).toContain('aria-current="true"');
     expect(registered).toContain('aria-label="Add a project"');
-    expect(registered).toContain("Select a project");
-    expect(registered).not.toContain("Search project skills");
+    expect(registered).toContain("Register project");
+    expect(registered).not.toContain("Select a project");
     expect(registered).not.toContain("No projects registered.");
   } finally {
     if (storage) Object.defineProperty(globalThis, "localStorage", storage);

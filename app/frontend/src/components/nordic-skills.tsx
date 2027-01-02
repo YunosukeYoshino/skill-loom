@@ -482,6 +482,7 @@ export function NordicSkills({
               onReset={() => setChanges({})}
               l={l}
             />
+            <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
           </div>
           <SkillInspectorAside
             selected={activeSelected}
@@ -501,7 +502,6 @@ export function NordicSkills({
         onClose={() => setMobileSheetOpen(false)}
         l={l}
       />
-      <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
     </>
   );
 }

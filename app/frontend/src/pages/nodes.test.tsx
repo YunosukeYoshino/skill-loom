@@ -226,6 +226,11 @@ describe("NodesPage", () => {
       expect(emptyHtml).toContain('aria-selected="true"');
       expect(emptyHtml).toContain("drafts/*");
       expect(emptyHtml).toContain("Always Blocked");
+      expect(emptyHtml).toContain("Client Connection Snippets");
+      expect(emptyHtml.indexOf("Client Connection Snippets")).toBeLessThan(
+        emptyHtml.indexOf("Deck Allowlist")
+      );
+      expect(emptyHtml).toContain("nodes-client-tab");
 
       const populatedHtml = await renderNodesPage(SAMPLE_NODES);
       expect(populatedHtml).toContain("MacBook Pro");
