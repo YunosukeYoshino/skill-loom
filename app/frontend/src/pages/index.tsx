@@ -50,6 +50,9 @@ import {
 import {
   externalGlobalSelection,
   externalSourceActivity,
+  invalidateExternalSourceRelated,
+  isExternalSourceDetail,
+  syncExternalUpdateResult,
   updateExternalGlobal,
   updatedSourcesFromError,
   writeSourcesList,
@@ -2336,6 +2339,7 @@ export function ExternalSourcesPage() {
     onSuccess: async (data) => {
       await writeSourcesList(qc, data);
       if (data.checkAll?.status === "running") return;
+      void qc.invalidateQueries({ queryKey: ["external-source"] });
       const at = data.checkAll?.lastFinishedAt ?? Date.now();
       recordedCompletionId.current = data.checkAll?.completionId ?? null;
       setSyncs((previous) =>
@@ -2355,20 +2359,18 @@ export function ExternalSourcesPage() {
     )
       return;
     recordedCompletionId.current = completionId;
+    void qc.invalidateQueries({ queryKey: ["external-source"] });
     setSyncs((previous) =>
       [...externalSyncEntries(data, t, lastFinishedAt), ...previous].slice(
         0,
         12
       )
     );
-  }, [q.data, t]);
+  }, [q.data, qc, t]);
   const updateAll = useMutation({
     mutationFn: (source?: string) => api.updateAll(source),
     onSuccess: async (data, source) => {
-      if ("sources" in data) await writeSourcesList(qc, data);
-      else void qc.invalidateQueries({ queryKey: ["external-sources"] });
-      void qc.invalidateQueries({ queryKey: ["workbench"] });
-      void qc.invalidateQueries({ queryKey: ["source-pins"] });
+      await syncExternalUpdateResult(qc, data, source);
       setSyncs((previous) =>
         [
           {
@@ -2389,10 +2391,10 @@ export function ExternalSourcesPage() {
       if (updated) await writeSourcesList(qc, updated);
       // 一部だけ成功した可能性があるので、更新後の状態を取り直す
       if (error.status >= 500) {
-        if (!updated)
-          void qc.invalidateQueries({ queryKey: ["external-sources"] });
-        void qc.invalidateQueries({ queryKey: ["workbench"] });
-        void qc.invalidateQueries({ queryKey: ["source-pins"] });
+        invalidateExternalSourceRelated(qc, {
+          list: !updated,
+          detail: true,
+        });
       }
       setSyncs((previous) =>
         [
@@ -2726,19 +2728,44 @@ function useExternalSourceActions(
   const navigate = useNavigate();
   const updateOne = useMutation({
     mutationFn: (skill: string) => api.updateSkill(skill),
-    onSuccess: () => refetch(),
+    onMutate: () => {
+      updateAll.reset();
+    },
+    onSuccess: async (data) => {
+      if ("sources" in data) await writeSourcesList(qc, data);
+      else void qc.invalidateQueries({ queryKey: ["external-sources"] });
+      invalidateExternalSourceRelated(qc);
+      await refetch();
+      if (data.message) {
+        qc.setQueryData<ExternalSourceDetailPayload>(
+          ["external-source", source],
+          (prev) =>
+            prev && !prev.message ? { ...prev, message: data.message } : prev
+        );
+      }
+    },
   });
   const updateAll = useMutation({
     mutationFn: () => api.updateAll(source),
-    onSuccess: (data) => {
-      if ("installed" in data)
-        qc.setQueryData(["external-source", source], data);
+    onMutate: () => {
+      updateOne.reset();
+    },
+    onSuccess: (data) => syncExternalUpdateResult(qc, data, source),
+    onError: async (error) => {
+      if (!(error instanceof ApiError) || error.status < 500) return;
+      if (isExternalSourceDetail(error.body)) {
+        await qc.cancelQueries({ queryKey: ["external-source", source] });
+        qc.setQueryData(["external-source", source], error.body);
+      } else {
+        void qc.invalidateQueries({ queryKey: ["external-source", source] });
+      }
+      invalidateExternalSourceRelated(qc, { list: true });
     },
   });
   const remove = useMutation({
     mutationFn: (skill: string) => api.removeSkill(skill),
     onSuccess: async (data) => {
-      qc.setQueryData(["external-sources"], data);
+      await writeSourcesList(qc, data);
       // refetch を使うと失敗時にクエリが error 状態になり、一覧へ戻る前にエラー画面が一瞬出る。
       // 直接 API を叩いて反映することで、空になった source や失敗時も画面を飛ばさず一覧へ戻せる。
       try {
@@ -2752,12 +2779,12 @@ function useExternalSourceActions(
         navigate({ to: "/external-sources" });
       }
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
+    onSettled: () => invalidateExternalSourceRelated(qc, { global: true }),
   });
   const removeSource = useMutation({
     mutationFn: () => api.removeSource(source),
-    onSuccess: (data) => {
-      qc.setQueryData(["external-sources"], data);
+    onSuccess: async (data) => {
+      await writeSourcesList(qc, data);
       qc.removeQueries({ queryKey: ["external-source", source] });
       navigate({ to: "/external-sources" });
     },
@@ -2768,7 +2795,7 @@ function useExternalSourceActions(
       );
       void refetch();
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["workbench"] }),
+    onSettled: () => invalidateExternalSourceRelated(qc, { global: true }),
   });
   const install = useExternalInstall({
     source,
@@ -2946,8 +2973,8 @@ function ExternalSourceDetailStatus({
     removeSource.error,
   ];
   const message = [
-    renderApiMessage(t, data.message),
     ...errors.map((error) => errMessage(t, error)),
+    renderApiMessage(t, data.message),
   ].find(Boolean);
   const activity = externalSourceActivity({
     updateAll: updateAll.isPending,

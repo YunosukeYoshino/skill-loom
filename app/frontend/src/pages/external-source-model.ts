@@ -100,3 +100,47 @@ export async function writeSourcesList(
   await qc.cancelQueries({ queryKey: ["external-sources"] });
   qc.setQueryData(["external-sources"], list);
 }
+
+export function isExternalSourceDetail(
+  value: unknown
+): value is ExternalSourceDetailPayload {
+  if (!value || typeof value !== "object") return false;
+  const detail = value as Partial<ExternalSourceDetailPayload>;
+  return (
+    typeof detail.source === "string" &&
+    Array.isArray(detail.installed) &&
+    Array.isArray(detail.updatable)
+  );
+}
+
+export function invalidateExternalSourceRelated(
+  qc: QueryClient,
+  options: { list?: boolean; detail?: boolean; global?: boolean } = {}
+): void {
+  if (options.list)
+    void qc.invalidateQueries({ queryKey: ["external-sources"] });
+  if (options.detail)
+    void qc.invalidateQueries({ queryKey: ["external-source"] });
+  if (options.global) void qc.invalidateQueries({ queryKey: ["global"] });
+  void qc.invalidateQueries({ queryKey: ["source-pins"] });
+  void qc.invalidateQueries({ queryKey: ["workbench"] });
+}
+
+export async function syncExternalUpdateResult(
+  qc: QueryClient,
+  data: ExternalSourcesPayload | ExternalSourceDetailPayload,
+  source?: string
+): Promise<void> {
+  if ("sources" in data) {
+    await writeSourcesList(qc, data);
+    invalidateExternalSourceRelated(qc, { detail: true });
+    return;
+  }
+  if (source && isExternalSourceDetail(data)) {
+    await qc.cancelQueries({ queryKey: ["external-source", source] });
+    qc.setQueryData(["external-source", source], data);
+  } else {
+    void qc.invalidateQueries({ queryKey: ["external-source"] });
+  }
+  invalidateExternalSourceRelated(qc, { list: true });
+}

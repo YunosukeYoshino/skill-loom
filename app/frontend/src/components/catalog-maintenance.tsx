@@ -139,6 +139,9 @@ function useCatalogMaintenance(
     onSuccess: async (data, _vars, ctx) => {
       await qc.cancelQueries({ queryKey: ["external-sources"] });
       qc.setQueryData(["external-sources"], data);
+      if (data.checkAll?.status !== "running") {
+        void qc.invalidateQueries({ queryKey: ["external-source"] });
+      }
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       onChecked?.();
       if (router.latestLocation.href === ctx?.startedAt) {
