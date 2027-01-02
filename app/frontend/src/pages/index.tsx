@@ -62,7 +62,10 @@ import {
 } from "./external-install";
 import {
   CatalogMaintenanceButtons,
+  setSidebarMaintenanceNotice,
   useDismissOnOutside,
+  useRestoreAllMutating,
+  useSidebarMaintenanceNotice,
 } from "@/components/catalog-maintenance";
 import { useWorkbenchMetadata } from "@/components/workbench-metadata";
 import { DialogFrame, useConfirm } from "@/components/dialog";
@@ -1174,13 +1177,15 @@ function globalBusyStatus(
   t: Translator,
   m: GlobalMutations,
   customUpdateBusy: boolean,
-  presetBusy: boolean
+  presetBusy: boolean,
+  restoreBusy: boolean
 ): string | undefined {
   if (customUpdateBusy) return t("status.updatingSkills");
   if (m.bulkOff.isPending) return t("status.bulkOff");
   if (m.apply.isPending) return t("status.applying");
   if (m.externalPreview.isPending) return t("status.fetchCandidates");
   if (presetBusy) return t("status.preset");
+  if (restoreBusy) return t("common.processing");
   return undefined;
 }
 
@@ -1209,7 +1214,7 @@ function globalMessageText(
   );
 }
 
-function globalBusyFlags(m: GlobalMutations) {
+function globalBusyFlags(m: GlobalMutations, restoreBusy: boolean) {
   const customUpdateBusy =
     m.updateCustomOne.isPending || m.updateCustomAll.isPending;
   const presetBusy = [
@@ -1220,7 +1225,8 @@ function globalBusyFlags(m: GlobalMutations) {
     m.presetSave,
     m.presetDelete,
   ].some((mutation) => mutation.isPending);
-  const listBusy = m.apply.isPending || m.bulkOff.isPending || presetBusy;
+  const listBusy =
+    m.apply.isPending || m.bulkOff.isPending || presetBusy || restoreBusy;
   return { customUpdateBusy, presetBusy, listBusy };
 }
 
@@ -1339,7 +1345,11 @@ function GlobalPageView({
 }) {
   const { m, setAddOpen, presetPreview } = overlays;
   const t = useT();
-  const { customUpdateBusy, presetBusy, listBusy } = globalBusyFlags(m);
+  const restoreBusy = useRestoreAllMutating();
+  const { customUpdateBusy, presetBusy, listBusy } = globalBusyFlags(
+    m,
+    restoreBusy
+  );
   const shellMeta = catalog
     ? {
         title: t("global.catalogTitle"),
@@ -1378,7 +1388,7 @@ function GlobalPageView({
     >
       <Message text={globalMessageText(t, data, catalog, m)} />
       <ActionStatus
-        text={globalBusyStatus(t, m, customUpdateBusy, presetBusy)}
+        text={globalBusyStatus(t, m, customUpdateBusy, presetBusy, restoreBusy)}
       />
       {catalog ? (
         <ExternalImportForm
@@ -3175,7 +3185,7 @@ export function SettingsPage() {
   const t = useT();
   const { settings, update } = useUiSettings();
   const metadata = useWorkbenchMetadata().data;
-  const [notice, setNotice] = useState("");
+  const notice = useSidebarMaintenanceNotice();
 
   return (
     <WorkbenchShell
@@ -3284,7 +3294,9 @@ export function SettingsPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <CatalogMaintenanceButtons onNotice={setNotice} />
+                <CatalogMaintenanceButtons
+                  onNotice={setSidebarMaintenanceNotice}
+                />
               </div>
             </div>
           </div>

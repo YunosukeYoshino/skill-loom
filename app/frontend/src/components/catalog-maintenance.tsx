@@ -5,6 +5,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  useIsMutating,
   useMutation,
   useQueryClient,
   type QueryClient,
@@ -15,6 +16,20 @@ import { api } from "@/api/client";
 import { applyErrorBody, errMessage, renderApiMessage } from "@/api/messages";
 import { useT } from "@/settings/react";
 import { useOptionalConfirm } from "./confirm-context";
+
+const MAINTENANCE_RESTORE_KEY = ["catalog-maintenance", "restore"] as const;
+const MAINTENANCE_CHECK_CUSTOM_KEY = [
+  "catalog-maintenance",
+  "check-custom",
+] as const;
+const MAINTENANCE_CHECK_EXTERNAL_KEY = [
+  "catalog-maintenance",
+  "check-external",
+] as const;
+
+export function useRestoreAllMutating() {
+  return useIsMutating({ mutationKey: MAINTENANCE_RESTORE_KEY }) > 0;
+}
 
 let sidebarNotice = "";
 const noticeListeners = new Set<() => void>();
@@ -97,6 +112,7 @@ function useCatalogMaintenance(
   };
 
   const checkCustom = useMutation({
+    mutationKey: MAINTENANCE_CHECK_CUSTOM_KEY,
     mutationFn: () => api.checkCustomUpdates(),
     onMutate: () => {
       report("");
@@ -114,6 +130,7 @@ function useCatalogMaintenance(
   });
 
   const checkExternal = useMutation({
+    mutationKey: MAINTENANCE_CHECK_EXTERNAL_KEY,
     mutationFn: () => api.checkAllUpdates(),
     onMutate: () => {
       report("");
@@ -132,6 +149,7 @@ function useCatalogMaintenance(
   });
 
   const restoreAll = useMutation({
+    mutationKey: MAINTENANCE_RESTORE_KEY,
     mutationFn: () => api.restoreAll(true),
     onSuccess: (data) => {
       qc.setQueryData(["global", false], { ...data, message: undefined });
@@ -148,6 +166,7 @@ function useCatalogMaintenance(
   });
 
   const restorePreview = useMutation({
+    mutationKey: MAINTENANCE_RESTORE_KEY,
     mutationFn: () => api.restoreAll(false),
     onMutate: () => {
       report("");
@@ -192,11 +211,15 @@ export function CatalogMaintenanceButtons({
     restoreAll,
     localNotice,
   } = useCatalogMaintenance(onChecked, onNotice);
-  const busy =
+  const customPending =
     checkCustom.isPending ||
+    useIsMutating({ mutationKey: MAINTENANCE_CHECK_CUSTOM_KEY }) > 0;
+  const externalPending =
     checkExternal.isPending ||
-    restorePreview.isPending ||
-    restoreAll.isPending;
+    useIsMutating({ mutationKey: MAINTENANCE_CHECK_EXTERNAL_KEY }) > 0;
+  const restorePending =
+    restorePreview.isPending || restoreAll.isPending || useRestoreAllMutating();
+  const busy = customPending || externalPending || restorePending;
 
   return (
     <>
@@ -206,9 +229,7 @@ export function CatalogMaintenanceButtons({
         disabled={busy}
         onClick={() => checkCustom.mutate()}
       >
-        {checkCustom.isPending
-          ? t("common.checking")
-          : t("global.checkUpdates")}
+        {customPending ? t("common.checking") : t("global.checkUpdates")}
       </button>
       <button
         type="button"
@@ -216,7 +237,7 @@ export function CatalogMaintenanceButtons({
         disabled={busy}
         onClick={() => checkExternal.mutate()}
       >
-        {checkExternal.isPending
+        {externalPending
           ? t("common.checking")
           : t("global.checkExternalUpdates")}
       </button>
@@ -226,9 +247,7 @@ export function CatalogMaintenanceButtons({
         disabled={busy}
         onClick={() => restorePreview.mutate()}
       >
-        {restorePreview.isPending || restoreAll.isPending
-          ? t("common.processing")
-          : t("global.restoreAll")}
+        {restorePending ? t("common.processing") : t("global.restoreAll")}
       </button>
       {!onNotice && localNotice ? (
         <p className="m-0 text-xs text-[var(--muted)] [overflow-wrap:anywhere]">

@@ -96,6 +96,39 @@ function MaintenanceNoticeBanner({
   );
 }
 
+function SidebarUtilityArea({
+  openPanel,
+  current,
+  notice,
+  onClose,
+  onClearNotice,
+}: {
+  openPanel: UtilityPanel;
+  current: string;
+  notice: string;
+  onClose: () => void;
+  onClearNotice: () => void;
+}) {
+  const t = useT();
+  if (openPanel === "targets") return <TargetsPopover />;
+  if (openPanel === "maintenance") {
+    return (
+      <section className="sidebar-popover" aria-label={t("nav.maintenance")}>
+        <h3 className="sidebar-popover-title">{t("nav.maintenance")}</h3>
+        <div className="sidebar-popover-actions">
+          <CatalogMaintenanceButtons
+            onChecked={onClose}
+            onNotice={setSidebarMaintenanceNotice}
+          />
+          <MaintenanceNoticeBanner notice={notice} onDismiss={onClearNotice} />
+        </div>
+      </section>
+    );
+  }
+  if (current === "settings") return null;
+  return <MaintenanceNoticeBanner notice={notice} onDismiss={onClearNotice} />;
+}
+
 export function SidebarBottomBar({
   current,
   counts,
@@ -122,27 +155,13 @@ export function SidebarBottomBar({
 
   return (
     <div ref={rootRef} className="sidebar-bottom-bar">
-      {openPanel === "targets" ? <TargetsPopover /> : null}
-      {openPanel === "maintenance" ? (
-        <section className="sidebar-popover" aria-label={t("nav.maintenance")}>
-          <h3 className="sidebar-popover-title">{t("nav.maintenance")}</h3>
-          <div className="sidebar-popover-actions">
-            <CatalogMaintenanceButtons
-              onChecked={close}
-              onNotice={setSidebarMaintenanceNotice}
-            />
-            <MaintenanceNoticeBanner
-              notice={maintenanceNotice}
-              onDismiss={clearNotice}
-            />
-          </div>
-        </section>
-      ) : (
-        <MaintenanceNoticeBanner
-          notice={maintenanceNotice}
-          onDismiss={clearNotice}
-        />
-      )}
+      <SidebarUtilityArea
+        openPanel={openPanel}
+        current={current}
+        notice={maintenanceNotice}
+        onClose={close}
+        onClearNotice={clearNotice}
+      />
       {meterCounts ? (
         <section
           className="sidebar-projection-strip"
