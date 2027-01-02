@@ -243,7 +243,7 @@ export function runExternalSkillUpdate(
   const meta = lock.external?.[name];
   if (isAliasedExternal(name, meta) && !lock.external?.[name]?.source)
     throw new ValueError(`Missing source for aliased external skill: ${name}`);
-  if (reinstallAliasedExternal(name, lock, run)) return;
+  if (reinstallAliasedExternal(name, lock, run) !== null) return;
   run(externalUpdateCommand(name));
 }
 
@@ -900,7 +900,7 @@ export async function runExternalInstall(
   source: string,
   selected: Set<string>,
   selection?: ResolvedExternalCandidate[]
-): Promise<void> {
+): Promise<string> {
   for (const name of selected) assertValidExternalSkillName(name);
   const ownerRepo = normalizeGithubSource(source);
   const resolved =
@@ -935,10 +935,11 @@ export async function runExternalInstall(
     if (!existsSync(join(activeDir(), name)))
       throw new Error(`Skill was not installed: ${name}`);
   }
-  if (aliased.length > 0) reinstallAliases(aliased);
+  const warning = reinstallAliases(aliased);
   dropReplacedCliLockKeys(resolved);
 
   linkAgentSkillDirsMany(deployNames);
+  return warning;
 }
 
 function dropReplacedCliLockKeys(rows: ResolvedExternalCandidate[]): void {
@@ -972,13 +973,18 @@ async function runSkillsAdd(source: string, names: string[]): Promise<void> {
 }
 
 // 過去に別名で登録した lock エントリの入れ直しだけがここに来る。新規の別名は作らない。
-function reinstallAliases(aliased: Array<{ deployName: string }>): void {
+function reinstallAliases(aliased: Array<{ deployName: string }>): string {
+  if (aliased.length === 0) return "";
   const lock = loadLock();
-  for (const item of aliased) {
-    if (!reinstallAliasedExternal(item.deployName, lock)) {
-      throw new ValueError(`Not a registered alias: ${item.deployName}`);
-    }
-  }
+  return aliased
+    .map(({ deployName }) => {
+      const warning = reinstallAliasedExternal(deployName, lock);
+      if (warning === null)
+        throw new ValueError(`Not a registered alias: ${deployName}`);
+      return warning;
+    })
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

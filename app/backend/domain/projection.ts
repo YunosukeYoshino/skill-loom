@@ -594,8 +594,9 @@ export function isAliasedExternal(
 /**
  * skills CLI は上流名から作ったフォルダへ書く。先にそのフォルダを退避し、
  * 新規 install を展開名へ移してから、元のフォルダと上流名のリンクを戻す。
+ * 戻り値は、リンクを戻せなかったときの警告文。
  */
-function withStashedUpstream(installSkill: string, fn: () => void): void {
+function withStashedUpstream(installSkill: string, fn: () => void): string {
   const links = readAgentLinks(installSkill);
   try {
     withStashedUpstreamDir(installSkill, fn);
@@ -604,12 +605,20 @@ function withStashedUpstream(installSkill: string, fn: () => void): void {
   }
   const warning = restoreAgentLinks(installSkill, links);
   if (warning) console.warn(warning);
+  return warning;
 }
 
 function withStashedUpstreamDir(installSkill: string, fn: () => void): void {
   const srcDir = join(activeDir(), installSkill);
   if (!exists(srcDir) && !isSymlink(srcDir)) {
-    fn();
+    try {
+      fn();
+    } catch (error) {
+      throw withWarning(
+        error,
+        warningOf(() => trashPath(srcDir))
+      );
+    }
     return;
   }
 
@@ -642,7 +651,8 @@ function placeAliasedSkill(deployName: string, installSkill: string): void {
 }
 
 /**
- * 展開名で入れている外部 skill を入れ直す。展開名でなければ何もせず false。
+ * 展開名で入れている外部 skill を入れ直す。展開名でなければ何もせず null。
+ * 戻り値は、入れ直せたが上流名のリンクを戻せなかったときの警告文。
  *
  * CLI lock には上流名で載っているので `skills update <展開名>` は空振りする。
  * install と同じく上流名で add し、展開名へ移し替える。
@@ -651,9 +661,9 @@ export function reinstallAliasedExternal(
   name: string,
   lock: Lock,
   run: (cmd: string[]) => void = runSkillsCli
-): boolean {
+): string | null {
   const meta = lock.external?.[name];
-  if (!isAliasedExternal(name, meta)) return false;
+  if (!isAliasedExternal(name, meta)) return null;
   const installedAs = cliInstallDirName(meta.installSkill);
   // add が 0 終了でも CLI のフォルダが無ければ入れ替えられていない。成功扱いにしない。
   const requirePlaced = (cmd: string[]) => {
@@ -663,6 +673,7 @@ export function reinstallAliasedExternal(
         `skills CLI did not install ${meta.installSkill}: ${cmd.join(" ")}`
       );
   };
+  const warnings: string[] = [];
   for (const cmd of installCommands(new Set([name]), lock)) {
     console.error(`+ ${cmd.join(" ")}`);
     // `X MCP guide` のように CLI のフォルダ名が展開名そのものなら、移し替えは要らない。
@@ -672,13 +683,15 @@ export function reinstallAliasedExternal(
       linkAgentSkillDirs(name);
       continue;
     }
-    withStashedUpstream(installedAs, () => {
-      run(cmd);
-      requirePlaced(cmd);
-      placeAliasedSkill(name, installedAs);
-    });
+    warnings.push(
+      withStashedUpstream(installedAs, () => {
+        run(cmd);
+        requirePlaced(cmd);
+        placeAliasedSkill(name, installedAs);
+      })
+    );
   }
-  return true;
+  return warnings.filter(Boolean).join("\n");
 }
 
 /**

@@ -10,8 +10,8 @@ import * as realFs from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-/** 1 回だけ失敗、空き容量が要る変更が以後すべて失敗、以後の変更がすべて失敗（強制終了と同じ）。 */
-const MODES = ["once", "disk-full", "killed"] as const;
+/** 1 回だけ失敗、空き容量が要る変更が以後すべて失敗、それに加えて rename も失敗、以後の変更がすべて失敗（強制終了と同じ）。 */
+const MODES = ["once", "disk-full", "disk-full-rename", "killed"] as const;
 type Mode = (typeof MODES)[number];
 
 const NEEDS_SPACE = new Set([
@@ -34,12 +34,19 @@ function fails(operation: string, path: string): boolean {
   return failing({ operation, path, count: changes.length });
 }
 
+const KEEPS_FAILING: Record<Mode, (operation: string) => boolean> = {
+  once: () => false,
+  "disk-full": (operation) => NEEDS_SPACE.has(operation),
+  "disk-full-rename": (operation) =>
+    NEEDS_SPACE.has(operation) || operation === "renameSync",
+  killed: () => true,
+};
+
 const failFrom =
   (mode: Mode, first: number) =>
   ({ operation, count }: Change) =>
-    mode === "once"
-      ? count === first
-      : count >= first && (mode === "killed" || NEEDS_SPACE.has(operation));
+    (mode === "once" && count === first) ||
+    (count >= first && KEEPS_FAILING[mode](operation));
 
 const fs = { ...realFs };
 const injectable = [

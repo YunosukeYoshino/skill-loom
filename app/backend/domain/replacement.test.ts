@@ -552,6 +552,29 @@ describe("installExternalSelection", () => {
 
     expect(readJsonFile(dir("ignore.json")).ignore).toEqual(["other"]);
   });
+
+  test("新しい skill だけを取り込んでも ignore から外し、その件数を返す", async () => {
+    writeFileSync(
+      dir("add-stub"),
+      `#!/bin/sh\nmkdir '${dir("active", "gamma")}'\n`
+    );
+    chmodSync(dir("add-stub"), 0o755);
+    setEnv("MY_SKILLS_ADD_SCRIPT", dir("add-stub"));
+    setEnv("MY_SKILLS_IGNORE_FILE", dir("ignore.json"));
+    writeFileSync(
+      dir("ignore.json"),
+      JSON.stringify({ ignore: ["gamma", "other"] })
+    );
+    const candidate = { name: "gamma", path: "gamma/SKILL.md" };
+
+    expect(
+      await installExternalSelection("new/repo", [
+        { candidate, upstreamName: "gamma", deployName: "gamma" },
+      ])
+    ).toEqual([1, ""]);
+
+    expect(readJsonFile(dir("ignore.json")).ignore).toEqual(["other"]);
+  });
 });
 
 describe("installExternalSelection の失敗", () => {
@@ -1228,6 +1251,24 @@ describe("片付けが残った後の復旧", () => {
     expect(external().alpha.source).toBe("new/repo");
   });
 
+  test("成功した取り込みの退避所が消えた後も、ほかの skill が残る古い退避所から古い版へ戻さない", () => {
+    place("active", "alpha", "old alpha");
+    place("active", "beta", "old beta");
+    setAsideForReplacement(["alpha", "beta"]);
+    place("active", "alpha", "half alpha");
+    const succeeded = setAsideForReplacement(["alpha"]);
+    place("active", "alpha", "new alpha");
+    commitReplacement(succeeded);
+    expect(finishReplacement(succeeded)).toBe("");
+    expect(existsSync(succeeded.dir)).toBe(false);
+
+    expect(recoverPendingReplacements()).toBe("");
+
+    expect(body("active", "alpha")).toBe("new alpha");
+    expect(body("active", "beta")).toBe("old beta");
+    expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
   test("古い退避所を取り消せなくても、成功した取り込みの版と登録を変えない", () => {
     place("active", "alpha", "old alpha");
     const failed = setAsideForReplacement(["alpha"]);
@@ -1285,6 +1326,116 @@ describe("片付けが残った後の復旧", () => {
     expect(recoverPendingReplacements()).toBe("");
 
     expect(readdirSync(dir("archive", ".replace"))).toEqual([]);
+  });
+
+  describe("アプリが置いたのではないファイルがあるとき", () => {
+    const strays: Array<[string, string]> = [
+      ["退避所の一覧", ""],
+      ["退避所の直下", "stash"],
+      ["steps の直下", "stash/steps"],
+      ["steps の skill のフォルダ", "stash/steps/alpha"],
+      [".kept の skill の一覧", "stash/.kept/active"],
+      [".superseded の直下", "stash/.superseded"],
+    ];
+
+    function leaveStray(stash: string, where: string): string {
+      const path = join(
+        where.startsWith("stash")
+          ? join(stash, where.slice("stash".length))
+          : dir("archive", ".replace"),
+        ".DS_Store"
+      );
+      writeFileSync(path, "finder");
+      return path;
+    }
+
+    function leftInReplaceRoot(): string[] {
+      return readdirSync(dir("archive", ".replace")).filter(
+        (name) => name !== ".DS_Store"
+      );
+    }
+
+    for (const [label, where] of strays) {
+      test(`${label}: 止まった取り込みを警告なしで元へ戻す`, () => {
+        place("active", "alpha", "old alpha");
+        place("active", "beta", "old beta");
+        const { dir: stash } = setAsideForReplacement(["beta"], ["alpha"]);
+        place("active", "beta", "half beta");
+        writeFileSync(dir("active", "alpha", "SKILL.md"), "half alpha");
+        leaveStray(stash, where);
+
+        expect(recoverPendingReplacements()).toBe("");
+
+        expect(body("active", "alpha")).toBe("old alpha");
+        expect(body("active", "beta")).toBe("old beta");
+        expect(external().beta.source).toBe("old/repo");
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+
+      test(`${label}: 確定した取り込みの後始末を警告なしで終える`, () => {
+        place("active", "alpha", "same alpha");
+        place("archive", "beta", "old beta");
+        const handle = setAsideForReplacement(["beta"], ["alpha"]);
+        place("active", "beta", "new beta");
+        commitReplacement(handle);
+        leaveStray(handle.dir, where);
+
+        expect(recoverPendingReplacements()).toBe("");
+
+        expect(body("archive", "beta")).toBe("new beta");
+        expect(body("active", "beta")).toBeNull();
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+
+      test(`${label}: 戻し残りがあっても、同じ skill をもう一度取り込める`, () => {
+        place("active", "alpha", "old alpha");
+        const { dir: stash } = setAsideForReplacement([], ["alpha"]);
+        leaveStray(stash, where);
+
+        const next = setAsideForReplacement(["alpha"]);
+        place("active", "alpha", "new alpha");
+        commitReplacement(next);
+
+        expect(finishReplacement(next)).toBe("");
+        expect(recoverPendingReplacements()).toBe("");
+        expect(body("active", "alpha")).toBe("new alpha");
+        expect(leftInReplaceRoot()).toEqual([]);
+      });
+    }
+
+    test("退避所の一覧に置かれたファイルは消さない", () => {
+      const { dir: stash } = setAsideForReplacement([]);
+      const stray = leaveStray(stash, "");
+
+      expect(recoverPendingReplacements()).toBe("");
+
+      expect(readFileSync(stray, "utf8")).toBe("finder");
+    });
+  });
+
+  test("記録した skill の手順を読めなければ、復旧も次の取り込みも止めて退避分を残す", () => {
+    place("active", "alpha", "old alpha");
+    const { dir: stash } = setAsideForReplacement(["alpha"]);
+    const steps = join(stash, "steps", "alpha");
+    rmSync(steps, { recursive: true });
+    writeFileSync(steps, "");
+
+    expect(() => recoverPendingReplacements()).toThrow(steps);
+    expect(() => setAsideForReplacement([], [], ["alpha"])).toThrow(steps);
+
+    expect(readFileSync(join(stash, "alpha", "SKILL.md"), "utf8")).toBe(
+      "old alpha"
+    );
+  });
+
+  test("記録を失った退避所は、中身を残して警告する", () => {
+    place("active", "alpha", "old alpha");
+    const { dir: stash } = setAsideForReplacement(["alpha"]);
+    rmSync(join(stash, "journal.json"));
+
+    expect(recoverPendingReplacements()).toContain(stash);
+
+    expect(existsSync(join(stash, "alpha", "SKILL.md"))).toBe(true);
   });
 
   test("古い版が戻し終えた行は、その後に変わった登録とリンクを変えない", () => {
