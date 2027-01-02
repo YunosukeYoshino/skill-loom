@@ -181,24 +181,29 @@ const InstallCommands = ({
   const [copied, setCopied] = useState(false);
   return (
     <section>
-      <h2>{t("deck.installation")}</h2>
-      <p>
-        {settings.locale === "ja"
-          ? `デッキ全体（${skillCount} 件）`
-          : `Entire deck (${skillCount} ${skillCount === 1 ? "skill" : "skills"})`}
-      </p>
+      <div className="deck-install-head">
+        <div>
+          <h2>{t("deck.installation")}</h2>
+          <p>
+            {settings.locale === "ja"
+              ? `デッキ全体（${skillCount} 件）`
+              : `Entire deck (${skillCount} ${skillCount === 1 ? "skill" : "skills"})`}
+          </p>
+        </div>
+        <Button
+          className="deck-install-copy"
+          onClick={() => {
+            navigator.clipboard
+              ?.writeText(commands.join("\n"))
+              .then(() => setCopied(true))
+              .catch(() => undefined);
+          }}
+        >
+          <ButtonIcon id="copy" />
+          {copied ? t("deck.copied") : t("deck.copy")}
+        </Button>
+      </div>
       <pre>{commands.map((command) => `$ ${command}`).join("\n")}</pre>
-      <Button
-        onClick={() => {
-          navigator.clipboard
-            ?.writeText(commands.join("\n"))
-            .then(() => setCopied(true))
-            .catch(() => undefined);
-        }}
-      >
-        <ButtonIcon id="copy" />
-        {copied ? t("deck.copied") : t("deck.copy")}
-      </Button>
     </section>
   );
 };

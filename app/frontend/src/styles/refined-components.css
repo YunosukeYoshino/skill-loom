@@ -92,7 +92,6 @@
 .refined-row[data-selected="true"],
 .refined-row[aria-selected="true"] {
   background: var(--selected);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .refined-row:focus-within {

@@ -160,6 +160,7 @@ const DraftToolbar = ({
   return (
     <div
       className="drafts-review-toolbar"
+      data-has-selection={checked.length > 0 || undefined}
       role="group"
       aria-label={settings.locale === "ja" ? "一括操作" : "Bulk actions"}
     >

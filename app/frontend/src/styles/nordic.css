@@ -1079,12 +1079,14 @@ html[lang="ja"] .nordic-table th {
   }
   .workbench-header {
     min-height: 48px;
+    height: auto;
     padding: 8px 14px;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .workbench-actions {
     gap: 6px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
   .workbench-actions .refined-button {
     min-height: 30px;

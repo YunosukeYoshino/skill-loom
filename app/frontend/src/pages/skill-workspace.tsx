@@ -66,6 +66,8 @@ export function SkillWorkspacePage({
     setFile,
   } = session;
   const data = view.data;
+  const canEdit = editable || hasWork;
+  const showDrawer = chat && (canEdit || active);
   const leaveEditor = useUnsavedEditor(unsaved, () => setEditor(null), l);
 
   const heading = workspaceHeading(data, source, l, t);
@@ -126,11 +128,13 @@ export function SkillWorkspacePage({
   }
 
   function renderDrawer() {
-    return chat ? (
+    if (!showDrawer) return undefined;
+    const actionError = (codexAction.error as Error | null) || streamError;
+    return (
       <CodexConversation
         state={codex.data}
         queryError={codex.error as Error | null}
-        actionError={(codexAction.error as Error | null) ?? streamError}
+        actionError={actionError}
         fetching={codex.isFetching}
         busy={busy}
         workDisabled={workDisabled}
@@ -142,7 +146,7 @@ export function SkillWorkspacePage({
         onReconnect={reconnect}
         l={l}
       />
-    ) : undefined;
+    );
   }
 
   function renderEditorButton() {
@@ -321,6 +325,7 @@ export function SkillWorkspacePage({
       <WorkspaceViewStatus session={session} leaveEditor={leaveEditor} l={l} />
       <WorkspaceBody
         session={session}
+        canEdit={canEdit}
         leaveEditor={leaveEditor}
         editorPreview={editorPreview}
         l={l}
@@ -342,13 +347,45 @@ function workspaceNavigation(t: Translator, source?: string) {
     : { to: "/global" as const, current: "global", label: t("global.title") };
 }
 
+function WorkspaceUpstream({
+  show,
+  upstream,
+  disabled,
+  hasWork,
+  onCheck,
+  onMerge,
+  l,
+}: {
+  show: boolean;
+  upstream: SkillView["upstream"];
+  disabled: boolean;
+  hasWork: boolean;
+  onCheck: () => void;
+  onMerge: () => void;
+  l: Localize;
+}) {
+  if (!show) return null;
+  return (
+    <UpstreamTracking
+      upstream={upstream}
+      disabled={disabled}
+      hasWork={hasWork}
+      onCheck={onCheck}
+      onMerge={onMerge}
+      l={l}
+    />
+  );
+}
+
 function WorkspaceBody({
   session,
+  canEdit,
   editorPreview,
   leaveEditor,
   l,
 }: {
   session: ReturnType<typeof useWorkspaceSession>;
+  canEdit: boolean;
   editorPreview: boolean;
   leaveEditor: () => Promise<boolean>;
   l: Localize;
@@ -384,7 +421,8 @@ function WorkspaceBody({
         unsaved={false}
         l={l}
       />
-      <UpstreamTracking
+      <WorkspaceUpstream
+        show={canEdit}
         upstream={data.upstream}
         disabled={upstreamDisabled}
         hasWork={hasWork}

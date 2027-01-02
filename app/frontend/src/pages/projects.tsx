@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { Translator } from "@/api/messages";
 import { useConfirm } from "@/components/dialog";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import "@/styles/projects.css";
-import type { Project, ProjectPreview } from "@shared/project-types";
+import type {
+  Project,
+  ProjectList,
+  ProjectPreview,
+} from "@shared/project-types";
 import { useDeckSync } from "./project-deck-sync";
 import {
   applyProjectSkillSelection,
@@ -124,6 +133,41 @@ function projectChangeReason(
   return t(projectReasonKeys[reason as keyof typeof projectReasonKeys]);
 }
 
+export function resolveSelectedProject({
+  selected,
+  adding,
+  projects,
+  isFetching,
+}: {
+  selected: string;
+  adding: boolean;
+  projects: Project[];
+  isFetching: boolean;
+}): string {
+  const first = !adding && projects.length > 0 ? projects[0]!.name : "";
+  if (!selected) return first;
+  if (projects.some((p) => p.name === selected) || isFetching) return selected;
+  return first;
+}
+
+export async function applyProjectRegistration(
+  qc: QueryClient,
+  project: Project
+): Promise<void> {
+  await qc.cancelQueries({ queryKey: ["projects"] });
+  qc.setQueryData<ProjectList>(["projects"], (current) => {
+    const existing = current?.projects ?? [];
+    const next = [
+      ...existing.filter((item) => item.name !== project.name),
+      project,
+    ].sort((a, b) => a.name.localeCompare(b.name));
+    return current
+      ? { ...current, projects: next }
+      : { projects: next, inventory: [], decks: [] };
+  });
+  await qc.invalidateQueries({ queryKey: ["projects"] });
+}
+
 // fallow-ignore-next-line complexity
 export function ProjectsPage() {
   const t = useT();
@@ -141,20 +185,32 @@ export function ProjectsPage() {
   const [review, setReview] = useState<ProjectPreview | null>(null);
   const [imported, setImported] = useState("");
   const list = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const projects = list.data?.projects ?? [];
+  const activeProject = resolveSelectedProject({
+    selected,
+    adding,
+    projects,
+    isFetching: list.isFetching,
+  });
+  useEffect(() => {
+    if (activeProject !== selected) {
+      setSelected(activeProject);
+    }
+  }, [activeProject, selected]);
   const status = useQuery({
-    queryKey: ["project", selected],
-    queryFn: () => api.project(selected),
-    enabled: !!selected,
+    queryKey: ["project", activeProject],
+    queryFn: () => api.project(activeProject),
+    enabled: !!activeProject,
   });
   const registration = useMutation({
     mutationFn: () => api.registerProject(name, path, deck || undefined),
-    onSuccess: (p) => {
+    onSuccess: async (p) => {
       selectProject(p.name);
       setName("");
       setPath("");
       setManualPath(false);
       setAdding(false);
-      qc.invalidateQueries({ queryKey: ["projects"] });
+      await applyProjectRegistration(qc, p);
     },
   });
   const folderPicker = useMutation({
@@ -166,7 +222,7 @@ export function ProjectsPage() {
     },
   });
   const change = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       action,
       skill,
       revision,
@@ -174,24 +230,28 @@ export function ProjectsPage() {
       action: "install" | "update" | "remove" | "preview";
       skill?: string;
       revision?: string;
-    }) =>
-      action === "preview"
-        ? api.planProjectSync(selected, force)
-        : api.projectSkill(
-            selected,
-            skill!,
-            action,
-            Boolean(revision),
-            revision
-          ),
+    }) => {
+      const target = activeProject;
+      const data =
+        action === "preview"
+          ? await api.planProjectSync(target, force)
+          : await api.projectSkill(
+              target,
+              skill!,
+              action,
+              Boolean(revision),
+              revision
+            );
+      return { target, data };
+    },
     onMutate: () => deckSync.reset(),
-    onSuccess: (data) => {
+    onSuccess: ({ target, data }) => {
       setReview(null);
-      qc.setQueryData(["project", selected], data);
+      qc.setQueryData(["project", target], data);
     },
   });
   const deckSync = useDeckSync({
-    project: selected,
+    project: activeProject,
     force,
     onSynced: () => setReview(null),
   });
@@ -210,29 +270,48 @@ export function ProjectsPage() {
     },
   });
   const preview = useMutation({
-    mutationFn: (skill: string) => api.projectSkillPreview(selected, skill),
+    mutationFn: (skill: string) =>
+      api.projectSkillPreview(activeProject, skill),
     onSuccess: setReview,
   });
   const unregister = useMutation({
-    mutationFn: () => api.unregisterProject(selected),
-    onSuccess: () => {
+    mutationFn: async () => {
+      const target = activeProject;
+      await api.unregisterProject(target);
+      return target;
+    },
+    onSuccess: async (removed) => {
+      await qc.cancelQueries({ queryKey: ["projects"] });
+      qc.setQueryData<ProjectList>(["projects"], (current) =>
+        current
+          ? {
+              ...current,
+              projects: current.projects.filter((p) => p.name !== removed),
+            }
+          : current
+      );
+      qc.removeQueries({ queryKey: ["project", removed] });
       selectProject("");
-      qc.invalidateQueries({ queryKey: ["projects"] });
+      await qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
   const importSkill = useMutation({
-    mutationFn: (skill: string) => api.importProjectSkill(selected, skill),
-    onSuccess: (data) => {
+    mutationFn: async (skill: string) => {
+      const target = activeProject;
+      const data = await api.importProjectSkill(target, skill);
+      return { target, data };
+    },
+    onSuccess: ({ target, data }) => {
       setImported(
         `${data.importedDraft.name}: ${l("Draft に取り込みました。Drafts で確認して昇格してください。", "Imported as a Draft. Review and promote it in Drafts.")}${data.message}`
       );
-      qc.setQueryData(["project", selected], data);
+      qc.setQueryData(["project", target], data);
       qc.invalidateQueries({ queryKey: ["drafts"] });
     },
   });
   function selectProject(project: string) {
     setAdding(false);
-    if (project === selected) return;
+    if (project === activeProject && project === selected) return;
     setSelected(project);
     setForce(false);
     setReview(null);
@@ -259,17 +338,17 @@ export function ProjectsPage() {
     registration.isPending ||
     preview.isPending ||
     importSkill.isPending;
-  const projects = list.data?.projects ?? [];
+  const openAddProject = () => {
+    setAdding(true);
+    if (!path && !folderPicker.isPending) folderPicker.mutate();
+  };
   const navigation = (
     <ProjectNavigation
       projects={projects}
-      selected={selected}
+      selected={activeProject}
       busy={busy || folderPicker.isPending}
       onSelect={selectProject}
-      onAdd={() => {
-        setAdding(true);
-        if (!path && !folderPicker.isPending) folderPicker.mutate();
-      }}
+      onAdd={openAddProject}
     />
   );
   return (
@@ -279,6 +358,16 @@ export function ProjectsPage() {
       current="projects"
       decks={list.data?.decks ?? []}
       projectNavigation={navigation}
+      actions={
+        <Button
+          variant="primary"
+          disabled={busy || folderPicker.isPending}
+          onClick={openAddProject}
+        >
+          <span aria-hidden="true">＋</span>
+          {t("projects.registerAction")}
+        </Button>
+      }
     >
       <div className="mb-4 border-b border-[var(--color-rule)] pb-3 md:hidden">
         {navigation}
@@ -408,10 +497,10 @@ export function ProjectsPage() {
           <Message text={registration.error?.message} />
         </form>
       ) : null}
-      {list.isPending || (selected && status.isPending) ? (
+      {list.isPending || (activeProject && status.isPending) ? (
         <p>{l("読み込み中…", "Loading…")}</p>
       ) : null}
-      {!selected && !list.isPending && !list.isError ? (
+      {!activeProject && !list.isPending && !list.isError ? (
         <div className="grid min-h-48 content-center justify-items-center gap-2 text-center text-[var(--color-ink-2)]">
           <FolderIcon />
           <p className="font-medium">
@@ -460,12 +549,25 @@ export function ProjectsPage() {
             </p>
           ) : (
             <>
-              <p className="projects-commit-note">
-                {l(
-                  "変更はリポジトリの diff に現れます。自動コミットは行いません。",
-                  "Changes appear in this repository's diff. Nothing is committed automatically."
-                )}
-              </p>
+              <div className="projects-meta-bar">
+                <p className="projects-commit-note">
+                  {l(
+                    "変更はリポジトリの diff に現れます。自動コミットは行いません。",
+                    "Changes appear in this repository's diff. Nothing is committed automatically."
+                  )}
+                </p>
+                <label className="projects-force-option">
+                  <input
+                    type="checkbox"
+                    checked={force}
+                    onChange={(e) => setForce(e.target.checked)}
+                  />{" "}
+                  {l(
+                    "ローカル変更を上書き（force）",
+                    "Overwrite local drift (force)"
+                  )}
+                </label>
+              </div>
               {status.data.dirty ? (
                 <p role="alert" className="mb-3 text-sm">
                   {l(
@@ -474,17 +576,6 @@ export function ProjectsPage() {
                   )}
                 </p>
               ) : null}
-              <label className="projects-force-option">
-                <input
-                  type="checkbox"
-                  checked={force}
-                  onChange={(e) => setForce(e.target.checked)}
-                />{" "}
-                {l(
-                  "ローカル変更を上書き（force）",
-                  "Overwrite local drift (force)"
-                )}
-              </label>
               <ProjectSkillPicker
                 key={status.data.project.name}
                 status={status.data}

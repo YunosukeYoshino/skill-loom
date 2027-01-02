@@ -375,6 +375,12 @@ const en = {
   "nodes.mcp.snippetsHeading": "Client Connection Snippets",
   "nodes.mcp.snippetsDesc":
     "Ready-to-use configuration tailored to each agent client's protocol support.",
+  "nodes.mcp.endpointLabel": "MCP Endpoint",
+  "nodes.mcp.launchLabel": "Server Launch Command",
+  "sources.updateBanner":
+    "{count} skill updates available across {repos} repositories",
+  "sources.showUpdatesOnly": "Show updates only",
+  "projects.registerAction": "Register project",
   "nav.settings": "Settings",
   "nav.open": "Open navigation",
   "search.aria": "Search skills",
@@ -853,6 +859,12 @@ const ja: MessageCatalog = {
   "nodes.mcp.snippetsHeading": "クライアント接続スニペット",
   "nodes.mcp.snippetsDesc":
     "各エージェントの対応プロトコルに合わせた接続設定をコピーできます。",
+  "nodes.mcp.endpointLabel": "MCP エンドポイント",
+  "nodes.mcp.launchLabel": "サーバー起動コマンド",
+  "sources.updateBanner":
+    "{count} 件のスキル更新があります（{repos} リポジトリ）",
+  "sources.showUpdatesOnly": "更新ありだけ表示",
+  "projects.registerAction": "プロジェクトを登録",
   "nav.settings": "設定",
   "nav.open": "ナビゲーションを開く",
   "search.aria": "スキルを検索",

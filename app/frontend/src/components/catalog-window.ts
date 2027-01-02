@@ -1,6 +1,26 @@
-import type { SkillRow } from "@shared/api-types";
+import type { SkillRow, Tristate } from "@shared/api-types";
 
 const BATCH_SIZE = 36;
+
+const STATE_SORT_ORDER: Record<Tristate, number> = {
+  active: 0,
+  off: 1,
+  archive: 2,
+};
+
+export function sortCatalogRows(
+  rows: SkillRow[],
+  states: Record<string, Tristate>,
+  descending: boolean
+): SkillRow[] {
+  return [...rows].sort((a, b) => {
+    const order =
+      STATE_SORT_ORDER[states[a.name] ?? "off"] -
+      STATE_SORT_ORDER[states[b.name] ?? "off"];
+    if (order !== 0) return order;
+    return a.name.localeCompare(b.name) * (descending ? -1 : 1);
+  });
+}
 
 export function initialProgress(query: string) {
   return { query, limit: BATCH_SIZE };

@@ -64,6 +64,10 @@ import {
   useExternalInstall,
 } from "./external-install";
 import {
+  ClientBrandIcon,
+  resolveBrandIconKind,
+} from "@/components/client-icons";
+import {
   CatalogMaintenanceButtons,
   setSidebarMaintenanceNotice,
   useDismissOnOutside,
@@ -2302,6 +2306,54 @@ function externalSyncEntries(
   }));
 }
 
+function ExternalUpdatesBanner({
+  totalUpdatable,
+  updatableRepos,
+  tab,
+  busy,
+  updating,
+  onShowUpdates,
+  onUpdateAll,
+}: {
+  totalUpdatable: number;
+  updatableRepos: number;
+  tab: "all" | "updates" | "pinned";
+  busy: boolean;
+  updating: boolean;
+  onShowUpdates: () => void;
+  onUpdateAll: () => void;
+}) {
+  const t = useT();
+  if (totalUpdatable <= 0) return null;
+  return (
+    <div className="external-updates-banner" role="region">
+      <div className="external-updates-banner-copy">
+        <span className="external-updates-dot" aria-hidden="true" />
+        <span>
+          {t("sources.updateBanner", {
+            count: totalUpdatable,
+            repos: updatableRepos,
+          })}
+        </span>
+      </div>
+      <div className="external-updates-banner-actions">
+        {tab !== "updates" ? (
+          <Button disabled={busy} onClick={onShowUpdates}>
+            {t("sources.showUpdatesOnly")}
+          </Button>
+        ) : null}
+        <Button variant="primary" disabled={busy} onClick={onUpdateAll}>
+          {pendingLabel(
+            updating,
+            t("sources.updateAll", { count: totalUpdatable }),
+            t("common.updating")
+          )}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // fallow-ignore-next-line complexity
 export function ExternalSourcesPage() {
   const t = useT();
@@ -2427,6 +2479,9 @@ export function ExternalSourcesPage() {
           ? src.updatable.length > 0
           : settings.pinnedSources.includes(src.source)))
   );
+  const updatableRepoCount = sources.filter(
+    (src) => src.updatable.length > 0
+  ).length;
   const checkAllRunning =
     checkAll.isPending || data.checkAll?.status === "running";
   const busy = checkAllRunning || updateAll.isPending;
@@ -2446,15 +2501,6 @@ export function ExternalSourcesPage() {
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
             {checkAllRunning ? t("common.checking") : t("sources.fetchAll")}
           </Button>
-          {data.totalUpdatable > 0 ? (
-            <Button disabled={busy} onClick={() => updateAll.mutate(undefined)}>
-              {pendingLabel(
-                updateAll.isPending,
-                t("sources.updateAll", { count: data.totalUpdatable }),
-                t("common.updating")
-              )}
-            </Button>
-          ) : null}
           <Button
             variant="primary"
             onClick={() => {
@@ -2479,10 +2525,11 @@ export function ExternalSourcesPage() {
           <button
             type="button"
             aria-pressed={tab === "updates"}
+            data-has-updates={updatableRepoCount > 0 || undefined}
             onClick={() => setTab("updates")}
           >
             {t("sources.updates", {
-              count: sources.filter((src) => src.updatable.length).length,
+              count: updatableRepoCount,
             })}
           </button>
           <button
@@ -2509,6 +2556,15 @@ export function ExternalSourcesPage() {
             options={viewModeOptions(t)}
           />
         </div>
+        <ExternalUpdatesBanner
+          totalUpdatable={data.totalUpdatable}
+          updatableRepos={updatableRepoCount}
+          tab={tab}
+          busy={busy}
+          updating={updateAll.isPending}
+          onShowUpdates={() => setTab("updates")}
+          onUpdateAll={() => updateAll.mutate(undefined)}
+        />
         <div
           className={`external-sources-body ${viewMode === "list" && inspectedSource ? "has-inspector" : ""}`}
         >
@@ -2673,7 +2729,7 @@ function RemoveSourceButton({
     });
   return (
     <Button
-      className="ml-auto"
+      variant="danger"
       disabled={disabled}
       onClick={async () => {
         const ok = await confirm({
@@ -2858,23 +2914,13 @@ function ExternalSourceDetailView({
   return (
     <WorkbenchShell
       title={data.source}
+      count={data.installed.length}
       overline={t("detail.overline", { source })}
       current="external-sources"
       screen="sources"
       decks={data.decks}
-    >
-      <div className="external-detail-stage">
-        {imported ? (
-          <ImportedNotice imported={imported} installed={data.installed} />
-        ) : null}
-        <ExternalSourceDetailStatus
-          data={data}
-          source={source}
-          actions={actions}
-          applyGlobal={applyGlobal}
-        />
-        <OgpBanner source={source} />
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+      actions={
+        <>
           <Link
             to="/external-sources"
             className="refined-button refined-button-secondary"
@@ -2903,7 +2949,20 @@ function ExternalSourceDetailView({
             pending={actions.removeSource.isPending}
             onConfirm={() => actions.removeSource.mutate()}
           />
-        </div>
+        </>
+      }
+    >
+      <div className="external-detail-stage">
+        {imported ? (
+          <ImportedNotice imported={imported} installed={data.installed} />
+        ) : null}
+        <ExternalSourceDetailStatus
+          data={data}
+          source={source}
+          actions={actions}
+          applyGlobal={applyGlobal}
+        />
+        <OgpBanner source={source} />
         <ExternalGlobalToggle
           installed={data.installed}
           busy={detailBusy}
@@ -3055,7 +3114,7 @@ function InstalledExternalCard({
   const confirm = useConfirm();
   return (
     <div className="refined-row external-installed-row">
-      <div className="mb-1 flex flex-wrap items-center gap-3">
+      <div className="mb-1.5 flex flex-wrap items-center gap-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -3075,20 +3134,10 @@ function InstalledExternalCard({
             {t("install.justImported")}
           </SkillStatePill>
         ) : null}
-      </div>
-      <p className="m-0 mb-2 text-sm text-[var(--color-ink-2)]">
-        {skill.description}
-      </p>
-      <div className="mb-2 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)]">
-        {skill.path} · {skill.state}
-      </div>
-      {skill.hasUpdate ? (
-        <div className="mb-2">
-          <span className="text-xs text-[var(--color-warn)]">
-            {t("detail.hasUpdate")}
-          </span>
-          <div className="mt-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {skill.hasUpdate ? (
             <Button
+              variant="primary"
               disabled={detailBusy}
               onClick={() => actions.updateOne.mutate(skill.name)}
             >
@@ -3098,27 +3147,44 @@ function InstalledExternalCard({
                 t("common.updating")
               )}
             </Button>
-          </div>
+          ) : null}
+          <Button
+            variant="danger"
+            disabled={detailBusy}
+            onClick={async () => {
+              const ok = await confirm({
+                title: t("detail.removeTitle", { name: skill.name }),
+                body: t("detail.removeConfirm"),
+                confirmLabel: t("detail.remove"),
+                tone: "danger",
+              });
+              if (ok) actions.remove.mutate(skill.name);
+            }}
+          >
+            {pendingLabel(
+              actions.remove.isPending,
+              t("detail.remove"),
+              t("common.processing")
+            )}
+          </Button>
         </div>
-      ) : null}
-      <Button
-        disabled={detailBusy}
-        onClick={async () => {
-          const ok = await confirm({
-            title: t("detail.removeTitle", { name: skill.name }),
-            body: t("detail.removeConfirm"),
-            confirmLabel: t("detail.remove"),
-            tone: "danger",
-          });
-          if (ok) actions.remove.mutate(skill.name);
-        }}
-      >
-        {pendingLabel(
-          actions.remove.isPending,
-          t("detail.remove"),
-          t("common.processing")
-        )}
-      </Button>
+      </div>
+      <p className="m-0 mb-1.5 text-sm text-[var(--color-ink-2)]">
+        {skill.description}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 font-[family-name:var(--font-mono)] text-xs text-[var(--color-ink-2)]">
+        <span>
+          {skill.path} · {skill.state}
+        </span>
+        {skill.hasUpdate ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="text-[var(--color-warn-text)]">
+              {t("detail.hasUpdate")}
+            </span>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -3289,13 +3355,21 @@ export function SettingsPage() {
                   key={target.label}
                   className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-3"
                 >
-                  <div className="min-w-0">
-                    <p className="m-0 font-medium text-[var(--ink)]">
-                      {target.label}
-                    </p>
-                    <p className="m-0 mt-0.5 font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
-                      {target.path}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--color-paper-2)] text-[var(--ink)]">
+                      <ClientBrandIcon
+                        kind={resolveBrandIconKind(target.label)}
+                        size={15}
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="m-0 font-medium text-[var(--ink)]">
+                        {target.label}
+                      </p>
+                      <p className="m-0 mt-0.5 font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                        {target.path}
+                      </p>
+                    </div>
                   </div>
                   <span className="font-[family-name:var(--font-mono)] text-xs font-medium text-[var(--color-accent-strong)] [font-variant-numeric:tabular-nums]">
                     {target.skills.length}

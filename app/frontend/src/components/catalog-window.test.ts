@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { catalogWindow } from "./catalog-window";
+import { catalogWindow, sortCatalogRows } from "./catalog-window";
 
 const rows = Array.from({ length: 304 }, (_, index) => ({
   name: `skill-${index}`,
@@ -55,4 +55,41 @@ test("short and empty results have no further batch or stale selection", () => {
   const empty = catalogWindow([], rows[0].name, "empty");
   expect(empty.selected).toBeUndefined();
   expect(empty.hasMore).toBe(false);
+});
+
+test("sortCatalogRows places active skills first, then off and archive, sorted alphabetically within each group", () => {
+  const sample = ["gamma", "delta", "alpha", "ext-two", "beta", "ext-one"].map(
+    (name) => ({
+      name,
+      category: "dev",
+      description: "",
+      source: "custom",
+      state: "off",
+    })
+  );
+  const states = {
+    alpha: "active",
+    beta: "active",
+    "ext-one": "active",
+    "ext-two": "off",
+    gamma: "off",
+    delta: "archive",
+  } as const;
+
+  expect(sortCatalogRows(sample, states, false).map((r) => r.name)).toEqual([
+    "alpha",
+    "beta",
+    "ext-one",
+    "ext-two",
+    "gamma",
+    "delta",
+  ]);
+  expect(sortCatalogRows(sample, states, true).map((r) => r.name)).toEqual([
+    "ext-one",
+    "beta",
+    "alpha",
+    "gamma",
+    "ext-two",
+    "delta",
+  ]);
 });

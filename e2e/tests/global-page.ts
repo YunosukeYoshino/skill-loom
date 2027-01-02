@@ -75,9 +75,10 @@ export function cellWidths(browser: Browser, skill: string) {
 
 export async function selectedRowPixels(app: App, browser: Browser) {
   const box = await rowBox(browser, 'tr[data-selected="true"]');
+  const inset = 2;
   const [leftEdge, ...corners] = await pixelsAt(app, browser, [
-    { x: box.left + 1, y: (box.top + box.bottom) / 2 },
-    ...cornerPoints(box, 1),
+    { x: box.left + inset, y: (box.top + box.bottom) / 2 },
+    ...cornerPoints(box, inset),
   ]);
   return { corners, leftEdge };
 }
@@ -87,7 +88,6 @@ export async function focusedRowPixels(app: App, browser: Browser) {
   const edges = edgePoints(box, 10);
   const pixels = await pixelsAt(app, browser, [
     ...cornerPoints(box, 1),
-    ...cornerPoints(box, 3),
     ...edges.top,
     ...edges.bottom,
     ...edges.left,
@@ -98,7 +98,6 @@ export async function focusedRowPixels(app: App, browser: Browser) {
   ];
   return {
     corners: pixels.splice(0, 4),
-    cornerArcs: pixels.splice(0, 4),
     edges: {
       top: nextColors(edges.top),
       bottom: nextColors(edges.bottom),
@@ -135,7 +134,7 @@ async function tabThroughRows(browser: Browser, key: "Tab" | "Shift+Tab") {
 export async function tabThroughRowsBothWays(browser: Browser, screen: Screen) {
   await screen.getByRole("button", "alpha").focus();
   const down = await tabThroughRows(browser, "Tab");
-  await stateRadio(screen, "gamma", "Off").focus();
+  await stateRadio(screen, "delta", "Archive").focus();
   const up = await tabThroughRows(browser, "Shift+Tab");
   return { down, up };
 }

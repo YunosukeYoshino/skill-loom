@@ -30,8 +30,17 @@
   margin: 4px 0 0;
 }
 
+.projects-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-block: 10px;
+}
+
 .projects-commit-note {
-  margin-block: 14px 10px;
+  margin: 0;
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
@@ -42,8 +51,8 @@
   align-items: center;
   gap: 8px;
   width: fit-content;
-  min-height: 32px;
-  margin-bottom: 12px;
+  min-height: 28px;
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--muted);
 }

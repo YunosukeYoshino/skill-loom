@@ -22,7 +22,7 @@ export function HermesBulkSync({
 }) {
   if (!profiles?.length) return null;
   return (
-    <details className="mx-5 my-3 text-xs">
+    <details className="flex-none border-b border-[var(--border)] bg-[var(--color-paper-2)] px-5 py-2 text-xs">
       <summary className="cursor-pointer">
         {l("Hermes Agent 一括反映", "Hermes Agent bulk sync")}
       </summary>

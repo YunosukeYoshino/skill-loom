@@ -376,8 +376,13 @@ html[lang="ja"] .external-eyebrow {
   line-height: 1;
 }
 
-/* Popover card docked cleanly above the bottom icon bar */
+/* Popover card floating cleanly above the bottom icon bar without shifting nav */
 .sidebar-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 8px;

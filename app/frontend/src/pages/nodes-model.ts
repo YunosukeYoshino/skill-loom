@@ -153,12 +153,16 @@ export function buildMcpLaunchCommand(
   return `MY_SKILLS_MCP_DECKS=${shellQuote(deckCsv)} MY_SKILLS_MCP_PORT=${port} MY_SKILLS_MCP_INCLUDE_CORE=${includeCore ? 1 : 0} ./skill-loom mcp`;
 }
 
+export function normalizeMcpEndpoint(mcpUrl: string): string {
+  const base = mcpUrl.replace(/\/+$/, "");
+  return base.endsWith("/mcp") ? base : `${base}/mcp`;
+}
+
 export function buildClientSnippet(
   client: RemoteClientId,
   mcpUrl: string
 ): string {
-  const base = mcpUrl.replace(/\/+$/, "");
-  const endpoint = base.endsWith("/mcp") ? base : `${base}/mcp`;
+  const endpoint = normalizeMcpEndpoint(mcpUrl);
 
   if (client === "grok") {
     return [

@@ -96,9 +96,6 @@ function NodeRegisterForm({
           ))}
         </select>
       </div>
-      <div className="nodes-field">
-        <span className="sr-only">{t("nodes.form.register")}</span>
-      </div>
       <Button type="submit" disabled={busy || !name.trim() || !effectiveDeck}>
         {t("nodes.form.register")}
       </Button>

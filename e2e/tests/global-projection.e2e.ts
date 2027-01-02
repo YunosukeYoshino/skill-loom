@@ -178,46 +178,62 @@ describe("global projection", () => {
     ).toBeVisible();
   });
 
-  test("keeps the selection line and focus ring inside the rounded row", async ({
+  test("fills the selected row flush without curved corner artifacts", async ({
     app,
     browser,
     screen,
   }) => {
-    const white = "255,255,255,255";
-    const insideRoundedRow = {
-      corners: [white, white, white, white],
-      leftEdge: "19,95,206,255",
+    const selected = "230,239,255,255";
+    const flushSelectedRow = {
+      corners: [selected, selected, selected, selected],
+      leftEdge: selected,
     };
     await screen.getByRole("button", "delta").tap();
-    expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
+    expect(await selectedRowPixels(app, browser)).toEqual(flushSelectedRow);
 
     await screen
       .getByRole("complementary", "Skill details")
       .getByRole("radio", "Archive")
       .focus();
-    expect(await selectedRowPixels(app, browser)).toEqual(insideRoundedRow);
+    expect(await selectedRowPixels(app, browser)).toEqual(flushSelectedRow);
   });
 
   const accent = "19,95,206,255";
-  const white = "255,255,255,255";
-  const unbrokenRoundedRing = {
-    corners: [white, white, white, white],
-    cornerArcs: [accent, accent, accent, accent],
+  const unbrokenFocusRing = {
+    corners: [accent, accent, accent, accent],
     edges: { top: [accent], bottom: [accent], left: [accent], right: [accent] },
   };
 
-  test("draws an unbroken rounded focus ring on an unselected row", async ({
+  test("orders active skills first, followed by off and archive alphabetically", async ({
+    browser,
+  }) => {
+    const names = await browser.evaluate(() =>
+      [...document.querySelectorAll(".nordic-global .skill-select")].map(
+        (el) => el.textContent
+      )
+    );
+    expect(names).toEqual([
+      "alpha",
+      "beta",
+      "ext-one",
+      "ext-two",
+      "gamma",
+      "delta",
+    ]);
+  });
+
+  test("draws an unbroken focus ring on an unselected row", async ({
     app,
     browser,
     screen,
   }) => {
     await stateRadio(screen, "beta", "Active").press("Tab");
-    await screen.getByRole("button", "delta", { pressed: false }).waitFor();
+    await screen.getByRole("button", "ext-one", { pressed: false }).waitFor();
 
-    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenFocusRing);
   });
 
-  test("draws an unbroken rounded focus ring on the selected row", async ({
+  test("draws an unbroken focus ring on the selected row", async ({
     app,
     browser,
     screen,
@@ -225,18 +241,18 @@ describe("global projection", () => {
     await screen.getByRole("button", "delta").press("Enter");
     await screen.getByRole("button", "delta", { pressed: true }).waitFor();
 
-    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenRoundedRing);
+    expect(await focusedRowPixels(app, browser)).toEqual(unbrokenFocusRing);
   });
 
   test("keeps the cells in place when a row takes focus", async ({
     browser,
     screen,
   }) => {
-    const unfocused = await cellWidths(browser, "delta");
+    const unfocused = await cellWidths(browser, "ext-one");
     await stateRadio(screen, "beta", "Active").press("Tab");
 
-    await expect(screen.getByRole("button", "delta")).toBeFocused();
-    expect(await cellWidths(browser, "delta")).toEqual(unfocused);
+    await expect(screen.getByRole("button", "ext-one")).toBeFocused();
+    expect(await cellWidths(browser, "ext-one")).toEqual(unfocused);
   });
 
   for (const width of [1440, 1200, 900, 390]) {
