@@ -585,6 +585,18 @@ export async function externalSkillStillUpdatable(
     ([, taskName]) => taskName === name
   );
   if (!task) return false;
+  if (externalCandidatesFile()) {
+    try {
+      const updatable = await updatableSkillsForSource(
+        lock,
+        task[0],
+        externalSkillCandidates(task[0])
+      );
+      return updatable.includes(name);
+    } catch {
+      return true;
+    }
+  }
   const [, , hasUpdate, error] = await checkInstalledSkillRemoteUpdate(task);
   return Boolean(error) || hasUpdate;
 }

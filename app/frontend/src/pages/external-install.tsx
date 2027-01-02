@@ -57,6 +57,7 @@ export function useExternalInstall({
       ["global"],
       ["external-sources"],
       ["external-source"],
+      ["source-pins"],
     ])
       void qc.invalidateQueries({ queryKey });
     void qc.invalidateQueries({

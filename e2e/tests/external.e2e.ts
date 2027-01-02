@@ -1,13 +1,115 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
 import type { Browser } from "@e2e-dev/web";
-import { describe, letSkillsCliSucceed, sandbox, test } from "./fixtures.ts";
+import {
+  describe,
+  letSkillsCliSucceed,
+  letSkillsCliUpdate,
+  publishUpstreamSkillUpdate,
+  sandbox,
+  test,
+} from "./fixtures.ts";
 import { cornerPoints, pixelsAt } from "./pixels.ts";
 
 const source = "e2e-owner/e2e-skills";
 const previewPath = `/external-preview?source=${encodeURIComponent(source)}`;
+const updatedExtOne =
+  "---\nname: ext-one\ndescription: E2E external skill one (updated)\n---\n\n# ext-one\n\nUpdated in end-to-end tests.\n";
+
+const clearUpstreamUpdates = async (baseUrl: string | undefined) => {
+  const candidatesPath = join(sandbox, "candidates.json");
+  const candidates = JSON.parse(readFileSync(candidatesPath, "utf8")) as Array<{
+    name: string;
+    contentHash?: string;
+  }>;
+  writeFileSync(
+    candidatesPath,
+    JSON.stringify(candidates.map(({ contentHash: _, ...row }) => row))
+  );
+  await fetch(new URL(`/api/external-sources/${source}`, baseUrl));
+};
+
+const withUpstreamExtOneUpdate = async (
+  baseUrl: string | undefined,
+  run: () => Promise<void>
+) => {
+  publishUpstreamSkillUpdate("ext-one", updatedExtOne);
+  try {
+    await run();
+  } finally {
+    await clearUpstreamUpdates(baseUrl);
+  }
+};
+
+const fetchUpdatesOnSourcesList = async (
+  app: { open: (path: string) => Promise<unknown> },
+  screen: Screen
+) => {
+  await app.open("/external-sources");
+  await screen.getByRole("button", "Fetch all").tap();
+  await expect(screen.getByRole("button", "Updates 1")).toBeVisible();
+};
+
+const expectSingleUpdateControlsOnList = async (screen: Screen) => {
+  await expect(screen.getByRole("button", "Updates 1")).toBeVisible();
+  await expect(
+    screen.getByRole("button", "Update all with updates (1)")
+  ).toBeVisible();
+  await expect(screen.getByRole("button", "Pull updates (1)")).toBeVisible();
+};
+
+const openSourceFromListWithUpdate = async (
+  app: { open: (path: string) => Promise<unknown> },
+  screen: Screen
+) => {
+  await fetchUpdatesOnSourcesList(app, screen);
+  await screen.getByRole("link", source, { exact: false }).tap();
+  await expect(screen.getByText("Update available")).toBeVisible();
+};
+
+const updateFromDetailAndVerifyCacheRefresh = async (
+  app: App,
+  browser: Browser,
+  screen: Screen,
+  buttonLabel: "Update" | "Update all in this source (1)"
+) => {
+  await withUpstreamExtOneUpdate(app.baseUrl, async () => {
+    letSkillsCliUpdate();
+    let pinFetches = 0;
+    await browser.route(
+      { method: "GET", url: "**/api/source-pins" },
+      (route) => {
+        pinFetches += 1;
+        return route.fallback();
+      }
+    );
+
+    await fetchUpdatesOnSourcesList(app, screen);
+    const pinsBeforeUpdate = pinFetches;
+    await screen.getByRole("link", source, { exact: false }).tap();
+    await expect(screen.getByRole("button", buttonLabel)).toBeVisible();
+
+    await screen.getByRole("button", buttonLabel).tap();
+    await expect(screen.getByText("Updated: ext-one")).toBeVisible();
+    await expect(screen.getByText("Update available")).not.toBeVisible();
+    await expect(
+      screen.getByRole("button", "Update all in this source (1)")
+    ).not.toBeVisible();
+    expect(
+      readFileSync(join(sandbox, "active", "ext-one", "SKILL.md"), "utf8")
+    ).toBe(updatedExtOne);
+
+    await screen.getByRole("link", "Back to sources").tap();
+    await expect(screen.getByRole("button", "Updates 0")).toBeVisible();
+    await expect(screen.getByText("Up to date")).toBeVisible();
+    await expect(
+      screen.getByRole("button", "Update all with updates (1)")
+    ).not.toBeVisible();
+    await expect.poll(() => pinFetches).toBeGreaterThan(pinsBeforeUpdate);
+  });
+};
 
 const appJson = async (baseUrl: string | undefined, path: string) => {
   const response = await fetch(new URL(path, baseUrl));
@@ -338,6 +440,126 @@ describe("external sources", () => {
 
     await expect(screen.getByText("Skill updates detected: 1")).toBeVisible();
     await expect(screen.getByRole("button", "Updates 1")).toBeVisible();
+  });
+
+  test("checks external updates from sidebar Maintenance and shows detected updates", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await withUpstreamExtOneUpdate(app.baseUrl, async () => {
+      await app.open("/global");
+      await screen.getByRole("button", "Maintenance").tap();
+      await screen.getByRole("button", "Check external updates").tap();
+
+      await expect(
+        screen.getByRole("heading", "External sources")
+      ).toBeVisible();
+      expect(await browser.evaluate(() => window.location.pathname)).toBe(
+        "/external-sources"
+      );
+      await expectSingleUpdateControlsOnList(screen);
+      await expect(
+        screen.getByText("Update check complete: 1 skills have updates")
+      ).toBeVisible();
+    });
+  });
+
+  test("updates an external skill from the external sources list", async ({
+    app,
+    screen,
+  }) => {
+    await withUpstreamExtOneUpdate(app.baseUrl, async () => {
+      letSkillsCliUpdate();
+      await fetchUpdatesOnSourcesList(app, screen);
+      await screen.getByRole("button", "Update all with updates (1)").tap();
+
+      await expect(
+        screen.getByRole("status").filter({ hasText: "Updated: ext-one" })
+      ).toBeVisible();
+      await expect(screen.getByRole("button", "Updates 0")).toBeVisible();
+      await expect(
+        screen.getByRole("button", "Update all with updates (1)")
+      ).not.toBeVisible();
+      await expect(
+        screen.getByRole("button", "Pull updates (1)")
+      ).not.toBeVisible();
+      await expect(screen.getByText("Up to date")).toBeVisible();
+      expect(
+        readFileSync(join(sandbox, "active", "ext-one", "SKILL.md"), "utf8")
+      ).toBe(updatedExtOne);
+
+      await screen.getByRole("link", "Browse (2)").tap();
+      await expect(screen.getByRole("heading", "ext-one")).toBeVisible();
+      await expect(screen.getByText("Update available")).not.toBeVisible();
+    });
+  });
+
+  test("updates a single skill from the source detail page and refreshes the list cache", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await updateFromDetailAndVerifyCacheRefresh(app, browser, screen, "Update");
+  });
+
+  test("updates all skills in a source from the detail page and refreshes the list cache", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await updateFromDetailAndVerifyCacheRefresh(
+      app,
+      browser,
+      screen,
+      "Update all in this source (1)"
+    );
+  });
+
+  test("keeps the external sources list intact when Update all fails", async ({
+    app,
+    screen,
+  }) => {
+    await withUpstreamExtOneUpdate(app.baseUrl, async () => {
+      const beforeContent = readFileSync(
+        join(sandbox, "active", "ext-one", "SKILL.md"),
+        "utf8"
+      );
+      await fetchUpdatesOnSourcesList(app, screen);
+      await screen.getByRole("button", "Update all with updates (1)").tap();
+
+      await expect(
+        screen
+          .getByRole("status")
+          .filter({ hasText: "Failed to update: ext-one" })
+      ).toBeVisible();
+      await expectSingleUpdateControlsOnList(screen);
+      expect(
+        readFileSync(join(sandbox, "active", "ext-one", "SKILL.md"), "utf8")
+      ).toBe(beforeContent);
+    });
+  });
+
+  test("keeps the source detail page intact when Update fails", async ({
+    app,
+    screen,
+  }) => {
+    await withUpstreamExtOneUpdate(app.baseUrl, async () => {
+      await openSourceFromListWithUpdate(app, screen);
+
+      await screen.getByRole("button", "Update").tap();
+      await expect(
+        screen.getByText("Update failed:", { exact: false })
+      ).toBeVisible();
+      await expect(screen.getByText("Update available")).toBeVisible();
+
+      await screen.getByRole("button", "Update all in this source (1)").tap();
+      await expect(screen.getByText("Failed to update: ext-one")).toBeVisible();
+      await expect(screen.getByText("Update available")).toBeVisible();
+
+      await screen.getByRole("link", "Back to sources").tap();
+      await expect(screen.getByRole("button", "Updates 1")).toBeVisible();
+    });
   });
 
   test("reports the skills CLI failure when turning a source skill on", async ({

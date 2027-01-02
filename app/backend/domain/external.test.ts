@@ -25,6 +25,7 @@ import {
   collectUpdatableSkillNames,
   externalCliRemoveName,
   externalRemoveCommand,
+  externalSkillStillUpdatable,
   externalSourceRemovalPlan,
   externalSourceStatusNotice,
   externalSourceSummary,
@@ -296,6 +297,32 @@ describe("collectUpdatableSkillNames", () => {
     expect(
       await collectUpdatableSkillNames(lock, "Owner-Two/repo-two")
     ).toEqual([[], []]);
+  });
+});
+
+describe("externalSkillStillUpdatable", () => {
+  test("candidates fixture 使用時はローカル更新後に更新なしへ切り替わる", async () => {
+    const updatedBody = "updated alpha\n";
+    place("active", "alpha", "old alpha\n");
+    useCandidates([
+      {
+        name: "alpha",
+        path: "skills/alpha/SKILL.md",
+        contentHash: sha256(Buffer.from(updatedBody)),
+      },
+    ]);
+
+    expect(await externalSkillStillUpdatable(lock, "alpha")).toBe(true);
+
+    place("active", "alpha", updatedBody);
+    expect(await externalSkillStillUpdatable(lock, "alpha")).toBe(false);
+  });
+
+  test("candidates fixture の読み込みに失敗したときは安全側（true）に倒す", async () => {
+    place("active", "alpha", "old alpha\n");
+    setEnv("MY_SKILLS_EXTERNAL_CANDIDATES_FILE", dir("missing.json"));
+
+    expect(await externalSkillStillUpdatable(lock, "alpha")).toBe(true);
   });
 });
 

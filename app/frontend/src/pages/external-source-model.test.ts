@@ -6,6 +6,9 @@ import type {
 } from "../../../shared/api-types";
 import {
   externalGlobalSelection,
+  invalidateExternalSourceRelated,
+  isExternalSourceDetail,
+  syncExternalUpdateResult,
   updateExternalGlobal,
   externalSourceActivity,
   updatedSourcesFromError,
@@ -154,4 +157,78 @@ test("writeSourcesList keeps its list when an older list fetch finishes later", 
   finishFetch({ ...sourcesBody, totalUpdatable: 0, updateStatusBySource: {} });
   await stale;
   expect(qc.getQueryData<unknown>(["external-sources"])).toEqual(sourcesBody);
+});
+
+const detailBody: ExternalSourceDetailPayload = {
+  page: "external-source-detail",
+  title: "owner/beta",
+  message: [{ code: "api.updated", params: { names: "beta" } }],
+  decks: [],
+  source: "owner/beta",
+  installed: [],
+  available: [],
+  replaceable: [],
+  updatable: [],
+  removal: { remove: [], keepVendor: [], decks: 0 },
+};
+
+test("isExternalSourceDetail distinguishes detail payloads from list or error bodies", () => {
+  expect(isExternalSourceDetail(detailBody)).toBe(true);
+  expect(isExternalSourceDetail(sourcesBody)).toBe(false);
+  expect(isExternalSourceDetail({ detail: "boom" })).toBe(false);
+  expect(isExternalSourceDetail(null)).toBe(false);
+});
+
+test("syncExternalUpdateResult updates detail cache and invalidates list, pins, and workbench", async () => {
+  const qc = new QueryClient();
+  qc.setQueryData(["external-sources"], sourcesBody);
+  qc.setQueryData(["source-pins"], { "owner/beta": ["aaaaaaa"] });
+  qc.setQueryData(["workbench"], { globalCounts: { active: 1, total: 2 } });
+
+  await syncExternalUpdateResult(qc, detailBody, "owner/beta");
+
+  expect(
+    qc.getQueryData<ExternalSourceDetailPayload>([
+      "external-source",
+      "owner/beta",
+    ])
+  ).toEqual(detailBody);
+  expect(qc.getQueryState(["external-sources"])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(["source-pins"])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(["workbench"])?.isInvalidated).toBe(true);
+});
+
+test("syncExternalUpdateResult writes sources list and invalidates cached detail, pins, and workbench", async () => {
+  const qc = new QueryClient();
+  qc.setQueryData(["external-source", "owner/beta"], detailBody);
+  qc.setQueryData(["source-pins"], { "owner/beta": ["aaaaaaa"] });
+  qc.setQueryData(["workbench"], { globalCounts: { active: 1, total: 2 } });
+
+  await syncExternalUpdateResult(qc, sourcesBody as never);
+
+  expect(qc.getQueryData<unknown>(["external-sources"])).toEqual(sourcesBody);
+  expect(
+    qc.getQueryState(["external-source", "owner/beta"])?.isInvalidated
+  ).toBe(true);
+  expect(qc.getQueryState(["source-pins"])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(["workbench"])?.isInvalidated).toBe(true);
+});
+
+test("invalidateExternalSourceRelated invalidates requested scopes along with pins and workbench", () => {
+  const qc = new QueryClient();
+  qc.setQueryData(["external-sources"], sourcesBody);
+  qc.setQueryData(["external-source", "owner/beta"], detailBody);
+  qc.setQueryData(["global", false], { page: "global" });
+  qc.setQueryData(["source-pins"], {});
+  qc.setQueryData(["workbench"], {});
+
+  invalidateExternalSourceRelated(qc, { list: true, global: true });
+
+  expect(qc.getQueryState(["external-sources"])?.isInvalidated).toBe(true);
+  expect(
+    qc.getQueryState(["external-source", "owner/beta"])?.isInvalidated
+  ).toBe(false);
+  expect(qc.getQueryState(["global", false])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(["source-pins"])?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(["workbench"])?.isInvalidated).toBe(true);
 });

@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test as base } from "@e2e-dev/web";
@@ -24,6 +25,40 @@ done
 
 export const letSkillsCliSucceed = () =>
   writeFileSync(join(sandbox, "bin", "skills"), installRequestedSkills);
+
+const updateRequestedSkill = `#!/usr/bin/env bash
+set -euo pipefail
+sandbox="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "\${2:-}" = "update" ] && [ -n "\${3:-}" ] && [ -f "$sandbox/upstream/$3.md" ]; then
+  mkdir -p "$sandbox/active/$3"
+  cp "$sandbox/upstream/$3.md" "$sandbox/active/$3/SKILL.md"
+  exit 0
+fi
+echo "e2e: unexpected skills CLI invocation: $*" >&2
+exit 1
+`;
+
+export const letSkillsCliUpdate = () =>
+  writeFileSync(join(sandbox, "bin", "skills"), updateRequestedSkill);
+
+export const publishUpstreamSkillUpdate = (skill: string, content: string) => {
+  const candidatesPath = join(sandbox, "candidates.json");
+  const candidates = JSON.parse(readFileSync(candidatesPath, "utf8")) as Array<{
+    name: string;
+    contentHash?: string;
+  }>;
+  const contentHash = createHash("sha256").update(content).digest("hex");
+  writeFileSync(
+    candidatesPath,
+    JSON.stringify(
+      candidates.map((row) =>
+        row.name === skill ? { ...row, contentHash } : row
+      )
+    )
+  );
+  mkdirSync(join(sandbox, "upstream"), { recursive: true });
+  writeFileSync(join(sandbox, "upstream", `${skill}.md`), content);
+};
 
 type FolderPickerReply =
   | { status: 200; json: { path: string } }
