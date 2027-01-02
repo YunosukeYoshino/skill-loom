@@ -94,7 +94,7 @@
   background: var(--selected);
 }
 
-.refined-row:has(:focus-visible) {
+.refined-row:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

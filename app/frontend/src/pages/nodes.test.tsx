@@ -20,6 +20,7 @@ import {
   countExposedSkills,
   hubAuthLabel,
   nodeSyncState,
+  normalizeMcpEndpoint,
   shellQuote,
   summarizeNodes,
 } from "./nodes-model";
@@ -200,6 +201,12 @@ describe("nodes-model", () => {
     ).toBe(0);
     expect(hubAuthLabel("tailscale-and-bearer")).toBe("Tailscale ID + Bearer");
 
+    expect(normalizeMcpEndpoint("https://mcp.example.test")).toBe(
+      "https://mcp.example.test/mcp"
+    );
+    expect(normalizeMcpEndpoint("https://mcp.example.test/mcp/")).toBe(
+      "https://mcp.example.test/mcp"
+    );
     expect(buildClientSnippet("grok", "https://mcp.example.com")).toContain(
       "https://mcp.example.com/mcp"
     );
@@ -244,6 +251,17 @@ describe("NodesPage", () => {
       expect(populatedHtml).toContain('role="region"');
       expect(populatedHtml).toContain('scope="col"');
       expect(populatedHtml).toContain('scope="row"');
+
+      const originOnlyHtml = await renderNodesPage([], {
+        ...SAMPLE_OVERVIEW,
+        mcp: {
+          ...SAMPLE_OVERVIEW.mcp,
+          publicResourceUrl: "https://mcp.example.test",
+        },
+      });
+      expect(originOnlyHtml).toContain(
+        '<pre class="nodes-cmd">https://mcp.example.test/mcp</pre>'
+      );
 
       const missingDeckHtml = await renderNodesPage(
         [{ ...SAMPLE_NODES[0]!, deck: "removed-deck" }],

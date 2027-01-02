@@ -67,6 +67,7 @@ export function SkillWorkspacePage({
   } = session;
   const data = view.data;
   const canEdit = editable || hasWork;
+  const showDrawer = chat && (canEdit || active);
   const leaveEditor = useUnsavedEditor(unsaved, () => setEditor(null), l);
 
   const heading = workspaceHeading(data, source, l, t);
@@ -127,7 +128,7 @@ export function SkillWorkspacePage({
   }
 
   function renderDrawer() {
-    if (!chat || !canEdit) return undefined;
+    if (!showDrawer) return undefined;
     const actionError = (codexAction.error as Error | null) || streamError;
     return (
       <CodexConversation

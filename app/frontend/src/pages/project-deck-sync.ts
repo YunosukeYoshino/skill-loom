@@ -45,13 +45,14 @@ export function useDeckSync({
   const { settings } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   return useMutation({
-    mutationFn: (revision: string | undefined) =>
-      syncAfterApproval(
+    mutationFn: async (revision: string | undefined) => {
+      const target = project;
+      const status = await syncAfterApproval(
         (removed, deck) =>
           confirm({
             title: l(
-              `${project} を ${deck} に同期しますか？`,
-              `Sync ${project} with ${deck}?`
+              `${target} を ${deck} に同期しますか？`,
+              `Sync ${target} with ${deck}?`
             ),
             body: l(
               "デッキに無いスキルをこのプロジェクトから外します。コミットすると全員のリポジトリから削除されます。",
@@ -66,16 +67,18 @@ export function useDeckSync({
             confirmLabel: l("外して同期", "Sync and remove"),
             tone: "danger",
           }),
-        () => api.planProjectSync(project, force),
+        () => api.planProjectSync(target, force),
         (approved) =>
           api
-            .syncProject(project, force, approved, revision)
+            .syncProject(target, force, approved, revision)
             .catch(unlessUnapproved)
-      ),
-    onSuccess: (status) => {
-      if (!status) return;
+      );
+      return status ? { target, status } : null;
+    },
+    onSuccess: (result) => {
+      if (!result) return;
       onSynced();
-      qc.setQueryData(["project", project], status);
+      qc.setQueryData(["project", result.target], result.status);
     },
   });
 }

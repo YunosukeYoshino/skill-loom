@@ -6,7 +6,11 @@ import { useConfirm } from "@/components/dialog";
 import { Button, Message, WorkbenchShell } from "@/components/ui";
 import { useT, useUiSettings } from "@/settings/react";
 import "@/styles/projects.css";
-import type { Project, ProjectPreview } from "@shared/project-types";
+import type {
+  Project,
+  ProjectList,
+  ProjectPreview,
+} from "@shared/project-types";
 import { useDeckSync } from "./project-deck-sync";
 import {
   applyProjectSkillSelection,
@@ -142,12 +146,17 @@ export function ProjectsPage() {
   const [imported, setImported] = useState("");
   const list = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const projects = list.data?.projects ?? [];
+  const validSelected =
+    selected && projects.some((p) => p.name === selected) ? selected : "";
+  useEffect(() => {
+    if (!validSelected && !adding && projects.length > 0) {
+      setSelected(projects[0]!.name);
+    } else if (selected && !validSelected && !list.isFetching) {
+      setSelected("");
+    }
+  }, [selected, validSelected, adding, projects, list.isFetching]);
   const activeProject =
-    selected && projects.some((p) => p.name === selected)
-      ? selected
-      : !adding && projects.length > 0
-        ? projects[0]!.name
-        : "";
+    validSelected || (!adding && projects.length > 0 ? projects[0]!.name : "");
   const status = useQuery({
     queryKey: ["project", activeProject],
     queryFn: () => api.project(activeProject),
@@ -156,6 +165,14 @@ export function ProjectsPage() {
   const registration = useMutation({
     mutationFn: () => api.registerProject(name, path, deck || undefined),
     onSuccess: (p) => {
+      qc.setQueryData<ProjectList>(["projects"], (current) => {
+        if (!current) return current;
+        const next = [
+          ...current.projects.filter((item) => item.name !== p.name),
+          p,
+        ].sort((a, b) => a.name.localeCompare(b.name));
+        return { ...current, projects: next };
+      });
       selectProject(p.name);
       setName("");
       setPath("");
@@ -173,7 +190,7 @@ export function ProjectsPage() {
     },
   });
   const change = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       action,
       skill,
       revision,
@@ -181,20 +198,24 @@ export function ProjectsPage() {
       action: "install" | "update" | "remove" | "preview";
       skill?: string;
       revision?: string;
-    }) =>
-      action === "preview"
-        ? api.planProjectSync(activeProject, force)
-        : api.projectSkill(
-            activeProject,
-            skill!,
-            action,
-            Boolean(revision),
-            revision
-          ),
+    }) => {
+      const target = activeProject;
+      const data =
+        action === "preview"
+          ? await api.planProjectSync(target, force)
+          : await api.projectSkill(
+              target,
+              skill!,
+              action,
+              Boolean(revision),
+              revision
+            );
+      return { target, data };
+    },
     onMutate: () => deckSync.reset(),
-    onSuccess: (data) => {
+    onSuccess: ({ target, data }) => {
       setReview(null);
-      qc.setQueryData(["project", activeProject], data);
+      qc.setQueryData(["project", target], data);
     },
   });
   const deckSync = useDeckSync({
@@ -222,19 +243,36 @@ export function ProjectsPage() {
     onSuccess: setReview,
   });
   const unregister = useMutation({
-    mutationFn: () => api.unregisterProject(activeProject),
-    onSuccess: () => {
+    mutationFn: async () => {
+      const target = activeProject;
+      await api.unregisterProject(target);
+      return target;
+    },
+    onSuccess: (removed) => {
+      qc.setQueryData<ProjectList>(["projects"], (current) =>
+        current
+          ? {
+              ...current,
+              projects: current.projects.filter((p) => p.name !== removed),
+            }
+          : current
+      );
+      qc.removeQueries({ queryKey: ["project", removed] });
       selectProject("");
       qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
   const importSkill = useMutation({
-    mutationFn: (skill: string) => api.importProjectSkill(activeProject, skill),
-    onSuccess: (data) => {
+    mutationFn: async (skill: string) => {
+      const target = activeProject;
+      const data = await api.importProjectSkill(target, skill);
+      return { target, data };
+    },
+    onSuccess: ({ target, data }) => {
       setImported(
         `${data.importedDraft.name}: ${l("Draft に取り込みました。Drafts で確認して昇格してください。", "Imported as a Draft. Review and promote it in Drafts.")}${data.message}`
       );
-      qc.setQueryData(["project", activeProject], data);
+      qc.setQueryData(["project", target], data);
       qc.invalidateQueries({ queryKey: ["drafts"] });
     },
   });

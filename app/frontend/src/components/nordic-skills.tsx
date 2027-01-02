@@ -451,6 +451,7 @@ export function NordicSkills({
         presets={presets}
         l={l}
       />
+      <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
       <form
         id="global-projection"
         className="catalog-form"
@@ -486,7 +487,6 @@ export function NordicSkills({
               onReset={() => setChanges({})}
               l={l}
             />
-            <HermesBulkSync profiles={metadata?.hermesProfiles} l={l} />
           </div>
           <SkillInspectorAside
             selected={activeSelected}

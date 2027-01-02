@@ -9,6 +9,7 @@ import {
   buildClientSnippet,
   buildMcpLaunchCommand,
   countExposedSkills,
+  normalizeMcpEndpoint,
   type RemoteClientId,
 } from "./nodes-model";
 import { CopyButton } from "./nodes-shared";
@@ -225,8 +226,9 @@ export function Plane2RemoteMcpPanel({
     coreSkills: overview?.coreSkills,
   });
   const mcpPort = overview?.mcp.port ?? 4041;
-  const mcpEndpoint =
-    overview?.mcp.publicResourceUrl ?? "https://mcp.example.com/mcp";
+  const mcpEndpoint = normalizeMcpEndpoint(
+    overview?.mcp.publicResourceUrl ?? "https://mcp.example.com/mcp"
+  );
   const launchCmd = buildMcpLaunchCommand(
     selectedList,
     mcpPort,
