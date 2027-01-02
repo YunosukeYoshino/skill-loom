@@ -74,7 +74,9 @@ function TopSearch({
   return (
     <label
       className={`flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--color-field)] px-2.5 text-[var(--text-sm)] text-[var(--muted)] transition-[border-color,box-shadow] duration-100 focus-within:border-[var(--accent)] focus-within:shadow-[0_0_0_3px_var(--selected)] ${
-        mobile ? "w-full" : "w-[240px] max-w-full flex-none max-md:hidden"
+        mobile
+          ? "w-full"
+          : "workbench-top-search w-[240px] max-w-full flex-none max-md:hidden"
       }`}
     >
       <svg
@@ -209,11 +211,10 @@ function CatalogBadge() {
 type SideNavProps = {
   current: string;
   decks: string[];
-  counts?: Counts | null;
   projectNavigation?: ReactNode;
 };
 
-function SideNav({ current, decks, counts, projectNavigation }: SideNavProps) {
+function SideNav({ current, decks, projectNavigation }: SideNavProps) {
   const t = useT();
   const metadata = useWorkbenchMetadata().data;
   const [creating, setCreating] = useState(false);
@@ -228,79 +229,72 @@ function SideNav({ current, decks, counts, projectNavigation }: SideNavProps) {
     decks.length > 0 ? decks : Object.keys(metadata?.deckCounts ?? {});
 
   return (
-    <div className="side-nav">
-      <div className="side-nav-scroll">
-        <nav aria-label={t("nav.aria")}>
-          <CatalogBadge />
-          <p className="workbench-nav-heading">{t("nav.workspace")}</p>
-          {PRIMARY_NAV.map((item) => (
-            <Link
-              key={item.id}
-              to={item.to}
-              aria-current={isNavActive(current, item.id) ? "page" : undefined}
-              className="side-nav-link"
-            >
-              <NavIcon id={item.id} size={15} />
-              {t(item.key)}
-              <small className="nav-count">
-                {navItemCount(metadata, item.id)}
-              </small>
-            </Link>
-          ))}
+    <div className="side-nav-scroll">
+      <nav aria-label={t("nav.aria")}>
+        <CatalogBadge />
+        <p className="workbench-nav-heading">{t("nav.workspace")}</p>
+        {PRIMARY_NAV.map((item) => (
           <Link
-            to="/projects"
-            aria-current={current === "projects" ? "page" : undefined}
+            key={item.id}
+            to={item.to}
+            aria-current={isNavActive(current, item.id) ? "page" : undefined}
             className="side-nav-link"
           >
-            <NavIcon id="projects" size={15} />
-            {t("nav.projects")}
+            <NavIcon id={item.id} size={15} />
+            {t(item.key)}
             <small className="nav-count">
-              {projects.data?.projects.length}
+              {navItemCount(metadata, item.id)}
             </small>
           </Link>
+        ))}
+        <Link
+          to="/projects"
+          aria-current={current === "projects" ? "page" : undefined}
+          className="side-nav-link"
+        >
+          <NavIcon id="projects" size={15} />
+          {t("nav.projects")}
+          <small className="nav-count">{projects.data?.projects.length}</small>
+        </Link>
+        <Link
+          to="/nodes"
+          aria-current={current === "nodes" ? "page" : undefined}
+          className="side-nav-link"
+        >
+          <NavIcon id="nodes" size={15} />
+          {t("nav.nodes")}
+          {nodes.data ? (
+            <small className="nav-count">{nodes.data.nodes.length}</small>
+          ) : null}
+        </Link>
+        {projectNavigation}
+        <div className="side-nav-decks">
+          {t("nav.decks")}
+          <button
+            type="button"
+            aria-label={t("nav.newDeck")}
+            aria-expanded={creating}
+            aria-controls="create-deck-form"
+            onClick={() => setCreating(!creating)}
+          >
+            +
+          </button>
+        </div>
+        {resolvedDecks.map((deck) => (
           <Link
-            to="/nodes"
-            aria-current={current === "nodes" ? "page" : undefined}
+            key={deck}
+            to="/project-decks/$deckName"
+            params={{ deckName: deck }}
+            aria-current={current === `project:${deck}` ? "page" : undefined}
             className="side-nav-link"
           >
-            <NavIcon id="nodes" size={15} />
-            {t("nav.nodes")}
-            {nodes.data ? (
-              <small className="nav-count">{nodes.data.nodes.length}</small>
-            ) : null}
+            <NavIcon id="deck" size={15} />
+            <span className="truncate">{deck}</span>
+            <small className="nav-count">{metadata?.deckCounts[deck]}</small>
           </Link>
-          {projectNavigation}
-          <div className="side-nav-decks">
-            {t("nav.decks")}
-            <button
-              type="button"
-              aria-label={t("nav.newDeck")}
-              aria-expanded={creating}
-              aria-controls="create-deck-form"
-              onClick={() => setCreating(!creating)}
-            >
-              +
-            </button>
-          </div>
-          {resolvedDecks.map((deck) => (
-            <Link
-              key={deck}
-              to="/project-decks/$deckName"
-              params={{ deckName: deck }}
-              aria-current={current === `project:${deck}` ? "page" : undefined}
-              className="side-nav-link"
-            >
-              <NavIcon id="deck" size={15} />
-              <span className="truncate">{deck}</span>
-              <small className="nav-count">{metadata?.deckCounts[deck]}</small>
-            </Link>
-          ))}
-        </nav>
-        {creating ? (
-          <CreateDeckForm onClose={() => setCreating(false)} />
-        ) : null}
-      </div>
-      <SidebarBottomBar current={current} counts={counts} />
+        ))}
+      </nav>
+      {creating ? <CreateDeckForm onClose={() => setCreating(false)} /> : null}
     </div>
   );
 }
@@ -452,16 +446,35 @@ function MobileSearchStrip({
   );
 }
 
+function SidebarFrame({
+  sidebar,
+  fallback,
+  bottomBar,
+}: {
+  sidebar?: ReactNode;
+  fallback: ReactNode;
+  bottomBar: ReactNode;
+}) {
+  return (
+    <div className="side-nav">
+      {sidebar ? <div className="side-nav-scroll">{sidebar}</div> : fallback}
+      {bottomBar}
+    </div>
+  );
+}
+
 function NavDrawerModal({
   open,
   onClose,
   sidebar,
   fallback,
+  bottomBar,
 }: {
   open: boolean;
   onClose: () => void;
   sidebar?: ReactNode;
   fallback: ReactNode;
+  bottomBar: ReactNode;
 }) {
   const t = useT();
   return (
@@ -494,7 +507,11 @@ function NavDrawerModal({
         <h2 id="nav-drawer-title" className="sr-only">
           {t("nav.aria")}
         </h2>
-        {sidebar ?? fallback}
+        <SidebarFrame
+          sidebar={sidebar}
+          fallback={fallback}
+          bottomBar={bottomBar}
+        />
       </div>
     </Modal>
   );
@@ -579,21 +596,25 @@ function WorkbenchBody({
 function WorkbenchSidebar({
   sidebar,
   fallback,
+  bottomBar,
 }: {
   sidebar?: ReactNode;
   fallback: ReactNode;
+  bottomBar: ReactNode;
 }) {
   return (
     <aside className="workbench-sidebar">
-      {sidebar ?? (
-        <>
-          <Link to="/global" className="workbench-brand">
-            <WovenS size={24} />
-            Skill Loom
-          </Link>
-          {fallback}
-        </>
-      )}
+      {!sidebar ? (
+        <Link to="/global" className="workbench-brand">
+          <WovenS size={24} />
+          Skill Loom
+        </Link>
+      ) : null}
+      <SidebarFrame
+        sidebar={sidebar}
+        fallback={fallback}
+        bottomBar={bottomBar}
+      />
     </aside>
   );
 }
@@ -635,10 +656,10 @@ export function WorkbenchShell({
     <SideNav
       current={current}
       decks={decks}
-      counts={counts}
       projectNavigation={projectNavigation}
     />
   );
+  const bottomBar = <SidebarBottomBar current={current} counts={counts} />;
 
   return (
     <div className={workbenchClass(workspace, screen)}>
@@ -648,7 +669,11 @@ export function WorkbenchShell({
       >
         {t("common.skipToContent")}
       </a>
-      <WorkbenchSidebar sidebar={sidebar} fallback={sideNav} />
+      <WorkbenchSidebar
+        sidebar={sidebar}
+        fallback={sideNav}
+        bottomBar={bottomBar}
+      />
       <div className="workbench-surface">
         <WorkbenchHeader
           title={title}
@@ -670,6 +695,7 @@ export function WorkbenchShell({
         onClose={closeNav}
         sidebar={sidebar}
         fallback={sideNav}
+        bottomBar={bottomBar}
       />
     </div>
   );

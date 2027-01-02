@@ -10,7 +10,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkbenchMetadata } from "@shared/api-types";
 import { UiSettingsProvider } from "@/settings/react";
-import { CatalogMaintenanceButtons } from "./catalog-maintenance";
+import {
+  CatalogMaintenanceButtons,
+  setSidebarMaintenanceNotice,
+} from "./catalog-maintenance";
 import { WorkbenchShell, type WorkbenchShellProps } from "./ui";
 
 const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -39,7 +42,10 @@ const metadata: WorkbenchMetadata = {
 };
 
 async function renderShell(
-  props: Pick<WorkbenchShellProps, "current" | "screen" | "counts" | "decks">
+  props: Pick<
+    WorkbenchShellProps,
+    "current" | "screen" | "counts" | "decks" | "sidebar"
+  >
 ) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(["workbench"], metadata);
@@ -78,7 +84,10 @@ async function renderShell(
     </QueryClientProvider>
   );
   const start = html.indexOf('<aside class="workbench-sidebar">');
-  return html.slice(start, html.indexOf("</aside>", start));
+  return html.slice(
+    start,
+    html.indexOf('<div class="workbench-surface">', start)
+  );
 }
 
 const screens = [
@@ -188,5 +197,28 @@ test("CatalogMaintenanceButtons includes custom, external, and restore actions",
       configurable: true,
       value: { getItem: () => '{"locale":"en"}' },
     });
+  }
+});
+
+test("custom sidebar stays scrollable and keeps the shared bottom icon bar", async () => {
+  const sidebar = await renderShell({
+    current: "global",
+    sidebar: <aside>Custom workspace files</aside>,
+  });
+  expect(sidebar).toContain('class="side-nav-scroll"');
+  expect(sidebar).toContain("Custom workspace files");
+  expect(sidebar).toContain('aria-label="Projected targets"');
+  expect(sidebar).toContain('aria-label="Maintenance"');
+  expect(sidebar).toContain('href="/settings"');
+});
+
+test("sidebar bottom bar displays persisted maintenance notices even when closed", async () => {
+  setSidebarMaintenanceNotice("Apply failed: skills CLI failed");
+  try {
+    const sidebar = await renderShell({ current: "global" });
+    expect(sidebar).toContain('role="status"');
+    expect(sidebar).toContain("Apply failed: skills CLI failed");
+  } finally {
+    setSidebarMaintenanceNotice("");
   }
 });

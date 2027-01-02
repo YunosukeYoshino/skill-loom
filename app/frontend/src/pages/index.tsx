@@ -15,6 +15,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
 import {
   apiErrorMessage,
+  applyErrorBody,
   errMessage,
   renderApiMessage,
   type Translator,
@@ -399,15 +400,6 @@ function OgpBanner({ source }: { source: string }) {
       <span className="sr-only">{t("detail.openGithub")}</span>
     </a>
   );
-}
-
-function applyErrorBody<T>(err: unknown, set: (body: T) => void) {
-  if (err instanceof ApiError && err.body && typeof err.body === "object") {
-    const body = err.body as T & { page?: unknown; decks?: unknown };
-    // FastAPI 既定の {detail} など不完全なエラー体でキャッシュを壊さない
-    if (body.page == null && !Array.isArray(body.decks)) return;
-    set(err.body as T);
-  }
 }
 
 function CustomUpdatesPanel({
@@ -2301,6 +2293,7 @@ function externalSyncEntries(
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { settings, update } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const [filter] = useLoomFilter();
@@ -2555,7 +2548,15 @@ export function ExternalSourcesPage() {
                       <SourceTableRow
                         key={src.source}
                         selected={src.source === inspectedSource?.source}
-                        onSelect={() => setSelectedSource(src.source)}
+                        onSelect={() => {
+                          setSelectedSource(src.source);
+                          if (window.matchMedia("(max-width: 767px)").matches) {
+                            void navigate({
+                              to: "/external-sources/$source",
+                              params: { source: src.source },
+                            });
+                          }
+                        }}
                         src={src}
                         pinned={settings.pinnedSources.includes(src.source)}
                         pinsQuery={pinsQuery}

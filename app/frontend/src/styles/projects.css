@@ -107,6 +107,14 @@
   padding: 0;
 }
 
+@media (pointer: coarse) {
+  .projects-skill-picker .nordic-project-skill-action {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
 .projects-skill-picker .refined-detail-panel {
   max-height: none;
   overflow: visible;

@@ -1,10 +1,42 @@
-import { useEffect, useState, type RefObject } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import type { GlobalPayload } from "@shared/api-types";
 import { api } from "@/api/client";
-import { errMessage, renderApiMessage } from "@/api/messages";
+import { applyErrorBody, errMessage, renderApiMessage } from "@/api/messages";
 import { useT } from "@/settings/react";
 import { useOptionalConfirm } from "./confirm-context";
+
+let sidebarNotice = "";
+const noticeListeners = new Set<() => void>();
+
+export function setSidebarMaintenanceNotice(message: string) {
+  if (sidebarNotice === message) return;
+  sidebarNotice = message;
+  for (const listener of noticeListeners) listener();
+}
+
+export function useSidebarMaintenanceNotice() {
+  return useSyncExternalStore(
+    (listener) => {
+      noticeListeners.add(listener);
+      return () => {
+        noticeListeners.delete(listener);
+      };
+    },
+    () => sidebarNotice,
+    () => sidebarNotice
+  );
+}
 
 /** 外側クリックと Esc でポップオーバー／メニューを閉じる共通フック */
 export function useDismissOnOutside(
@@ -39,6 +71,16 @@ export function useDismissOnOutside(
   }, [ref, open, onClose]);
 }
 
+function invalidateRestoredQueries(qc: QueryClient) {
+  for (const queryKey of [
+    ["workbench"],
+    ["external-sources"],
+    ["external-source"],
+  ]) {
+    void qc.invalidateQueries({ queryKey });
+  }
+}
+
 function useCatalogMaintenance(
   onChecked?: () => void,
   onNotice?: (message: string) => void
@@ -46,6 +88,7 @@ function useCatalogMaintenance(
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const confirm = useOptionalConfirm();
   const [localNotice, setLocalNotice] = useState("");
   const report = (text: string) => {
@@ -55,23 +98,35 @@ function useCatalogMaintenance(
 
   const checkCustom = useMutation({
     mutationFn: () => api.checkCustomUpdates(),
-    onSuccess: (data) => {
+    onMutate: () => {
+      report("");
+      return { startedAt: router.latestLocation.href };
+    },
+    onSuccess: (data, _vars, ctx) => {
       qc.setQueryData(["global", false], data);
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       onChecked?.();
-      void navigate({ to: "/global" });
+      if (router.latestLocation.href === ctx?.startedAt) {
+        void navigate({ to: "/global" });
+      }
     },
     onError: (err) => report(errMessage(t, err) ?? ""),
   });
 
   const checkExternal = useMutation({
     mutationFn: () => api.checkAllUpdates(),
-    onSuccess: async (data) => {
+    onMutate: () => {
+      report("");
+      return { startedAt: router.latestLocation.href };
+    },
+    onSuccess: async (data, _vars, ctx) => {
       await qc.cancelQueries({ queryKey: ["external-sources"] });
       qc.setQueryData(["external-sources"], data);
       void qc.invalidateQueries({ queryKey: ["workbench"] });
       onChecked?.();
-      void navigate({ to: "/external-sources" });
+      if (router.latestLocation.href === ctx?.startedAt) {
+        void navigate({ to: "/external-sources" });
+      }
     },
     onError: (err) => report(errMessage(t, err) ?? ""),
   });
@@ -79,15 +134,24 @@ function useCatalogMaintenance(
   const restoreAll = useMutation({
     mutationFn: () => api.restoreAll(true),
     onSuccess: (data) => {
-      qc.setQueryData(["global", false], data);
-      void qc.invalidateQueries({ queryKey: ["workbench"] });
+      qc.setQueryData(["global", false], { ...data, message: undefined });
+      invalidateRestoredQueries(qc);
       report(renderApiMessage(t, data.message) || t("api.updateComplete"));
     },
-    onError: (err) => report(errMessage(t, err) ?? ""),
+    onError: (err) => {
+      applyErrorBody<GlobalPayload>(err, (body) =>
+        qc.setQueryData(["global", false], { ...body, message: undefined })
+      );
+      invalidateRestoredQueries(qc);
+      report(errMessage(t, err) ?? "");
+    },
   });
 
   const restorePreview = useMutation({
     mutationFn: () => api.restoreAll(false),
+    onMutate: () => {
+      report("");
+    },
     onSuccess: (preview) => {
       if (!confirm) {
         restoreAll.mutate();

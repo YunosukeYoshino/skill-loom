@@ -682,6 +682,21 @@ html[lang="ja"] .catalog-inspector h3 {
     width: 100%;
     justify-content: flex-start;
   }
+  .catalog-toolbar-secondary details {
+    position: static;
+  }
+  .catalog-tool-panel {
+    left: 14px;
+    right: 14px;
+    min-width: 0;
+    max-width: none;
+  }
+  .catalog-tool-panel-compact {
+    left: 14px;
+    right: auto;
+    width: max-content;
+    max-width: calc(100% - 28px);
+  }
   .nordic-global .nordic-table td:first-child {
     padding-left: 14px;
   }

@@ -443,6 +443,51 @@ html[lang="ja"] .sidebar-popover-title {
   justify-content: flex-start;
 }
 
+.sidebar-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.sidebar-notice p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-notice button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.sidebar-notice button:hover {
+  background: var(--color-paper-3);
+  color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .side-nav-link {
+    min-height: 44px;
+    height: auto;
+  }
+}
+
 /* Responsive shell breakpoints matching Paper v3 Responsive */
 @media (max-width: 1079px) {
   .workbench {

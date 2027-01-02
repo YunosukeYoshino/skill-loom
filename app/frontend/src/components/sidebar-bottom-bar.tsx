@@ -4,7 +4,9 @@ import type { Counts } from "@shared/api-types";
 import { useT, useUiSettings } from "@/settings/react";
 import {
   CatalogMaintenanceButtons,
+  setSidebarMaintenanceNotice,
   useDismissOnOutside,
+  useSidebarMaintenanceNotice,
 } from "./catalog-maintenance";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 
@@ -75,6 +77,25 @@ function TargetsPopover() {
   );
 }
 
+function MaintenanceNoticeBanner({
+  notice,
+  onDismiss,
+}: {
+  notice: string;
+  onDismiss: () => void;
+}) {
+  const t = useT();
+  if (!notice) return null;
+  return (
+    <div role="status" className="sidebar-notice">
+      <p>{notice}</p>
+      <button type="button" aria-label={t("toast.dismiss")} onClick={onDismiss}>
+        ×
+      </button>
+    </div>
+  );
+}
+
 export function SidebarBottomBar({
   current,
   counts,
@@ -86,8 +107,10 @@ export function SidebarBottomBar({
   const { settings, update } = useUiSettings();
   const metadata = useWorkbenchMetadata().data;
   const [openPanel, setOpenPanel] = useState<UtilityPanel>("none");
+  const maintenanceNotice = useSidebarMaintenanceNotice();
   const rootRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpenPanel("none"), []);
+  const clearNotice = useCallback(() => setSidebarMaintenanceNotice(""), []);
   const meterCounts = counts ?? metadata?.globalCounts;
 
   useDismissOnOutside(rootRef, openPanel !== "none", close);
@@ -104,10 +127,22 @@ export function SidebarBottomBar({
         <section className="sidebar-popover" aria-label={t("nav.maintenance")}>
           <h3 className="sidebar-popover-title">{t("nav.maintenance")}</h3>
           <div className="sidebar-popover-actions">
-            <CatalogMaintenanceButtons onChecked={close} />
+            <CatalogMaintenanceButtons
+              onChecked={close}
+              onNotice={setSidebarMaintenanceNotice}
+            />
+            <MaintenanceNoticeBanner
+              notice={maintenanceNotice}
+              onDismiss={clearNotice}
+            />
           </div>
         </section>
-      ) : null}
+      ) : (
+        <MaintenanceNoticeBanner
+          notice={maintenanceNotice}
+          onDismiss={clearNotice}
+        />
+      )}
       {meterCounts ? (
         <section
           className="sidebar-projection-strip"
