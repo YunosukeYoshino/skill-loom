@@ -1,42 +1,20 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useT } from "@/settings/react";
+import {
+  ConfirmContext,
+  type ConfirmDetail,
+  type ConfirmOptions,
+} from "./confirm-context";
 import { Button, Modal } from "./ui";
+
+export { useConfirm, useOptionalConfirm } from "./confirm-context";
 
 /* ======================================================================
  * ConfirmDialog と、モーダル内容の共通骨格 (DialogFrame / DetailBox)。
  * 器の <dialog> は ui.tsx の Modal。
  * ====================================================================== */
 
-type ConfirmDetail = { label: string; value: ReactNode };
-
-type ConfirmOptions = {
-  title: string;
-  body?: ReactNode;
-  /** 何が・いくつ・どう戻せるか を key/value で示す */
-  details?: ConfirmDetail[];
-  confirmLabel: string;
-  cancelLabel?: string;
-  tone?: "danger" | "default";
-};
-
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
-
-const ConfirmContext = createContext<
-  ((options: ConfirmOptions) => Promise<boolean>) | null
->(null);
-
-/** window.confirm() の置き換え。`if (!(await confirm({...}))) return;` で使う。 */
-export function useConfirm() {
-  const ctx = useContext(ConfirmContext);
-  if (!ctx) throw new Error("useConfirm outside ConfirmProvider");
-  return ctx;
-}
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);

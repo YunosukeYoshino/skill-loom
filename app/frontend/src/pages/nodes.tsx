@@ -232,7 +232,7 @@ export function NodesPage() {
     <WorkbenchShell
       current="nodes"
       title={t("nodes.title")}
-      sub={t("nodes.subtitle")}
+      count={nodes.length}
       decks={projectDecks}
     >
       <div className="nodes-page">

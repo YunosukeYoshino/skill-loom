@@ -14,6 +14,7 @@ import { useListViewSearch } from "@/router-search";
 import { useT } from "@/settings/react";
 import { errMessage, type Translator } from "@/api/messages";
 import { InspectionPanel } from "./inspection-panel";
+import { SidebarBottomBar } from "./sidebar-bottom-bar";
 import { useWorkbenchMetadata } from "./workbench-metadata";
 import { WovenS } from "./woven-s";
 import "../styles/refined-components.css";
@@ -30,13 +31,20 @@ import "../styles/refined-components.css";
  * 表示中ページの NordicSkills / CheckboxList / SelectableSkills の絞り込みに接続する。
  * useListViewSearch 経由で URL (?q=) にも反映され、リロードで復元される。
  */
-function TopSearch({ repositories = false }: { repositories?: boolean }) {
+function TopSearch({
+  repositories = false,
+  mobile = false,
+}: {
+  repositories?: boolean;
+  mobile?: boolean;
+}) {
   const t = useT();
   const [urlSearch, setUrlSearch] = useListViewSearch();
   const [value, setValue] = useState(urlSearch.q ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (mobile) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -45,7 +53,7 @@ function TopSearch({ repositories = false }: { repositories?: boolean }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [mobile]);
 
   // リスト側の SearchField から dispatch された loom:filter にも追従し、
   // どちらの入力から変更しても表示が一致するようにする。
@@ -64,14 +72,20 @@ function TopSearch({ repositories = false }: { repositories?: boolean }) {
   };
 
   return (
-    <label className="ml-1.5 flex min-w-0 max-w-[430px] flex-1 max-md:hidden items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-rule)] bg-[color-mix(in_oklab,var(--surface)_65%,transparent)] px-2.5 py-1.5 text-sm text-[var(--color-ink-2)] transition-[border-color,box-shadow] duration-100 focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]">
+    <label
+      className={`flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--color-field)] px-2.5 text-[var(--text-sm)] text-[var(--muted)] transition-[border-color,box-shadow] duration-100 focus-within:border-[var(--accent)] focus-within:shadow-[0_0_0_3px_var(--selected)] ${
+        mobile
+          ? "w-full"
+          : "workbench-top-search w-[240px] max-w-full flex-none max-md:hidden"
+      }`}
+    >
       <svg
-        width="13"
-        height="13"
+        width="14"
+        height="14"
         viewBox="0 0 14 14"
         fill="none"
         aria-hidden="true"
-        className="shrink-0 opacity-50"
+        className="shrink-0 opacity-75"
       >
         <circle cx="6" cy="6" r="4.4" stroke="currentColor" strokeWidth="1.4" />
         <path
@@ -96,11 +110,13 @@ function TopSearch({ repositories = false }: { repositories?: boolean }) {
         placeholder={
           repositories ? t("search.repositories") : t("search.skills")
         }
-        className="w-full min-w-0 bg-transparent font-[family-name:inherit] tracking-inherit text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-2)] placeholder:opacity-75"
+        className="w-full min-w-0 bg-transparent font-[family-name:inherit] text-[var(--ink)] outline-none placeholder:text-[var(--muted)] placeholder:opacity-80"
       />
-      <kbd className="shrink-0 rounded-[5px] border border-[var(--color-rule)] border-b-2 bg-[var(--surface)] px-1.5 py-px font-[family-name:var(--font-mono)] text-[9.5px] text-[var(--color-ink-2)]">
-        ⌘K
-      </kbd>
+      {!mobile ? (
+        <kbd className="shrink-0 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-px font-[family-name:var(--font-mono)] text-[10px] leading-4 text-[var(--muted)]">
+          ⌘K
+        </kbd>
+      ) : null}
     </label>
   );
 }
@@ -163,17 +179,21 @@ function navItemCount(
   return counts[id];
 }
 
-function CatalogLink() {
+function CatalogBadge() {
   const t = useT();
   const metadata = useWorkbenchMetadata().data;
   return (
-    <Link className="catalog-name" to="/settings" title={t("nav.settings")}>
+    <div
+      className="catalog-name"
+      title={metadata?.catalogName ?? t("global.catalogTitle")}
+    >
       <svg
-        width="18"
-        height="18"
+        width="15"
+        height="15"
         viewBox="0 0 18 18"
         fill="none"
         stroke="currentColor"
+        strokeWidth="1.3"
         aria-hidden
       >
         <circle cx="4" cy="3" r="2" />
@@ -184,60 +204,6 @@ function CatalogLink() {
       <span className="catalog-label">
         {metadata?.catalogName ?? t("global.catalogTitle")}
       </span>
-      <span className="ml-auto">⌄</span>
-    </Link>
-  );
-}
-
-function ProjectionMeter({ counts }: { counts: Counts }) {
-  const t = useT();
-  return (
-    <section className="catalog-meter">
-      <h3>{t("projection.title")}</h3>
-      <p>
-        {t("projection.activeSkills")}
-        <span>
-          {counts.active} / {counts.total}
-        </span>
-      </p>
-      <div>
-        <i
-          style={{
-            width: `${(100 * counts.active) / Math.max(counts.total, 1)}%`,
-          }}
-        />
-      </div>
-      <small>{t("projection.availability")}</small>
-    </section>
-  );
-}
-
-function NavUtilities({ current }: { current: string }) {
-  const t = useT();
-  const metadata = useWorkbenchMetadata().data;
-  return (
-    <div className="side-nav-utilities">
-      <Link
-        to="/settings"
-        aria-current={current === "settings" ? "page" : undefined}
-        className="side-nav-link"
-      >
-        <NavIcon id="settings" />
-        {t("nav.settings")}
-      </Link>
-      {metadata ? (
-        <section>
-          <h3>{t("nav.projectedTargets")}</h3>
-          <p>
-            {metadata.targets
-              .map(
-                (target) =>
-                  `${target.label.replace(" Code", "").replace(" CLI", "")} ${target.skills.length}`
-              )
-              .join(" · ")}
-          </p>
-        </section>
-      ) : null}
     </div>
   );
 }
@@ -245,28 +211,27 @@ function NavUtilities({ current }: { current: string }) {
 type SideNavProps = {
   current: string;
   decks: string[];
-  counts?: Counts | null;
-  utilities: boolean;
   projectNavigation?: ReactNode;
 };
 
-function SideNav({
-  current,
-  decks,
-  counts,
-  utilities,
-  projectNavigation,
-}: SideNavProps) {
+function SideNav({ current, decks, projectNavigation }: SideNavProps) {
   const t = useT();
   const metadata = useWorkbenchMetadata().data;
   const [creating, setCreating] = useState(false);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const meterCounts = counts ?? metadata?.globalCounts;
+  const nodes = useQuery({
+    queryKey: ["nodes"],
+    queryFn: api.nodes,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const resolvedDecks =
+    decks.length > 0 ? decks : Object.keys(metadata?.deckCounts ?? {});
 
   return (
-    <div className="side-nav">
+    <div className="side-nav-scroll">
       <nav aria-label={t("nav.aria")}>
-        <CatalogLink />
+        <CatalogBadge />
         <p className="workbench-nav-heading">{t("nav.workspace")}</p>
         {PRIMARY_NAV.map((item) => (
           <Link
@@ -275,7 +240,7 @@ function SideNav({
             aria-current={isNavActive(current, item.id) ? "page" : undefined}
             className="side-nav-link"
           >
-            <NavIcon id={item.id} />
+            <NavIcon id={item.id} size={15} />
             {t(item.key)}
             <small className="nav-count">
               {navItemCount(metadata, item.id)}
@@ -287,7 +252,7 @@ function SideNav({
           aria-current={current === "projects" ? "page" : undefined}
           className="side-nav-link"
         >
-          <NavIcon id="projects" />
+          <NavIcon id="projects" size={15} />
           {t("nav.projects")}
           <small className="nav-count">{projects.data?.projects.length}</small>
         </Link>
@@ -296,8 +261,11 @@ function SideNav({
           aria-current={current === "nodes" ? "page" : undefined}
           className="side-nav-link"
         >
-          <NavIcon id="nodes" />
+          <NavIcon id="nodes" size={15} />
           {t("nav.nodes")}
+          {nodes.data ? (
+            <small className="nav-count">{nodes.data.nodes.length}</small>
+          ) : null}
         </Link>
         {projectNavigation}
         <div className="side-nav-decks">
@@ -312,7 +280,7 @@ function SideNav({
             +
           </button>
         </div>
-        {decks.map((deck) => (
+        {resolvedDecks.map((deck) => (
           <Link
             key={deck}
             to="/project-decks/$deckName"
@@ -320,31 +288,35 @@ function SideNav({
             aria-current={current === `project:${deck}` ? "page" : undefined}
             className="side-nav-link"
           >
-            <NavIcon id="deck" />
+            <NavIcon id="deck" size={15} />
             <span className="truncate">{deck}</span>
             <small className="nav-count">{metadata?.deckCounts[deck]}</small>
           </Link>
         ))}
       </nav>
       {creating ? <CreateDeckForm onClose={() => setCreating(false)} /> : null}
-      {utilities ? <NavUtilities current={current} /> : null}
-      {meterCounts ? <ProjectionMeter counts={meterCounts} /> : null}
     </div>
   );
 }
 
-/** タブレット (md–lg) のアイコンレール。deck 作成などの全項目はメニュー (ドロワー) から。 */
-/** モバイル (max-md) の下部タブバー */
+/** モバイル (max-md) の下部タブバー — 5つの主要セクションへ常時アクセス */
 function MobileTabBar({ current }: { current: string }) {
   const t = useT();
   const items = [
-    ...PRIMARY_NAV,
-    { to: "/settings", key: "nav.settings", id: "settings" },
+    { to: "/global", key: "nav.mobile.global", id: "global" },
+    {
+      to: "/external-sources",
+      key: "nav.mobile.external",
+      id: "external-sources",
+    },
+    { to: "/projects", key: "nav.mobile.projects", id: "projects" },
+    { to: "/nodes", key: "nav.mobile.nodes", id: "nodes" },
+    { to: "/settings", key: "nav.mobile.settings", id: "settings" },
   ] as const;
   return (
     <nav
       aria-label={t("nav.aria")}
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[var(--color-rule)] bg-[var(--color-paper)] pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {items.map((item) => {
         const active = isNavActive(current, item.id);
@@ -353,14 +325,14 @@ function MobileTabBar({ current }: { current: string }) {
             key={item.id}
             to={item.to}
             aria-current={active ? "page" : undefined}
-            className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-colors duration-100 ${
+            className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] leading-3 transition-colors duration-100 ${
               active
-                ? "text-[var(--color-accent-text)]"
-                : "text-[var(--color-ink-2)]"
+                ? "font-semibold text-[var(--color-accent-strong)]"
+                : "font-normal text-[var(--muted)]"
             }`}
           >
-            <NavIcon id={item.id} size={18} />
-            {t(item.key)}
+            <NavIcon id={item.id} size={17} />
+            <span>{t(item.key)}</span>
           </Link>
         );
       })}
@@ -435,15 +407,17 @@ export function Modal({
 
 export type WorkbenchShellProps = {
   title: string;
+  /** 見出し右横の件数ピル (任意。Settings 等は省略) */
+  count?: number;
   actions?: ReactNode;
   sidebar?: ReactNode;
   projectNavigation?: ReactNode;
   workspace?: boolean;
   screen?: "global" | "sources";
   drawerPlacement?: "aside" | "footer";
-  /** 見出し上の小さな一行 (例: "Catalog · projection") */
+  /** 見出し上の小さな一行 (後方互換用) */
   overline?: string;
-  /** 見出し下の補足 (例: "26 skills") */
+  /** 見出し横の補足 (検索欄がない画面等で表示) */
   sub?: string;
   counts?: Counts | null;
   current: string;
@@ -457,9 +431,207 @@ export type WorkbenchShellProps = {
   children: ReactNode;
 };
 
+function MobileSearchStrip({
+  searchable,
+  repositories,
+}: {
+  searchable?: boolean;
+  repositories: boolean;
+}) {
+  if (!searchable) return null;
+  return (
+    <div className="workbench-mobile-search md:hidden">
+      <TopSearch repositories={repositories} mobile />
+    </div>
+  );
+}
+
+function SidebarFrame({
+  sidebar,
+  fallback,
+  bottomBar,
+}: {
+  sidebar?: ReactNode;
+  fallback: ReactNode;
+  bottomBar: ReactNode;
+}) {
+  return (
+    <div className="side-nav">
+      {sidebar ? <div className="side-nav-scroll">{sidebar}</div> : fallback}
+      {bottomBar}
+    </div>
+  );
+}
+
+function NavDrawerModal({
+  open,
+  onClose,
+  sidebar,
+  fallback,
+  bottomBar,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sidebar?: ReactNode;
+  fallback: ReactNode;
+  bottomBar: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      labelledBy="nav-drawer-title"
+      placement="left"
+    >
+      <div
+        className="flex h-full flex-col bg-[var(--color-canvas)] p-3"
+        onClickCapture={(e) => {
+          if ((e.target as HTMLElement).closest("a")) onClose();
+        }}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <Link to="/global" className="workbench-brand !mb-0">
+            <WovenS size={24} />
+            Skill Loom
+          </Link>
+          <button
+            type="button"
+            aria-label={t("toast.dismiss")}
+            onClick={onClose}
+            className="grid size-8 place-items-center rounded-[var(--radius-sm)] text-[var(--muted)] hover:bg-[var(--color-paper-3)] hover:text-[var(--ink)]"
+          >
+            ×
+          </button>
+        </div>
+        <h2 id="nav-drawer-title" className="sr-only">
+          {t("nav.aria")}
+        </h2>
+        <SidebarFrame
+          sidebar={sidebar}
+          fallback={fallback}
+          bottomBar={bottomBar}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+function WorkbenchHeader({
+  title,
+  badgeCount,
+  sub,
+  searchable,
+  repositories,
+  actions,
+  onOpenNav,
+}: {
+  title: string;
+  badgeCount?: number;
+  sub?: string;
+  searchable?: boolean;
+  repositories: boolean;
+  actions?: ReactNode;
+  onOpenNav: () => void;
+}) {
+  const t = useT();
+  return (
+    <header className="workbench-header">
+      <button
+        type="button"
+        className="workbench-menu"
+        aria-label={t("nav.open")}
+        onClick={onOpenNav}
+      >
+        <NavIcon id="menu" size={16} />
+      </button>
+      <h1>
+        {title}
+        {badgeCount !== undefined ? (
+          <span className="workbench-header-count" aria-hidden>
+            {badgeCount}
+          </span>
+        ) : null}
+      </h1>
+      {sub ? <p>{sub}</p> : null}
+      <div className="workbench-actions">
+        {searchable ? <TopSearch repositories={repositories} /> : null}
+        {actions}
+      </div>
+    </header>
+  );
+}
+
+function WorkbenchBody({
+  drawer,
+  drawerPlacement,
+  children,
+}: {
+  drawer?: ReactNode;
+  drawerPlacement: "aside" | "footer";
+  children: ReactNode;
+}) {
+  const t = useT();
+  const hasAside = Boolean(drawer && drawerPlacement === "aside");
+  return (
+    <div className={`workbench-body ${hasAside ? "has-drawer" : ""}`}>
+      <main id="stage" className="workbench-stage">
+        <WorkbenchMetadataFailure />
+        <InspectionPanel />
+        {children}
+        {drawer && drawerPlacement === "footer" ? (
+          <details className="m-5 text-xs">
+            <summary className="cursor-pointer">{t("preset.title")}</summary>
+            <div className="mt-4 grid gap-4">{drawer}</div>
+          </details>
+        ) : null}
+      </main>
+      {hasAside ? (
+        <aside className="workbench-inspector">{drawer}</aside>
+      ) : null}
+    </div>
+  );
+}
+
+function WorkbenchSidebar({
+  sidebar,
+  fallback,
+  bottomBar,
+}: {
+  sidebar?: ReactNode;
+  fallback: ReactNode;
+  bottomBar: ReactNode;
+}) {
+  return (
+    <aside className="workbench-sidebar">
+      {!sidebar ? (
+        <Link to="/global" className="workbench-brand">
+          <WovenS size={24} />
+          Skill Loom
+        </Link>
+      ) : null}
+      <SidebarFrame
+        sidebar={sidebar}
+        fallback={fallback}
+        bottomBar={bottomBar}
+      />
+    </aside>
+  );
+}
+
+function resolveBadgeCount(
+  count: number | undefined,
+  screen: WorkbenchShellProps["screen"],
+  counts: Counts | null | undefined
+): number | undefined {
+  if (count !== undefined) return count;
+  return screen === "global" ? counts?.total : undefined;
+}
+
 // ドロワー列は常に確保し、ページが望むときだけ空の列を省く。
 export function WorkbenchShell({
   title,
+  count,
   actions,
   sidebar,
   projectNavigation,
@@ -469,81 +641,25 @@ export function WorkbenchShell({
   sub,
   counts,
   current,
-  decks,
+  decks = [],
   drawer,
   searchable,
   children,
 }: WorkbenchShellProps) {
   const t = useT();
   const [navOpen, setNavOpen] = useState(false);
-  function renderHeader() {
-    return (
-      <header className="workbench-header">
-        <button
-          type="button"
-          className="workbench-menu"
-          aria-label={t("nav.open")}
-          onClick={() => setNavOpen(true)}
-        >
-          <NavIcon id="menu" />
-        </button>
-        <h1>
-          {title}
-          {screen === "global" && <span aria-hidden>{counts?.total}</span>}
-        </h1>
-        {sub ? <p>{sub}</p> : null}
-        <div className="workbench-actions">
-          {searchable ? (
-            <TopSearch repositories={screen === "sources"} />
-          ) : null}
-          {actions}
-        </div>
-      </header>
-    );
-  }
-
-  function renderFooterDrawer() {
-    return drawer && drawerPlacement === "footer" ? (
-      <details className="m-5 text-xs">
-        <summary className="cursor-pointer">{t("preset.title")}</summary>
-        <div className="mt-4 grid gap-4">{drawer}</div>
-      </details>
-    ) : null;
-  }
-
-  function renderAsideDrawer() {
-    return drawer && drawerPlacement === "aside" ? (
-      <aside className="workbench-inspector">{drawer}</aside>
-    ) : null;
-  }
-
-  function renderBody() {
-    return (
-      <div
-        className={`workbench-body ${drawer && drawerPlacement === "aside" ? "has-drawer" : ""}`}
-      >
-        <main id="stage" className="workbench-stage">
-          <WorkbenchMetadataFailure />
-          <InspectionPanel />
-          {children}
-          {renderFooterDrawer()}
-        </main>
-        {renderAsideDrawer()}
-      </div>
-    );
-  }
-
-  function renderSideNav(projects?: ReactNode) {
-    return (
-      <SideNav
-        current={current}
-        decks={decks ?? []}
-        counts={counts}
-        utilities={screen !== "global"}
-        projectNavigation={projects}
-      />
-    );
-  }
+  const openNav = () => setNavOpen(true);
+  const closeNav = () => setNavOpen(false);
+  const badgeCount = resolveBadgeCount(count, screen, counts);
+  const isSources = screen === "sources";
+  const sideNav = (
+    <SideNav
+      current={current}
+      decks={decks}
+      projectNavigation={projectNavigation}
+    />
+  );
+  const bottomBar = <SidebarBottomBar current={current} counts={counts} />;
 
   return (
     <div className={workbenchClass(workspace, screen)}>
@@ -553,41 +669,34 @@ export function WorkbenchShell({
       >
         {t("common.skipToContent")}
       </a>
-      <aside className="workbench-sidebar">
-        {sidebar ?? (
-          <>
-            <Link to="/global" className="workbench-brand">
-              <WovenS size={34} />
-              Skill Loom
-            </Link>
-            {renderSideNav(projectNavigation)}
-          </>
-        )}
-      </aside>
+      <WorkbenchSidebar
+        sidebar={sidebar}
+        fallback={sideNav}
+        bottomBar={bottomBar}
+      />
       <div className="workbench-surface">
-        {renderHeader()}
-        {renderBody()}
+        <WorkbenchHeader
+          title={title}
+          badgeCount={badgeCount}
+          sub={sub}
+          searchable={searchable}
+          repositories={isSources}
+          actions={actions}
+          onOpenNav={openNav}
+        />
+        <MobileSearchStrip searchable={searchable} repositories={isSources} />
+        <WorkbenchBody drawer={drawer} drawerPlacement={drawerPlacement}>
+          {children}
+        </WorkbenchBody>
       </div>
       <MobileTabBar current={current} />
-      <Modal
+      <NavDrawerModal
         open={navOpen}
-        onClose={() => setNavOpen(false)}
-        labelledBy="nav-drawer-title"
-        placement="left"
-      >
-        <div
-          className="min-h-full p-2"
-          onClickCapture={(e) => {
-            // ナビ先へ移動したらドロワーを閉じる
-            if ((e.target as HTMLElement).closest("a")) setNavOpen(false);
-          }}
-        >
-          <h2 id="nav-drawer-title" className="sr-only">
-            {t("nav.aria")}
-          </h2>
-          {sidebar ?? renderSideNav()}
-        </div>
-      </Modal>
+        onClose={closeNav}
+        sidebar={sidebar}
+        fallback={sideNav}
+        bottomBar={bottomBar}
+      />
     </div>
   );
 }
@@ -913,36 +1022,28 @@ function Skeleton({ className = "" }: { className?: string }) {
 
 function LoadingShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-[var(--color-chrome-border)] bg-[var(--color-chrome)] backdrop-blur-[20px] backdrop-saturate-180">
-        <div className="mx-auto flex h-14 max-w-[1480px] items-center gap-3.5 px-4 py-2 md:px-6">
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-5 w-16" />
-          <Skeleton className="ml-auto h-3.5 w-44" />
+    <div className="workbench">
+      <aside aria-hidden className="workbench-sidebar">
+        <div className="mb-4 flex items-center gap-2 px-2">
+          <Skeleton className="size-6 rounded-md" />
+          <Skeleton className="h-4 w-24" />
         </div>
-      </header>
-      <div className="mx-auto grid w-full max-w-[1480px] items-start gap-4 px-4 pt-4 pb-11 [grid-template-columns:minmax(0,1fr)] md:px-6 lg:[grid-template-columns:236px_minmax(0,1fr)]">
-        <nav
-          aria-hidden
-          className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] p-3 shadow-[var(--shadow-lift)] max-lg:hidden"
-        >
+        <Skeleton className="mb-4 h-8 w-full rounded-[var(--radius-control)]" />
+        <div className="flex flex-col gap-1.5">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-6 w-full max-w-[160px]" />
+            <Skeleton key={i} className="h-8 w-full" />
           ))}
-        </nav>
-        <main>
-          <div className="pb-3.5">
-            <Skeleton className="mb-2 h-3 w-36" />
-            <Skeleton className="h-9 w-2/5 max-w-xs" />
-            <Skeleton className="mt-2 h-3 w-48" />
+        </div>
+      </aside>
+      <div className="workbench-surface">
+        <header className="workbench-header">
+          <Skeleton className="h-5 w-32" />
+          <div className="workbench-actions">
+            <Skeleton className="h-8 w-52 max-md:hidden" />
+            <Skeleton className="h-8 w-24" />
           </div>
-          <div className="mb-3 flex flex-wrap gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] p-2.5 shadow-[var(--shadow-lift)]">
-            <Skeleton className="h-9 min-w-[240px] flex-1 rounded-[var(--radius-sm)]" />
-            <Skeleton className="h-9 w-20 rounded-[var(--radius-sm)]" />
-            <Skeleton className="h-9 w-20 rounded-[var(--radius-sm)]" />
-          </div>
-          {children}
-        </main>
+        </header>
+        <main className="workbench-stage">{children}</main>
       </div>
     </div>
   );

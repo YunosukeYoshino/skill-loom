@@ -29,73 +29,34 @@ body,
 
 body {
   margin: 0;
-  font: var(--text-md) / 1.47 var(--font-body);
-  letter-spacing: -0.006em;
-  background:
-    radial-gradient(
-      900px 420px at 12% -8%,
-      oklch(52% 0.175 255 / 0.14),
-      transparent 55%
-    ),
-    radial-gradient(
-      700px 360px at 100% 0%,
-      oklch(72% 0.09 255 / 0.1),
-      transparent 50%
-    ),
-    var(--color-paper);
-  background-attachment: fixed;
-  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  font-weight: var(--weight-body);
+  line-height: var(--leading-body);
+  background: var(--color-canvas);
+  color: var(--ink);
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* 経糸×緯糸の十字テクスチャ — 画面上部だけ、ごく薄く */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(
-      0deg,
-      oklch(52% 0.175 255 / 0.025) 0 1px,
-      transparent 1px 7px
-    ),
-    repeating-linear-gradient(
-      90deg,
-      oklch(52% 0.175 255 / 0.025) 0 1px,
-      transparent 1px 7px
-    );
-  -webkit-mask-image: radial-gradient(85% 55% at 50% 0%, #000, transparent 78%);
-  mask-image: radial-gradient(85% 55% at 50% 0%, #000, transparent 78%);
-}
-
-/* フィルムグレイン — 全体に 5%。上のテクスチャと同じく操作は素通し */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  pointer-events: none;
-  opacity: 0.05;
-  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2"/></filter><rect width="160" height="160" filter="url(%23n)" opacity="0.6"/></svg>');
+button,
+input,
+select,
+textarea {
+  font: inherit;
 }
 
 * {
   box-sizing: border-box;
 }
 
-/* キーボードフォーカスの統一リング — クリックでは出さない (:focus-visible)。
- * radius-sm 系コントロールに合わせ 2px オフセット。 */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
 
-/* Instant press feedback — pointer-down, not release */
 button,
 a,
 [role="button"],
@@ -104,11 +65,10 @@ label {
   touch-action: manipulation;
 }
 
-/* sticky ヘッダ/ツールバーの下に hash スクロール先が隠れないように */
 h1,
 h2,
 h3 {
-  scroll-margin-top: 5rem;
+  scroll-margin-top: 4.5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -121,7 +81,7 @@ h3 {
   }
 }
 
-/* Skeleton — subtle opacity pulse; static blocks under prefers-reduced-motion */
+/* Skeleton */
 @keyframes skeleton-pulse {
   0%,
   100% {
@@ -166,31 +126,32 @@ h3 {
 @media (prefers-reduced-motion: reduce) {
   .action-status-spinner {
     animation: none;
-    border-top-color: var(--color-accent);
+    border-top-color: var(--accent);
   }
 }
 
-/* 長いリストの描画コスト抑止 — 画面外の行はレイアウトだけ計算し描画を省く。
- * contain-intrinsic-size で行の高さをヒントとして与えスクロールジッタを防ぐ。 */
 .loom-row {
   content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
+  contain-intrinsic-size: auto 56px;
 }
 
-/* ===== Dialog — ネイティブ <dialog> の scrim と入場。max-sm はボトムシート ===== */
+/* Dialog — native <dialog> scrim & motion; bottom sheet on mobile */
+.loom-dialog {
+  background-color: var(--surface);
+}
 .loom-dialog::backdrop {
-  background: oklch(20% 0.02 260 / 0.42);
+  background: var(--color-scrim);
 }
 .loom-dialog[open] {
-  animation: dialog-enter var(--dur-enter) var(--ease-soft);
+  animation: dialog-enter 140ms var(--ease-soft);
 }
 @keyframes dialog-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(6px) scale(0.985);
   }
 }
-@media (max-width: 639.98px) {
+@media (max-width: 767.98px) {
   .loom-dialog[open] {
     animation-name: sheet-enter;
   }
@@ -209,7 +170,7 @@ h3 {
   }
 }
 
-/* Toast — 下から短く立ち上がる */
+/* Toast */
 .toast-enter {
   animation: toast-enter var(--dur-enter) var(--ease-soft);
 }
@@ -220,12 +181,12 @@ h3 {
   }
 }
 
-/* Markdown プレビュー — 読み物として組み、装飾はトークンの罫線と面だけにする */
+/* Markdown preview */
 .skill-prose {
   max-width: 72ch;
-  font-size: var(--text-md);
-  line-height: 1.7;
-  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: 1.72;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .skill-prose > :first-child {
@@ -235,30 +196,29 @@ h3 {
   margin-bottom: 0;
 }
 .skill-prose :where(h1, h2, h3, h4, h5, h6) {
-  margin: 1.75em 0 0.6em;
-  font-weight: 650;
-  line-height: 1.3;
-  letter-spacing: -0.012em;
+  margin: 1.6em 0 0.55em;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: var(--tracking-title);
   text-wrap: balance;
 }
 .skill-prose h1 {
-  font-family: var(--font-display);
-  font-size: 1.75rem;
-  font-weight: 600;
+  font-size: 1.35rem;
 }
 .skill-prose h2 {
-  padding-bottom: 0.35em;
-  border-bottom: 1px solid var(--color-rule);
-  font-size: 1.3rem;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.12rem;
 }
 .skill-prose h3 {
-  font-size: 1.1rem;
+  font-size: 1rem;
 }
 .skill-prose :where(h4, h5, h6) {
-  font-size: var(--text-md);
+  font-size: var(--text-body);
 }
 .skill-prose :where(p, ul, ol, blockquote, pre, table, details) {
-  margin: 0 0 1em;
+  margin: 0 0 0.95em;
 }
 .skill-prose :where(ul, ol) {
   padding-left: 1.4em;
@@ -273,37 +233,33 @@ h3 {
   margin-top: 0.3em;
 }
 .skill-prose li::marker {
-  color: var(--color-ink-2);
+  color: var(--muted);
 }
 .skill-prose a {
-  color: var(--color-accent-text);
+  color: var(--color-accent-strong);
   text-decoration: underline;
-  text-decoration-color: color-mix(
-    in oklch,
-    var(--color-accent) 40%,
-    transparent
-  );
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
   text-underline-offset: 0.2em;
 }
 .skill-prose a:hover {
   text-decoration-color: currentColor;
 }
 .skill-prose strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 .skill-prose :not(pre) > code {
   padding: 0.12em 0.36em;
-  border: 1px solid var(--color-rule);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
   background: var(--color-paper-2);
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.88em;
 }
 .skill-prose pre {
   overflow: auto;
   padding: var(--space-xs) var(--space-sm);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
   background: var(--color-paper-2);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -311,13 +267,13 @@ h3 {
 }
 .skill-prose blockquote {
   padding: 0.1em 0 0.1em 1em;
-  border-left: 3px solid var(--color-rule-strong);
-  color: var(--color-ink-2);
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
 }
 .skill-prose hr {
-  margin: 2em 0;
+  margin: 1.8em 0;
   border: 0;
-  border-top: 1px solid var(--color-rule);
+  border-top: 1px solid var(--border);
 }
 .skill-prose table {
   display: block;
@@ -329,7 +285,7 @@ h3 {
 }
 .skill-prose :where(th, td) {
   padding: 0.45em 0.8em;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
@@ -339,24 +295,23 @@ h3 {
 }
 .skill-prose details {
   padding: 0.5em 0.9em;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 .skill-prose summary {
   cursor: pointer;
   font-weight: 600;
 }
-/* 先頭の frontmatter — 本文より一段控えめなメタデータとして見せる */
 .skill-prose > details:first-child {
-  margin-bottom: 1.5em;
+  margin-bottom: 1.4em;
   background: var(--color-paper-2);
-  color: var(--color-ink-2);
+  color: var(--muted);
 }
 .skill-prose > details:first-child > summary {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .skill-prose > details:first-child > pre {
@@ -364,7 +319,7 @@ h3 {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-ink);
+  color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

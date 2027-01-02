@@ -55,3 +55,12 @@ export function errMessage(t: Translator, error: unknown): string | undefined {
     return renderApiMessage(t, apiErrorMessage(error));
   return error instanceof Error ? error.message : undefined;
 }
+
+export function applyErrorBody<T>(err: unknown, set: (body: T) => void) {
+  if (err instanceof ApiError && err.body && typeof err.body === "object") {
+    const body = err.body as T & { page?: unknown; decks?: unknown };
+    // FastAPI 既定の {detail} など不完全なエラー体でキャッシュを壊さない
+    if (body.page == null && !Array.isArray(body.decks)) return;
+    set(err.body as T);
+  }
+}

@@ -15,6 +15,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ApiError, api } from "@/api/client";
 import {
   apiErrorMessage,
+  applyErrorBody,
   errMessage,
   renderApiMessage,
   type Translator,
@@ -59,6 +60,14 @@ import {
   InstallFailure,
   useExternalInstall,
 } from "./external-install";
+import {
+  CatalogMaintenanceButtons,
+  setSidebarMaintenanceNotice,
+  useDismissOnOutside,
+  useRestoreAllMutating,
+  useSidebarMaintenanceNotice,
+} from "@/components/catalog-maintenance";
+import { useWorkbenchMetadata } from "@/components/workbench-metadata";
 import { DialogFrame, useConfirm } from "@/components/dialog";
 
 import { useT, useUiSettings } from "@/settings/react";
@@ -160,7 +169,7 @@ function SegmentedControl<T extends string>({
 }) {
   return (
     <div
-      className={`flex rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-1 ${className}`}
+      className={`inline-flex shrink-0 rounded-[var(--radius-md)] border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-0.5 ${className}`}
       role="group"
       aria-label={ariaLabel}
     >
@@ -174,8 +183,8 @@ function SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             className={
               active
-                ? "inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] shadow-[0_1px_2px_oklch(20%_0.02_260/0.12)] transition-[transform,background,color,box-shadow] duration-100 ease-out active:scale-[0.96]"
-                : "inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-2)] transition-[transform,background,color] duration-100 ease-out hover:bg-[var(--surface)] hover:text-[var(--color-ink)] active:scale-[0.96]"
+                ? "inline-flex min-h-7 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--color-ink)] shadow-[0_1px_2px_oklch(20%_0.02_260/0.12)] transition-[transform,background,color,box-shadow] duration-100 ease-out active:scale-[0.96]"
+                : "inline-flex min-h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-2)] transition-[transform,background,color] duration-100 ease-out hover:bg-[var(--surface)] hover:text-[var(--color-ink)] active:scale-[0.96]"
             }
           >
             {opt.icon}
@@ -394,15 +403,6 @@ function OgpBanner({ source }: { source: string }) {
       <span className="sr-only">{t("detail.openGithub")}</span>
     </a>
   );
-}
-
-function applyErrorBody<T>(err: unknown, set: (body: T) => void) {
-  if (err instanceof ApiError && err.body && typeof err.body === "object") {
-    const body = err.body as T & { page?: unknown; decks?: unknown };
-    // FastAPI 既定の {detail} など不完全なエラー体でキャッシュを壊さない
-    if (body.page == null && !Array.isArray(body.decks)) return;
-    set(err.body as T);
-  }
 }
 
 function CustomUpdatesPanel({
@@ -739,22 +739,9 @@ function SaveMenu({
   const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  useDismissOnOutside(ref, open, close);
 
   const choose = (action: () => void) => () => {
     setOpen(false);
@@ -1072,41 +1059,15 @@ function AddSkillsDialog({
   );
 }
 
-export function GlobalPage({ catalog }: { catalog: boolean }) {
-  const t = useT();
-  const confirm = useConfirm();
+function useGlobalMutations(
+  catalog: boolean,
+  setPresetPreview: (preview: PresetPreview | null) => void,
+  pendingPresetName: { current: string },
+  settle: (data: GlobalPayload, undo?: boolean) => void
+) {
   const qc = useQueryClient();
-  const [addOpen, setAddOpen] = useState(false);
-  const q = useQuery({
-    queryKey: ["global", catalog],
-    queryFn: () => api.global(catalog),
-  });
-  const [presetPreview, setPresetPreview] = useState<PresetPreview | null>(
-    null
-  );
-  const pendingPresetName = useRef("");
-  const [toast, setToast] = useState<{
-    id: number;
-    text: ApiMessage;
-    undo: boolean;
-  } | null>(null);
-  const dismissToast = useCallback(() => setToast(null), []);
-
   const onGlobalError = (err: unknown) =>
     applyErrorBody(err, (body) => qc.setQueryData(["global", false], body));
-
-  /** 成功結果の message はインラインではなくトーストへ回す */
-  const settle = (data: GlobalPayload, undo = false) => {
-    void qc.invalidateQueries({ queryKey: ["workbench"] });
-    qc.setQueryData(["global", false], { ...data, message: undefined });
-    if (data.message) {
-      setToast({
-        id: Date.now(),
-        text: data.message,
-        undo: undo && !!data.hasPreviousPreset,
-      });
-    }
-  };
 
   const apply = useMutation({
     mutationFn: (states: Record<string, Tristate>) => api.apply(states),
@@ -1114,55 +1075,22 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     onError: (err) =>
       applyErrorBody(err, (body) => qc.setQueryData(["global", catalog], body)),
   });
-
   const bulkOff = useMutation({
     mutationFn: () => api.bulkOff(),
     onSuccess: (data) => settle(data, true),
     onError: onGlobalError,
   });
-
-  const restoreAll = useMutation({
-    mutationFn: () => api.restoreAll(true),
-    onSuccess: (data) => settle(data),
-    onError: onGlobalError,
-  });
-
-  // 確認ダイアログを待つ間は pending にしない (onSuccess で await しない)
-  const restoreAllPreview = useMutation({
-    mutationFn: () => api.restoreAll(false),
-    onSuccess: (preview) => {
-      void confirm({
-        title: t("global.restoreAllConfirm"),
-        body: renderApiMessage(t, preview.message) || undefined,
-        confirmLabel: t("global.restoreAll"),
-      }).then((ok) => {
-        if (ok) restoreAll.mutate();
-      });
-    },
-    onError: onGlobalError,
-  });
-  const restoreAllBusy = restoreAllPreview.isPending || restoreAll.isPending;
-
-  const checkCustom = useMutation({
-    mutationFn: () => api.checkCustomUpdates(),
-    onSuccess: (data) => qc.setQueryData(["global", false], data),
-    onError: onGlobalError,
-  });
-
   const updateCustomOne = useMutation({
     mutationFn: (skill: string) => api.updateCustomSkill(skill),
     onSuccess: (data) => qc.setQueryData(["global", false], data),
     onError: onGlobalError,
   });
-
   const updateCustomAll = useMutation({
     mutationFn: () => api.updateAllCustomSkills(),
     onSuccess: (data) => qc.setQueryData(["global", false], data),
     onError: onGlobalError,
   });
-
   const externalPreview = useExternalPreview();
-
   const presetApplyPreview = useMutation({
     mutationFn: (name: string) => api.applyPreset(name, false),
     onSuccess: (data) => {
@@ -1181,7 +1109,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
         }
       }),
   });
-
   const presetApplyConfirm = useMutation({
     mutationFn: (name: string) => api.applyPreset(name, true),
     onSuccess: (data) => {
@@ -1191,7 +1118,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     },
     onError: onGlobalError,
   });
-
   const presetRestorePreview = useMutation({
     mutationFn: () => api.restorePreset(false),
     onSuccess: (data) => {
@@ -1210,7 +1136,6 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
         }
       }),
   });
-
   const presetRestoreConfirm = useMutation({
     mutationFn: () => api.restorePreset(true),
     onSuccess: (data) => {
@@ -1219,138 +1144,256 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
     },
     onError: onGlobalError,
   });
-
   const presetSave = useMutation({
     mutationFn: ({ name, overwrite }: { name: string; overwrite: boolean }) =>
       api.savePreset(name, overwrite),
     onSuccess: (data) => settle(data),
     onError: onGlobalError,
   });
-
   const presetDelete = useMutation({
     mutationFn: (name: string) => api.deletePreset(name),
     onSuccess: (data) => settle(data),
     onError: onGlobalError,
   });
 
-  if (q.isPending) return <PageLoading variant="list" />;
-  if (q.isError) {
-    return (
-      <PageError current="global" message={errMessage(t, q.error) ?? ""} />
-    );
-  }
-  const data = q.data;
-  const customCheckBusy = checkCustom.isPending;
+  return {
+    apply,
+    bulkOff,
+    updateCustomOne,
+    updateCustomAll,
+    externalPreview,
+    presetApplyPreview,
+    presetApplyConfirm,
+    presetRestorePreview,
+    presetRestoreConfirm,
+    presetSave,
+    presetDelete,
+  };
+}
+
+type GlobalMutations = ReturnType<typeof useGlobalMutations>;
+
+function globalBusyStatus(
+  t: Translator,
+  m: GlobalMutations,
+  customUpdateBusy: boolean,
+  presetBusy: boolean,
+  restoreBusy: boolean
+): string | undefined {
+  if (customUpdateBusy) return t("status.updatingSkills");
+  if (m.bulkOff.isPending) return t("status.bulkOff");
+  if (m.apply.isPending) return t("status.applying");
+  if (m.externalPreview.isPending) return t("status.fetchCandidates");
+  if (presetBusy) return t("status.preset");
+  if (restoreBusy) return t("common.processing");
+  return undefined;
+}
+
+function globalMessageText(
+  t: Translator,
+  data: GlobalPayload,
+  catalog: boolean,
+  m: GlobalMutations
+): string | undefined {
+  const errors = [
+    m.apply.error,
+    m.bulkOff.error,
+    catalog ? m.externalPreview.error : undefined,
+    m.updateCustomOne.error,
+    m.updateCustomAll.error,
+    m.presetApplyPreview.error,
+    m.presetApplyConfirm.error,
+    m.presetRestorePreview.error,
+    m.presetRestoreConfirm.error,
+    m.presetSave.error,
+    m.presetDelete.error,
+  ];
+  return (
+    renderApiMessage(t, data.message) ||
+    errors.map((error) => errMessage(t, error)).find(Boolean)
+  );
+}
+
+function globalBusyFlags(m: GlobalMutations, restoreBusy: boolean) {
   const customUpdateBusy =
-    updateCustomOne.isPending || updateCustomAll.isPending;
-  const customBusy = customCheckBusy || customUpdateBusy;
-  const presetBusy =
-    presetApplyPreview.isPending ||
-    presetApplyConfirm.isPending ||
-    presetRestorePreview.isPending ||
-    presetRestoreConfirm.isPending ||
-    presetSave.isPending ||
-    presetDelete.isPending;
+    m.updateCustomOne.isPending || m.updateCustomAll.isPending;
+  const presetBusy = [
+    m.presetApplyPreview,
+    m.presetApplyConfirm,
+    m.presetRestorePreview,
+    m.presetRestoreConfirm,
+    m.presetSave,
+    m.presetDelete,
+  ].some((mutation) => mutation.isPending);
   const listBusy =
-    apply.isPending || bulkOff.isPending || restoreAllBusy || presetBusy;
+    m.apply.isPending || m.bulkOff.isPending || presetBusy || restoreBusy;
+  return { customUpdateBusy, presetBusy, listBusy };
+}
+
+function GlobalPresetsContent({
+  data,
+  m,
+  customUpdateBusy,
+  listBusy,
+  presetPreview,
+}: {
+  data: GlobalPayload;
+  m: GlobalMutations;
+  customUpdateBusy: boolean;
+  listBusy: boolean;
+  presetPreview: PresetPreview | null;
+}) {
+  return (
+    <>
+      {data.customUpdatesChecked ? (
+        <CustomUpdatesPanel
+          items={data.customUpdatable || []}
+          busy={customUpdateBusy}
+          onUpdateOne={(name) => m.updateCustomOne.mutate(name)}
+          onUpdateAll={() => m.updateCustomAll.mutate()}
+        />
+      ) : null}
+      <PresetsPanel
+        presets={data.presets || []}
+        hasPrevious={!!data.hasPreviousPreset}
+        busy={listBusy}
+        preview={presetPreview}
+        onApplyRequest={(name) => m.presetApplyPreview.mutate(name)}
+        onRestoreRequest={() => m.presetRestorePreview.mutate()}
+        onOverwriteSave={(name) =>
+          m.presetSave.mutate({ name, overwrite: true })
+        }
+        onSaveAsNew={(name) => m.presetSave.mutate({ name, overwrite: false })}
+        onDelete={(name) => m.presetDelete.mutate(name)}
+      />
+    </>
+  );
+}
+
+type GlobalOverlayProps = {
+  m: GlobalMutations;
+  addOpen: boolean;
+  setAddOpen: (open: boolean) => void;
+  presetPreview: PresetPreview | null;
+  setPresetPreview: (preview: PresetPreview | null) => void;
+  pendingPresetName: { current: string };
+  toast: { id: number; text: ApiMessage; undo: boolean } | null;
+  dismissToast: () => void;
+};
+
+function GlobalPageOverlays({
+  m,
+  listBusy,
+  addOpen,
+  setAddOpen,
+  presetPreview,
+  setPresetPreview,
+  pendingPresetName,
+  toast,
+  dismissToast,
+}: GlobalOverlayProps & { listBusy: boolean }) {
+  const t = useT();
+  const undoAction = toast?.undo
+    ? {
+        label: t("preset.restoreLast"),
+        onClick: () => m.presetRestorePreview.mutate(),
+      }
+    : undefined;
+  return (
+    <>
+      <AddSkillsDialog
+        open={addOpen}
+        busy={m.externalPreview.isPending}
+        error={errMessage(t, m.externalPreview.error)}
+        onClose={() => setAddOpen(false)}
+        onFetch={(source) => m.externalPreview.mutate(source)}
+      />
+      <PresetPreviewModal
+        preview={presetPreview}
+        busy={listBusy}
+        failures={[m.presetApplyConfirm.error, m.presetRestoreConfirm.error]}
+        onApplyConfirm={() => {
+          if (pendingPresetName.current) {
+            m.presetApplyConfirm.mutate(pendingPresetName.current);
+          }
+        }}
+        onRestoreConfirm={() => m.presetRestoreConfirm.mutate()}
+        onCancel={() => {
+          setPresetPreview(null);
+          pendingPresetName.current = "";
+          m.presetApplyConfirm.reset();
+          m.presetRestoreConfirm.reset();
+        }}
+      />
+      <Toast
+        id={toast?.id}
+        text={renderApiMessage(t, toast?.text)}
+        action={undoAction}
+        onDismiss={dismissToast}
+      />
+    </>
+  );
+}
+
+function GlobalPageView({
+  catalog,
+  data,
+  ...overlays
+}: GlobalOverlayProps & {
+  catalog: boolean;
+  data: GlobalPayload;
+}) {
+  const { m, setAddOpen, presetPreview } = overlays;
+  const t = useT();
+  const restoreBusy = useRestoreAllMutating();
+  const { customUpdateBusy, presetBusy, listBusy } = globalBusyFlags(
+    m,
+    restoreBusy
+  );
+  const shellMeta = catalog
+    ? {
+        title: t("global.catalogTitle"),
+        count: undefined,
+        screen: undefined,
+        sub: t("global.catalogSub"),
+        actions: undefined,
+      }
+    : {
+        title: t("global.title"),
+        count: data.counts?.total,
+        screen: "global" as const,
+        sub: data.counts ? t("global.counts", data.counts) : undefined,
+        actions: (
+          <Button
+            variant="primary"
+            aria-label={t("global.addSkills")}
+            onClick={() => {
+              m.externalPreview.reset();
+              setAddOpen(true);
+            }}
+          >
+            <span aria-hidden>＋</span>
+            {t("global.addSkills")}
+          </Button>
+        ),
+      };
 
   return (
     <WorkbenchShell
-      title={t(catalog ? "global.catalogTitle" : "global.title")}
-      screen={catalog ? undefined : "global"}
-      overline={
-        catalog ? t("global.catalogOverline") : t("global.projectionOverline")
-      }
-      sub={
-        catalog
-          ? t("global.catalogSub")
-          : data.counts
-            ? t("global.counts", data.counts)
-            : undefined
-      }
+      {...shellMeta}
       counts={data.counts}
       current="global"
       decks={data.decks || []}
       searchable
-      actions={
-        !catalog ? (
-          <>
-            <details className="relative">
-              <summary className="nordic-link cursor-pointer">
-                {t("nav.settings")}
-              </summary>
-              <div className="absolute right-0 top-full z-30 mt-2 grid min-w-48 gap-2 rounded-md border border-[var(--border)] bg-white p-2 shadow-lg">
-                <Button
-                  disabled={customBusy || listBusy}
-                  onClick={() => checkCustom.mutate()}
-                >
-                  {t("global.checkUpdates")}
-                </Button>
-                <Button
-                  disabled={customBusy || listBusy}
-                  onClick={() => restoreAllPreview.mutate()}
-                >
-                  {t("global.restoreAll")}
-                </Button>
-              </div>
-            </details>
-            <Button
-              className="catalog-add"
-              aria-label={t("global.addSkills")}
-              onClick={() => {
-                externalPreview.reset();
-                setAddOpen(true);
-              }}
-            >
-              <span aria-hidden>＋</span>
-              {t("global.addSkills")}
-            </Button>
-          </>
-        ) : undefined
-      }
     >
-      <Message
-        text={
-          renderApiMessage(t, data.message) ||
-          errMessage(t, apply.error) ||
-          errMessage(t, bulkOff.error) ||
-          errMessage(t, restoreAllPreview.error) ||
-          errMessage(t, restoreAll.error) ||
-          (catalog ? errMessage(t, externalPreview.error) : "") ||
-          errMessage(t, checkCustom.error) ||
-          errMessage(t, updateCustomOne.error) ||
-          errMessage(t, updateCustomAll.error) ||
-          errMessage(t, presetApplyPreview.error) ||
-          errMessage(t, presetApplyConfirm.error) ||
-          errMessage(t, presetRestorePreview.error) ||
-          errMessage(t, presetRestoreConfirm.error) ||
-          errMessage(t, presetSave.error) ||
-          errMessage(t, presetDelete.error)
-        }
-      />
+      <Message text={globalMessageText(t, data, catalog, m)} />
       <ActionStatus
-        text={
-          customCheckBusy
-            ? t("status.checkSource")
-            : customUpdateBusy
-              ? t("status.updatingSkills")
-              : bulkOff.isPending
-                ? t("status.bulkOff")
-                : restoreAllBusy
-                  ? t("status.restoreAll")
-                  : apply.isPending
-                    ? t("status.applying")
-                    : externalPreview.isPending
-                      ? t("status.fetchCandidates")
-                      : presetBusy
-                        ? t("status.preset")
-                        : undefined
-        }
+        text={globalBusyStatus(t, m, customUpdateBusy, presetBusy, restoreBusy)}
       />
       {catalog ? (
         <ExternalImportForm
-          onPreview={(s) => externalPreview.mutate(s)}
-          busy={externalPreview.isPending}
+          onPreview={(s) => m.externalPreview.mutate(s)}
+          busy={m.externalPreview.isPending}
         />
       ) : (
         <NordicSkills
@@ -1358,74 +1401,82 @@ export function GlobalPage({ catalog }: { catalog: boolean }) {
           archivedRows={data.archivedRows || []}
           busy={listBusy}
           hasManagedActive={!!data.hasManagedActive}
-          onApply={(states) => apply.mutate(states)}
-          onBulkOff={() => bulkOff.mutate()}
+          onApply={(states) => m.apply.mutate(states)}
+          onBulkOff={() => m.bulkOff.mutate()}
           presets={
-            <>
-              {data.customUpdatesChecked ? (
-                <CustomUpdatesPanel
-                  items={data.customUpdatable || []}
-                  busy={customBusy}
-                  onUpdateOne={(name) => updateCustomOne.mutate(name)}
-                  onUpdateAll={() => updateCustomAll.mutate()}
-                />
-              ) : null}
-              <PresetsPanel
-                presets={data.presets || []}
-                hasPrevious={!!data.hasPreviousPreset}
-                busy={listBusy}
-                preview={presetPreview}
-                onApplyRequest={(name) => presetApplyPreview.mutate(name)}
-                onRestoreRequest={() => presetRestorePreview.mutate()}
-                onOverwriteSave={(name) =>
-                  presetSave.mutate({ name, overwrite: true })
-                }
-                onSaveAsNew={(name) =>
-                  presetSave.mutate({ name, overwrite: false })
-                }
-                onDelete={(name) => presetDelete.mutate(name)}
-              />
-            </>
+            <GlobalPresetsContent
+              data={data}
+              m={m}
+              customUpdateBusy={customUpdateBusy}
+              listBusy={listBusy}
+              presetPreview={presetPreview}
+            />
           }
         />
       )}
-      <AddSkillsDialog
-        open={addOpen}
-        busy={externalPreview.isPending}
-        error={errMessage(t, externalPreview.error)}
-        onClose={() => setAddOpen(false)}
-        onFetch={(source) => externalPreview.mutate(source)}
-      />
-      <PresetPreviewModal
-        preview={presetPreview}
-        busy={listBusy}
-        failures={[presetApplyConfirm.error, presetRestoreConfirm.error]}
-        onApplyConfirm={() =>
-          pendingPresetName.current &&
-          presetApplyConfirm.mutate(pendingPresetName.current)
-        }
-        onRestoreConfirm={() => presetRestoreConfirm.mutate()}
-        onCancel={() => {
-          setPresetPreview(null);
-          pendingPresetName.current = "";
-          presetApplyConfirm.reset();
-          presetRestoreConfirm.reset();
-        }}
-      />
-      <Toast
-        id={toast?.id}
-        text={renderApiMessage(t, toast?.text)}
-        action={
-          toast?.undo
-            ? {
-                label: t("preset.restoreLast"),
-                onClick: () => presetRestorePreview.mutate(),
-              }
-            : undefined
-        }
-        onDismiss={dismissToast}
-      />
+      <GlobalPageOverlays {...overlays} listBusy={listBusy} />
     </WorkbenchShell>
+  );
+}
+
+export function GlobalPage({ catalog }: { catalog: boolean }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [addOpen, setAddOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["global", catalog],
+    queryFn: () => api.global(catalog),
+  });
+  const [presetPreview, setPresetPreview] = useState<PresetPreview | null>(
+    null
+  );
+  const pendingPresetName = useRef("");
+  const [toast, setToast] = useState<{
+    id: number;
+    text: ApiMessage;
+    undo: boolean;
+  } | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  /** 成功結果の message はインラインではなくトーストへ回す */
+  const settle = (data: GlobalPayload, undo = false) => {
+    void qc.invalidateQueries({ queryKey: ["workbench"] });
+    qc.setQueryData(["global", false], { ...data, message: undefined });
+    if (data.message) {
+      setToast({
+        id: Date.now(),
+        text: data.message,
+        undo: undo && !!data.hasPreviousPreset,
+      });
+    }
+  };
+
+  const m = useGlobalMutations(
+    catalog,
+    setPresetPreview,
+    pendingPresetName,
+    settle
+  );
+
+  if (q.isPending) return <PageLoading variant="list" />;
+  if (q.isError) {
+    return (
+      <PageError current="global" message={errMessage(t, q.error) ?? ""} />
+    );
+  }
+  return (
+    <GlobalPageView
+      catalog={catalog}
+      data={q.data}
+      m={m}
+      addOpen={addOpen}
+      setAddOpen={setAddOpen}
+      presetPreview={presetPreview}
+      setPresetPreview={setPresetPreview}
+      pendingPresetName={pendingPresetName}
+      toast={toast}
+      dismissToast={dismissToast}
+    />
   );
 }
 
@@ -1454,6 +1505,23 @@ function PreviewBackLink({ deck }: { deck: string }) {
   );
 }
 
+function externalPreviewActions(
+  t: Translator,
+  deck: string,
+  onInstall: (skills: string[]) => void,
+  onAddDeck: (skills: string[]) => void
+) {
+  if (deck) {
+    return [
+      { label: t("preview.addDeckOnly"), onClick: onAddDeck },
+      { label: t("preview.installAdd"), primary: true, onClick: onInstall },
+    ];
+  }
+  return [
+    { label: t("preview.installGlobal"), primary: true, onClick: onInstall },
+  ];
+}
+
 export function ExternalPreviewPage({
   source,
   deck,
@@ -1465,6 +1533,7 @@ export function ExternalPreviewPage({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const cached = qc.getQueryData(["external-preview", deck, source]);
+  const current = deck ? `project:${deck}` : "external-sources";
 
   const q = useQuery({
     queryKey: ["external-preview", deck, source],
@@ -1504,10 +1573,7 @@ export function ExternalPreviewPage({
   if (q.isPending) return <PageLoading variant="list" />;
   if (!q.data) {
     return (
-      <PageError
-        current={deck ? `project:${deck}` : "external-sources"}
-        message={errMessage(t, q.error) ?? ""}
-      />
+      <PageError current={current} message={errMessage(t, q.error) ?? ""} />
     );
   }
   const data = q.data;
@@ -1517,7 +1583,7 @@ export function ExternalPreviewPage({
     <WorkbenchShell
       title={t("preview.sourceTitle", { source: data.source })}
       overline={t("preview.overline")}
-      current={deck ? `project:${deck}` : "external-sources"}
+      current={current}
       screen="sources"
       decks={data.decks}
       searchable
@@ -1542,28 +1608,13 @@ export function ExternalPreviewPage({
         rows={data.rows}
         source={source}
         prompt={errMessage(t, install.error)}
-        busy={install.isPending || addDeck.isPending}
-        actions={
-          deck
-            ? [
-                {
-                  label: t("preview.addDeckOnly"),
-                  onClick: (skills) => addDeck.mutate(skills),
-                },
-                {
-                  label: t("preview.installAdd"),
-                  primary: true,
-                  onClick: (skills) => install.mutate({ skills }),
-                },
-              ]
-            : [
-                {
-                  label: t("preview.installGlobal"),
-                  primary: true,
-                  onClick: (skills) => install.mutate({ skills }),
-                },
-              ]
-        }
+        busy={previewBusy}
+        actions={externalPreviewActions(
+          t,
+          deck,
+          (skills) => install.mutate({ skills }),
+          (skills) => addDeck.mutate(skills)
+        )}
       />
     </WorkbenchShell>
   );
@@ -1599,7 +1650,7 @@ function SelectableSkills({
 
   return (
     <div>
-      <div className="sticky top-[70px] z-20 mb-2 flex flex-wrap gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] px-2 py-2 shadow-[var(--shadow-lift)] backdrop-blur-[20px] backdrop-saturate-150">
+      <div className="sticky top-[70px] z-20 mb-4 flex flex-wrap gap-2 rounded-[var(--radius-lg)] border border-[var(--color-chrome-border)] bg-[var(--color-chrome)] px-2 py-2 shadow-[0_1px_2px_rgb(15_23_42/0.04)] backdrop-blur-[20px] backdrop-saturate-150">
         <SearchField value={filter} onChange={setFilter} />
         <Button
           disabled={busy || filteredKeys.length === 0 || allFilteredSelected}
@@ -2252,6 +2303,7 @@ function externalSyncEntries(
 export function ExternalSourcesPage() {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { settings, update } = useUiSettings();
   const l = (ja: string, en: string) => (settings.locale === "ja" ? ja : en);
   const [filter] = useLoomFilter();
@@ -2382,27 +2434,11 @@ export function ExternalSourcesPage() {
   return (
     <WorkbenchShell
       title={t("sources.title")}
+      count={data.sources.length}
       screen="sources"
       current="external-sources"
       decks={data.decks}
-      sub={t("sources.counts", {
-        repositories: data.sources.length,
-        skills: data.sources.reduce((sum, src) => sum + src.skills.length, 0),
-      })}
       searchable
-      drawer={
-        viewMode === "list" && inspectedSource ? (
-          <ExternalSourceInspector
-            source={inspectedSource}
-            status={sourceStatusText(
-              t,
-              inspectedSource,
-              settings.pinnedSources.includes(inspectedSource.source)
-            )}
-          />
-        ) : undefined
-      }
-      drawerPlacement="aside"
       actions={
         <>
           <Button disabled={busy} onClick={() => checkAll.mutate()}>
@@ -2429,127 +2465,160 @@ export function ExternalSourcesPage() {
         </>
       }
     >
-      <Message
-        text={
-          errMessage(t, updateAll.error) ||
-          errMessage(t, checkAll.error) ||
-          renderApiMessage(t, data.message)
-        }
-      />
-      <ActionStatus
-        text={
-          checkAllRunning
-            ? t("status.checkSources")
-            : updateAll.isPending
-              ? t("status.updateSources")
-              : undefined
-        }
-      />
-      <div className="nordic-tabs" aria-label={t("sources.filter")}>
-        <button
-          type="button"
-          aria-pressed={tab === "all"}
-          onClick={() => setTab("all")}
-        >
-          {t("sources.all", { count: sources.length })}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "updates"}
-          onClick={() => setTab("updates")}
-        >
-          {t("sources.updates", {
-            count: sources.filter((src) => src.updatable.length).length,
-          })}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "pinned"}
-          onClick={() => setTab("pinned")}
-        >
-          {t("sources.pinnedTab", {
-            count: sources.filter((src) =>
-              settings.pinnedSources.includes(src.source)
-            ).length,
-          })}
-        </button>
-        <small>
-          skills.lock.pins.json
-          {lastSyncAt
-            ? ` · ${t("sources.lastSync", { time: formatSyncTime(lastSyncAt, settings.locale) })}`
-            : ` · ${t("sources.notFetched")}`}
-        </small>
-        <SegmentedControl
-          ariaLabel={t("view.aria")}
-          value={viewMode}
-          onChange={setViewMode}
-          options={viewModeOptions(t)}
-        />
-      </div>
-      <SourcePinsFailure query={pinsQuery} l={l} />
-      <BusyRegion busy={busy}>
-        {viewMode === "grid" ? (
-          <SourceGrid
-            sources={visible}
-            pinnedSources={settings.pinnedSources}
-            pinsQuery={pinsQuery}
-            l={l}
-            busy={busy}
-            onPull={(source) => updateAll.mutate(source)}
+      <div className="external-sources-shell">
+        <div className="nordic-tabs" aria-label={t("sources.filter")}>
+          <button
+            type="button"
+            aria-pressed={tab === "all"}
+            onClick={() => setTab("all")}
+          >
+            {t("sources.all", { count: sources.length })}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "updates"}
+            onClick={() => setTab("updates")}
+          >
+            {t("sources.updates", {
+              count: sources.filter((src) => src.updatable.length).length,
+            })}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "pinned"}
+            onClick={() => setTab("pinned")}
+          >
+            {t("sources.pinnedTab", {
+              count: sources.filter((src) =>
+                settings.pinnedSources.includes(src.source)
+              ).length,
+            })}
+          </button>
+          <small>
+            skills.lock.pins.json
+            {lastSyncAt
+              ? ` · ${t("sources.lastSync", { time: formatSyncTime(lastSyncAt, settings.locale) })}`
+              : ` · ${t("sources.notFetched")}`}
+          </small>
+          <SegmentedControl
+            ariaLabel={t("view.aria")}
+            value={viewMode}
+            onChange={setViewMode}
+            options={viewModeOptions(t)}
           />
-        ) : (
-          <table className="nordic-table" aria-label={t("sources.registered")}>
-            <thead>
-              <tr>
-                <th>{t("sources.repository")}</th>
-                <th>{t("sources.skills")}</th>
-                <th>{t("sources.status")}</th>
-                <th>{t("sources.action")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((src) => (
-                <SourceTableRow
-                  key={src.source}
-                  selected={src.source === inspectedSource?.source}
-                  onSelect={() => setSelectedSource(src.source)}
-                  src={src}
-                  pinned={settings.pinnedSources.includes(src.source)}
+        </div>
+        <div
+          className={`external-sources-body ${viewMode === "list" && inspectedSource ? "has-inspector" : ""}`}
+        >
+          <div className="external-sources-list">
+            <div className="external-sources-notices">
+              <Message
+                text={
+                  errMessage(t, updateAll.error) ||
+                  errMessage(t, checkAll.error) ||
+                  renderApiMessage(t, data.message)
+                }
+              />
+              <ActionStatus
+                text={
+                  checkAllRunning
+                    ? t("status.checkSources")
+                    : updateAll.isPending
+                      ? t("status.updateSources")
+                      : undefined
+                }
+              />
+              <SourcePinsFailure query={pinsQuery} l={l} />
+            </div>
+            <BusyRegion busy={busy}>
+              {viewMode === "grid" ? (
+                <SourceGrid
+                  sources={visible}
+                  pinnedSources={settings.pinnedSources}
                   pinsQuery={pinsQuery}
                   l={l}
                   busy={busy}
                   onPull={(source) => updateAll.mutate(source)}
                 />
-              ))}
-            </tbody>
-          </table>
-        )}
-        {!visible.length ? (
-          <p className="nordic-empty">
-            {sources.length ? t("common.noMatches") : t("sources.empty")}
-          </p>
-        ) : null}
-        <section className="nordic-source-summary">
-          <h2>
-            {t("sources.recentSyncs")}
-            <small>{t("sources.manualFetch")}</small>
-          </h2>
-          {!syncs.length ? (
-            <p className="text-[var(--muted)]">{t("sources.noSyncs")}</p>
-          ) : null}
-          {syncs.map((sync, index) => (
-            <div key={`${sync.at}-${index}`}>
-              <span className="font-[family-name:var(--font-mono)] text-[10.5px]">
-                {sync.source || t("sources.allSources")}
-              </span>
-              <span>{renderApiMessage(t, sync.message)}</span>
-              <time dateTime={new Date(sync.at).toISOString()}>
-                {formatSyncTime(sync.at, settings.locale)}
-              </time>
+              ) : (
+                <table
+                  className="nordic-table"
+                  aria-label={t("sources.registered")}
+                >
+                  <thead>
+                    <tr>
+                      <th>{t("sources.repository")}</th>
+                      <th>{t("sources.skills")}</th>
+                      <th>{t("sources.status")}</th>
+                      <th>{t("sources.action")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((src) => (
+                      <SourceTableRow
+                        key={src.source}
+                        selected={src.source === inspectedSource?.source}
+                        onSelect={() => {
+                          setSelectedSource(src.source);
+                          if (window.matchMedia("(max-width: 767px)").matches) {
+                            void navigate({
+                              to: "/external-sources/$source",
+                              params: { source: src.source },
+                            });
+                          }
+                        }}
+                        src={src}
+                        pinned={settings.pinnedSources.includes(src.source)}
+                        pinsQuery={pinsQuery}
+                        l={l}
+                        busy={busy}
+                        onPull={(source) => updateAll.mutate(source)}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {!visible.length ? (
+                <p className="nordic-empty">
+                  {sources.length ? t("common.noMatches") : t("sources.empty")}
+                </p>
+              ) : null}
+              <section className="nordic-source-summary">
+                <h2>
+                  {t("sources.recentSyncs")}
+                  <small>{t("sources.manualFetch")}</small>
+                </h2>
+                {!syncs.length ? (
+                  <p className="text-[var(--muted)]">{t("sources.noSyncs")}</p>
+                ) : null}
+                {syncs.map((sync, index) => (
+                  <div key={`${sync.at}-${index}`}>
+                    <span className="font-[family-name:var(--font-mono)] text-[10.5px]">
+                      {sync.source || t("sources.allSources")}
+                    </span>
+                    <span>{renderApiMessage(t, sync.message)}</span>
+                    <time dateTime={new Date(sync.at).toISOString()}>
+                      {formatSyncTime(sync.at, settings.locale)}
+                    </time>
+                  </div>
+                ))}
+              </section>
+            </BusyRegion>
+          </div>
+          {viewMode === "list" && inspectedSource ? (
+            <div className="external-sources-inspector-pane">
+              <ExternalSourceInspector
+                source={inspectedSource}
+                status={sourceStatusText(
+                  t,
+                  inspectedSource,
+                  settings.pinnedSources.includes(inspectedSource.source)
+                )}
+              />
             </div>
-          ))}
-        </section>
-      </BusyRegion>
+          ) : null}
+        </div>
+      </div>
       <AddSkillsDialog
         open={addOpen}
         busy={externalPreview.isPending}
@@ -2767,89 +2836,91 @@ function ExternalSourceDetailView({
       screen="sources"
       decks={data.decks}
     >
-      {imported ? (
-        <ImportedNotice imported={imported} installed={data.installed} />
-      ) : null}
-      <ExternalSourceDetailStatus
-        data={data}
-        source={source}
-        actions={actions}
-        applyGlobal={applyGlobal}
-      />
-      <OgpBanner source={source} />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Link
-          to="/external-sources"
-          className="refined-button refined-button-secondary"
-        >
-          {t("detail.back")}
-        </Link>
-        {data.updatable.length ? (
-          <Button
-            variant="primary"
-            disabled={detailBusy}
-            onClick={() => actions.updateAll.mutate()}
-          >
-            <span className="[font-variant-numeric:tabular-nums]">
-              {pendingLabel(
-                actions.updateAll.isPending,
-                t("detail.updateAll", { count: data.updatable.length }),
-                t("common.updating")
-              )}
-            </span>
-          </Button>
+      <div className="external-detail-stage">
+        {imported ? (
+          <ImportedNotice imported={imported} installed={data.installed} />
         ) : null}
-        <RemoveSourceButton
+        <ExternalSourceDetailStatus
+          data={data}
           source={source}
-          removal={data.removal}
-          disabled={detailBusy}
-          pending={actions.removeSource.isPending}
-          onConfirm={() => actions.removeSource.mutate()}
+          actions={actions}
+          applyGlobal={applyGlobal}
+        />
+        <OgpBanner source={source} />
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Link
+            to="/external-sources"
+            className="refined-button refined-button-secondary"
+          >
+            {t("detail.back")}
+          </Link>
+          {data.updatable.length ? (
+            <Button
+              variant="primary"
+              disabled={detailBusy}
+              onClick={() => actions.updateAll.mutate()}
+            >
+              <span className="[font-variant-numeric:tabular-nums]">
+                {pendingLabel(
+                  actions.updateAll.isPending,
+                  t("detail.updateAll", { count: data.updatable.length }),
+                  t("common.updating")
+                )}
+              </span>
+            </Button>
+          ) : null}
+          <RemoveSourceButton
+            source={source}
+            removal={data.removal}
+            disabled={detailBusy}
+            pending={actions.removeSource.isPending}
+            onConfirm={() => actions.removeSource.mutate()}
+          />
+        </div>
+        <ExternalGlobalToggle
+          installed={data.installed}
+          busy={detailBusy}
+          onApply={applyGlobal.mutate}
+        />
+        <BusyRegion busy={detailBusy} className="external-installed-list">
+          {data.installed.map((skill) => (
+            <InstalledExternalCard
+              key={skill.name}
+              skill={skill}
+              justImported={!!imported?.added.includes(skill.name)}
+              source={source}
+              detailBusy={detailBusy}
+              actions={actions}
+              onGlobal={(on) =>
+                applyGlobal.mutate({ [skill.name]: on ? "active" : "off" })
+              }
+            />
+          ))}
+        </BusyRegion>
+        {data.available.length ? (
+          <>
+            <h2 className="mb-2 text-sm font-semibold text-[var(--color-ink-2)]">
+              {t("detail.available")}
+            </h2>
+            <CheckboxList
+              rows={data.available}
+              source={source}
+              prompt={errMessage(t, actions.install.error)}
+              submitLabel={t("detail.installSelected")}
+              busy={actions.install.isPending}
+              onSubmit={(skills) => actions.install.mutate({ skills })}
+            />
+          </>
+        ) : null}
+        <ReplacementPanel
+          rows={data.replaceable}
+          source={data.source}
+          busy={actions.install.isPending}
+          onSubmit={(replace) =>
+            actions.install.mutate({ skills: replace, replace })
+          }
         />
       </div>
-      <ExternalGlobalToggle
-        installed={data.installed}
-        busy={detailBusy}
-        onApply={applyGlobal.mutate}
-      />
-      <BusyRegion busy={detailBusy} className="external-installed-list">
-        {data.installed.map((skill) => (
-          <InstalledExternalCard
-            key={skill.name}
-            skill={skill}
-            justImported={!!imported?.added.includes(skill.name)}
-            source={source}
-            detailBusy={detailBusy}
-            actions={actions}
-            onGlobal={(on) =>
-              applyGlobal.mutate({ [skill.name]: on ? "active" : "off" })
-            }
-          />
-        ))}
-      </BusyRegion>
-      {data.available.length ? (
-        <>
-          <h2 className="mb-2 text-sm font-semibold text-[var(--color-ink-2)]">
-            {t("detail.available")}
-          </h2>
-          <CheckboxList
-            rows={data.available}
-            source={source}
-            prompt={errMessage(t, actions.install.error)}
-            submitLabel={t("detail.installSelected")}
-            busy={actions.install.isPending}
-            onSubmit={(skills) => actions.install.mutate({ skills })}
-          />
-        </>
-      ) : null}
-      <ReplacementPanel
-        rows={data.replaceable}
-        source={data.source}
-        busy={actions.install.isPending}
-        onSubmit={(replace) =>
-          actions.install.mutate({ skills: replace, replace })
-        }
-      />
     </WorkbenchShell>
   );
 }
@@ -3049,8 +3120,8 @@ export function DraftsPage() {
   return (
     <div className="drafts-page">
       <WorkbenchShell
-        title={`${t("nav.drafts")} · ${data.rows.length}`}
-        overline={t("drafts.overline")}
+        title={t("nav.drafts")}
+        count={data.rows.length}
         current="drafts"
         decks={data.decks}
         searchable
@@ -3113,45 +3184,123 @@ export { ProjectDeckPage } from "./project-deck";
 export function SettingsPage() {
   const t = useT();
   const { settings, update } = useUiSettings();
+  const metadata = useWorkbenchMetadata().data;
+  const notice = useSidebarMaintenanceNotice();
+
   return (
     <WorkbenchShell
       title={t("settings.title")}
-      overline={t("settings.overline")}
       sub={t("settings.sub")}
       current="settings"
     >
-      <div className="grid max-w-[640px] gap-4">
-        <section className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
-          <h2 className="m-0 mb-1 text-sm font-semibold text-[var(--color-ink)]">
-            {t("settings.language")}
+      <div className="grid max-w-[740px] gap-6">
+        <Message text={notice} />
+        <div className="grid gap-2.5">
+          <h2 className="workbench-nav-heading !px-0 !pb-0">
+            {t("settings.appearance")}
           </h2>
-          <p className="m-0 mb-3 text-xs text-[var(--color-ink-2)]">
-            {t("settings.languageHelp")}
-          </p>
-          <SegmentedControl
-            ariaLabel={t("settings.language")}
-            value={settings.locale}
-            onChange={(locale) => update({ locale })}
-            options={[
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-            ]}
-          />
-        </section>
-        <section className="rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--surface)] p-4 shadow-[var(--shadow-lift)]">
-          <h2 className="m-0 mb-1 text-sm font-semibold text-[var(--color-ink)]">
-            {t("settings.viewDefault")}
+          <div className="divide-y divide-[var(--color-row-rule)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-4 max-sm:flex-col max-sm:items-start max-sm:gap-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="m-0 font-semibold text-[var(--ink)]">
+                  {t("settings.language")}
+                </p>
+                <p className="m-0 mt-0.5 text-[var(--text-sm)] text-[var(--muted)]">
+                  {t("settings.languageHelp")}
+                </p>
+              </div>
+              <SegmentedControl
+                ariaLabel={t("settings.language")}
+                value={settings.locale}
+                onChange={(locale) => update({ locale })}
+                options={[
+                  { value: "en", label: "English" },
+                  { value: "ja", label: "日本語" },
+                ]}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-4 max-sm:flex-col max-sm:items-start max-sm:gap-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="m-0 font-semibold text-[var(--ink)]">
+                  {t("settings.viewDefault")}
+                </p>
+                <p className="m-0 mt-0.5 text-[var(--text-sm)] text-[var(--muted)]">
+                  {t("settings.viewHelp")}
+                </p>
+              </div>
+              <SegmentedControl
+                ariaLabel={t("settings.viewDefault")}
+                value={settings.externalViewMode}
+                onChange={(externalViewMode) => update({ externalViewMode })}
+                options={viewModeOptions(t)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {metadata ? (
+          <div className="grid gap-2.5">
+            <h2 className="workbench-nav-heading !px-0 !pb-0">
+              {t("settings.catalogGroup")}
+            </h2>
+            <div className="divide-y divide-[var(--color-row-rule)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+              <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-3.5">
+                <div className="min-w-0">
+                  <p className="m-0 font-semibold text-[var(--ink)]">
+                    {t("settings.activeCatalog")}
+                  </p>
+                  <p className="m-0 mt-0.5 font-[family-name:var(--font-mono)] text-[var(--text-sm)] text-[var(--muted)]">
+                    {metadata.catalogName}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--selected)] px-2.5 py-0.5 font-[family-name:var(--font-mono)] text-[11px] font-medium text-[var(--color-accent-strong)]">
+                  {metadata.globalCounts.active} / {metadata.globalCounts.total}
+                </span>
+              </div>
+              {metadata.targets.map((target) => (
+                <div
+                  key={target.label}
+                  className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="m-0 font-medium text-[var(--ink)]">
+                      {target.label}
+                    </p>
+                    <p className="m-0 mt-0.5 font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                      {target.path}
+                    </p>
+                  </div>
+                  <span className="font-[family-name:var(--font-mono)] text-xs font-medium text-[var(--color-accent-strong)] [font-variant-numeric:tabular-nums]">
+                    {target.skills.length}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="grid gap-2.5">
+          <h2 className="workbench-nav-heading !px-0 !pb-0">
+            {t("settings.maintenanceGroup")}
           </h2>
-          <p className="m-0 mb-3 text-xs text-[var(--color-ink-2)]">
-            {t("settings.viewHelp")}
-          </p>
-          <SegmentedControl
-            ariaLabel={t("settings.viewDefault")}
-            value={settings.externalViewMode}
-            onChange={(externalViewMode) => update({ externalViewMode })}
-            options={viewModeOptions(t)}
-          />
-        </section>
+          <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-[18px] py-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="m-0 font-semibold text-[var(--ink)]">
+                  {t("settings.maintenanceTitle")}
+                </p>
+                <p className="m-0 mt-0.5 text-[var(--text-sm)] text-[var(--muted)]">
+                  {t("settings.maintenanceHelp")}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <CatalogMaintenanceButtons
+                  onNotice={setSidebarMaintenanceNotice}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </WorkbenchShell>
   );
