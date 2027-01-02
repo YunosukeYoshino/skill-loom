@@ -25,7 +25,11 @@ import {
   useNordicSkillInspector,
 } from "./nordic-skill-list";
 import { NordicSkillState } from "./nordic-skill-state";
-import { catalogWindow, initialProgress } from "./catalog-window";
+import {
+  catalogWindow,
+  initialProgress,
+  sortCatalogRows,
+} from "./catalog-window";
 
 type Props = {
   rows: SkillRow[];
@@ -635,9 +639,13 @@ function useCatalog(
   if (source && !all.some((row) => row.source === source)) {
     setSource("");
   }
-  const filtered = filterProjectionRows(all, states, tab, filter)
-    .filter((row) => !source || source === row.source)
-    .sort((a, b) => a.name.localeCompare(b.name) * (descending ? -1 : 1));
+  const filtered = sortCatalogRows(
+    filterProjectionRows(all, states, tab, filter).filter(
+      (row) => !source || source === row.source
+    ),
+    states,
+    descending
+  );
   const query = JSON.stringify([filter, tab, source, descending]);
   const [previous, setProgress] = useState(() => initialProgress(query));
   const { progress, selected, visible, hasMore, advance } = catalogWindow(

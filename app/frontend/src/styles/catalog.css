@@ -302,10 +302,15 @@ html[lang="ja"] .catalog-inspector h3 {
   width: 30px;
   height: 30px;
   background: var(--color-icon-tile);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--muted);
   display: grid;
   place-items: center;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
 }
 
 .nordic-global .nordic-table tr:hover {
@@ -319,15 +324,11 @@ html[lang="ja"] .catalog-inspector h3 {
 
 .nordic-global .nordic-table tr[data-selected="true"] td {
   background: var(--selected);
-}
-
-.nordic-global tr[data-selected="true"] td:first-child {
-  border-radius: 10px 0 0 10px;
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.nordic-global tr[data-selected="true"] td:last-child {
-  border-radius: 0 10px 10px 0;
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--accent) 14%,
+    var(--color-row-rule)
+  );
 }
 
 .nordic-global .nordic-table tr[data-selected="true"] .skill-select {
@@ -335,8 +336,9 @@ html[lang="ja"] .catalog-inspector h3 {
 }
 
 .nordic-global tr[data-selected="true"] .catalog-icon {
-  background: var(--accent);
-  color: var(--surface);
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  color: var(--color-accent-strong);
 }
 
 .nordic-global .nordic-table .refined-row:focus-within {
@@ -344,12 +346,11 @@ html[lang="ja"] .catalog-inspector h3 {
   outline: none;
 }
 
-.nordic-global .refined-row:focus-within td:last-child::after {
+.nordic-global .refined-row:has(:focus-visible) td:last-child::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 2px solid var(--accent);
-  border-radius: 10px;
   pointer-events: none;
 }
 
